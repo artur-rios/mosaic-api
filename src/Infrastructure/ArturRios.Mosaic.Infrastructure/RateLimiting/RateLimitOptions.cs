@@ -1,0 +1,57 @@
+using ArturRios.Mosaic.Infrastructure.Configuration;
+
+namespace ArturRios.Mosaic.Infrastructure.RateLimiting;
+
+/// <summary>A budget of requests per fixed window.</summary>
+/// <param name="PermitLimit">How many requests a window allows.</param>
+/// <param name="Window">How long a window lasts.</param>
+public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
+
+/// <summary>
+///     The rate limits of the anonymous endpoints (Operations &amp; Infrastructure Document §3, IR-06, NFR-08),
+///     from the <c>MOSAIC_RATE_LIMIT_*</c> settings, each optional with the default below.
+/// </summary>
+/// <remarks>
+///     <list type="bullet">
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT</c> (20) per <c>MOSAIC_RATE_LIMIT_ADDRESS_WINDOW_SECONDS</c>
+///             (60): requests from one address (an IPv4 address, or an IPv6 /56) to the anonymous endpoints.
+///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT</c> (5) per <c>MOSAIC_RATE_LIMIT_TARGET_WINDOW_SECONDS</c>
+///             (300): requests naming one target (an email address, a code), from any address.
+///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT</c> (120) per <c>MOSAIC_RATE_LIMIT_PADDLE_WINDOW_SECONDS</c>
+///             (60): notifications from one address to <c>POST /api/paddle/notifications</c>. Higher than the
+///             others because Paddle delivers from a handful of addresses, in bursts after a busy minute.
+///         </item>
+///     </list>
+/// </remarks>
+public sealed class RateLimitOptions
+{
+    public const string Prefix = "MOSAIC_RATE_LIMIT_";
+
+    public RateLimitBudget Address { get; init; } = new(20, TimeSpan.FromSeconds(60));
+
+    public RateLimitBudget Target { get; init; } = new(5, TimeSpan.FromSeconds(300));
+
+    public RateLimitBudget Paddle { get; init; } = new(120, TimeSpan.FromSeconds(60));
+
+    public static RateLimitOptions Read(SettingsReader settings)
+    {
+        var defaults = new RateLimitOptions();
+
+        return new RateLimitOptions
+        {
+            Address = ReadBudget(settings, "ADDRESS", defaults.Address),
+            Target = ReadBudget(settings, "TARGET", defaults.Target),
+            Paddle = ReadBudget(settings, "PADDLE", defaults.Paddle)
+        };
+    }
+
+    private static RateLimitBudget ReadBudget(SettingsReader settings, string name, RateLimitBudget fallback) => new(
+        (int)settings.Number($"{Prefix}{name}_PERMIT_LIMIT", fallback.PermitLimit, 1, 100_000),
+        TimeSpan.FromSeconds(settings.Number($"{Prefix}{name}_WINDOW_SECONDS",
+            (long)fallback.Window.TotalSeconds, 1, 86_400)));
+}

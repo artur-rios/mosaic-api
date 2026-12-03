@@ -1,0 +1,232 @@
+using System.Net;
+using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Infrastructure.Configuration;
+using ArturRios.Mosaic.Infrastructure.Paddle;
+using ArturRios.Mosaic.Infrastructure.Tests.Support;
+using ArturRios.Util.Test.Attributes;
+
+namespace ArturRios.Mosaic.Infrastructure.Tests.Configuration;
+
+public class ServerSettingsTests
+{
+    [UnitFact]
+    public void GivenEveryRequiredSetting_WhenRead_ThenThereIsNoProblemAndTheDefaultsApply()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Same(settings, settings.EnsureValid());
+        Assert.False(settings.Payments.Enabled);
+        Assert.Null(settings.Payments.Paddle);
+        Assert.Equal(9464, settings.MetricsPort);
+        Assert.Equal("logs", settings.LogPath);
+        Assert.Equal(TimeSpan.FromDays(30), settings.LogRetention);
+        Assert.Empty(settings.CorsOrigins);
+        Assert.Empty(settings.TrustedProxies);
+        Assert.Equal(TimeSpan.FromSeconds(900), settings.DeviceSessions.AccessTokenLifetime);
+        Assert.Equal(TimeSpan.FromDays(30), settings.DeviceSessions.RenewalTokenLifetime);
+        Assert.Equal(new Uri("http://heimdall.test/base/"), settings.Heimdall.BaseUrl);
+        Assert.Equal(Path.GetFullPath(values["MOSAIC_STORAGE_PATH"]!), settings.Storage.RootPath);
+    }
+
+    [UnitFact]
+    public void GivenNoSettingAtAll_WhenRead_ThenEveryRequiredSettingIsNamed()
+    {
+        // Arrange
+        var values = new Dictionary<string, string?>();
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal(
+        [
+            "MOSAIC_DATA_CONNECTIONSTRING is not set",
+            "MOSAIC_DATA_DATABASETYPE is not set",
+            "MOSAIC_STORAGE_PATH is not set",
+            "MOSAIC_HEIMDALL_BASE_URL is not set",
+            "MOSAIC_HEIMDALL_SCOPE_ID is not set",
+            "MOSAIC_AUTH_SIGNING_KEY is not set",
+            "MOSAIC_AUTH_ISSUER is not set",
+            "MOSAIC_AUTH_AUDIENCE is not set"
+        ], settings.Problems);
+        var thrown = Assert.Throws<InvalidConfigurationException>(() => settings.EnsureValid());
+        Assert.Equal(settings.Problems, thrown.Problems);
+    }
+
+    [UnitFact]
+    public void GivenADatabaseOtherThanPostgreSql_WhenRead_ThenItIsAProblem()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_DATA_DATABASETYPE"] = "SqlServer";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal("MOSAIC_DATA_DATABASETYPE must be PostgreSql", Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
+    public void GivenPaymentsOnWithoutPaddle_WhenRead_ThenEveryPaddleSettingIsNamed()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_PAYMENTS_ENABLED"] = "true";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal(
+        [
+            "MOSAIC_PADDLE_ENVIRONMENT is not set",
+            "MOSAIC_PADDLE_PRICE_SYNC_MONTHLY is not set",
+            "MOSAIC_PADDLE_PRICE_SYNC_YEARLY is not set",
+            "MOSAIC_PADDLE_PRICE_SYNCPLUS_MONTHLY is not set",
+            "MOSAIC_PADDLE_PRICE_SYNCPLUS_YEARLY is not set",
+            "MOSAIC_PADDLE_PRICE_SYNCPRO_MONTHLY is not set",
+            "MOSAIC_PADDLE_PRICE_SYNCPRO_YEARLY is not set",
+            "MOSAIC_PADDLE_API_KEY is not set",
+            "MOSAIC_PADDLE_NOTIFICATION_SECRET is not set",
+            "MOSAIC_PADDLE_CLIENT_TOKEN is not set"
+        ], settings.Problems);
+    }
+
+    [UnitFact]
+    public void GivenPaymentsOnWithEveryPaddleSetting_WhenRead_ThenPaddleIsConfigured()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        var paddle = settings.Payments.Paddle!;
+        Assert.True(settings.Payments.Enabled);
+        Assert.Equal(PaddleEnvironment.Sandbox, paddle.Environment);
+        Assert.Equal(new Uri("https://sandbox-api.paddle.com/"), paddle.ApiBaseUrl);
+        Assert.Equal(TestSettings.ApiKey, paddle.ApiKey);
+        Assert.Equal(TestSettings.NotificationSecret, paddle.NotificationSecret);
+        Assert.Equal(TimeSpan.FromSeconds(5), paddle.SignatureTolerance);
+        Assert.Equal(6, paddle.Prices.Count);
+        Assert.Equal("pri_unit_syncplus_yearly", paddle.Prices[(Plan.SyncPlus, BillingPeriod.Yearly)]);
+    }
+
+    [UnitFact]
+    public void GivenPaddlesLiveEnvironmentAndATolerance_WhenRead_ThenTheLiveApiAndTheToleranceAreUsed()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["MOSAIC_PADDLE_ENVIRONMENT"] = "Production";
+        values["MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS"] = "30";
+
+        // Act
+        var paddle = TestSettings.Read(values).Payments.Paddle!;
+
+        // Assert
+        Assert.Equal(PaddleEnvironment.Production, paddle.Environment);
+        Assert.Equal(new Uri("https://api.paddle.com/"), paddle.ApiBaseUrl);
+        Assert.Equal(TimeSpan.FromSeconds(30), paddle.SignatureTolerance);
+    }
+
+    [UnitFact]
+    public void GivenAnUnknownPaddleEnvironment_WhenRead_ThenItIsAProblem()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["MOSAIC_PADDLE_ENVIRONMENT"] = "staging";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal("MOSAIC_PADDLE_ENVIRONMENT is neither sandbox nor production", Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
+    public void GivenAPaymentsFlagThatIsNotABoolean_WhenRead_ThenItIsAProblem()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_PAYMENTS_ENABLED"] = "on";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal("MOSAIC_PAYMENTS_ENABLED is neither true nor false", Assert.Single(settings.Problems));
+        Assert.False(settings.Payments.Enabled);
+    }
+
+    [UnitFact]
+    public void GivenOriginsAndProxies_WhenRead_ThenTheyAreParsed()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_CORS_ORIGINS"] = "https://mosaic.example, http://localhost:5173/";
+        values["MOSAIC_TRUSTED_PROXIES"] = "10.0.0.1, 172.16.0.0/12, ::1";
+        values["MOSAIC_METRICS_PORT"] = "0";
+        values["MOSAIC_LOG_PATH"] = "/var/log/mosaic";
+        values["MOSAIC_LOG_RETENTION_DAYS"] = "90";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(["https://mosaic.example", "http://localhost:5173"], settings.CorsOrigins);
+        Assert.Equal([IPAddress.Parse("10.0.0.1"), IPAddress.IPv6Loopback], settings.TrustedProxies);
+        Assert.Equal(System.Net.IPNetwork.Parse("172.16.0.0/12"), Assert.Single(settings.TrustedNetworks));
+        Assert.Equal(0, settings.MetricsPort);
+        Assert.Equal("/var/log/mosaic", settings.LogPath);
+        Assert.Equal(TimeSpan.FromDays(90), settings.LogRetention);
+    }
+
+    [UnitFact]
+    public void GivenAnOriginWithAPathAndAProxyThatIsNotAnAddress_WhenRead_ThenBothAreProblems()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_CORS_ORIGINS"] = "https://mosaic.example/app";
+        values["MOSAIC_TRUSTED_PROXIES"] = "proxy.internal";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal(
+        [
+            "MOSAIC_CORS_ORIGINS holds an entry that is not an origin such as https://mosaic.example",
+            "MOSAIC_TRUSTED_PROXIES holds an entry that is neither an address nor a CIDR network"
+        ], settings.Problems);
+    }
+
+    [UnitFact]
+    public void GivenAnInvalidSigningKey_WhenRead_ThenTheProblemNeverContainsTheKey()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_AUTH_SIGNING_KEY"] = "short-key-value";
+        values["MOSAIC_AUTH_SIGNING_KEY_PREVIOUS"] = "another-short-key";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal(2, settings.Problems.Count);
+        Assert.All(settings.Problems, problem =>
+        {
+            Assert.DoesNotContain("short-key-value", problem);
+            Assert.DoesNotContain("another-short-key", problem);
+        });
+    }
+}
