@@ -1,0 +1,135 @@
+using ArturRios.Mosaic.Infrastructure.Configuration;
+using ArturRios.Mosaic.Infrastructure.Jobs;
+using ArturRios.Mosaic.Infrastructure.Registration;
+using ArturRios.Mosaic.Infrastructure.Tests.Support;
+using ArturRios.Mosaic.Shared.Health;
+using ArturRios.Mosaic.Shared.Identity;
+using ArturRios.Mosaic.Shared.Jobs;
+using ArturRios.Mosaic.Shared.Payments;
+using ArturRios.Mosaic.Shared.RateLimiting;
+using ArturRios.Mosaic.Shared.Security;
+using ArturRios.Mosaic.Shared.Storage;
+using ArturRios.Util.Test.Attributes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace ArturRios.Mosaic.Infrastructure.Tests.Registration;
+
+/// <summary>Functional: the registration creates the storage directory on the real file system.</summary>
+public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
+{
+    private readonly string _storage = Path.Combine(Path.GetTempPath(), $"mosaic-registration-tests-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_storage))
+        {
+            Directory.Delete(_storage, recursive: true);
+        }
+    }
+
+    private ServiceProvider Build(Dictionary<string, string?> values)
+    {
+        values["MOSAIC_STORAGE_PATH"] = _storage;
+        var settings = TestSettings.Read(values).EnsureValid();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(settings);
+
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+    }
+
+    private static T Innermost<T>(HttpMessageHandler handler) where T : HttpMessageHandler
+    {
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler!;
+        }
+
+        return Assert.IsType<T>(handler);
+    }
+
+    [FunctionalFact]
+    public void GivenSettingsWithoutPayments_WhenTheInfrastructureIsAdded_ThenEverythingButPaddleResolves()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+
+        // Act
+        using var provider = Build(values);
+        using var scope = provider.CreateScope();
+
+        // Assert
+        Assert.True(Directory.Exists(_storage));
+        Assert.NotNull(provider.GetRequiredService<IContentStorage>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IHeimdallClient>());
+        Assert.NotNull(provider.GetRequiredService<IAccessTokenIssuer>());
+        Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
+        Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
+        Assert.Null(scope.ServiceProvider.GetService<IPaddleClient>());
+        Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
+        Assert.Equal(["storage", "heimdall"],
+            scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
+        Assert.Equal(4, scope.ServiceProvider.GetServices<IDailyJob>().Count());
+        Assert.IsType<DailyJobScheduler>(Assert.Single(provider.GetServices<IHostedService>()));
+    }
+
+    [FunctionalFact]
+    public void GivenTheHeimdallClient_WhenItsTransportIsBuilt_ThenItFollowsNoRedirectAndHasTheBounds()
+    {
+        // Arrange
+        using var provider = Build(TestSettings.Valid());
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+        var handlers = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        // Act
+        var client = factory.CreateClient(InfrastructureServiceCollectionExtensions.HeimdallClientName);
+        var transport = Innermost<SocketsHttpHandler>(handlers.CreateHandler(InfrastructureServiceCollectionExtensions.HeimdallClientName));
+
+        // Assert
+        Assert.False(transport.AllowAutoRedirect);
+        Assert.Equal(new Uri("http://heimdall.test/base/"), client.BaseAddress);
+        Assert.Equal(TimeSpan.FromSeconds(10), client.Timeout);
+    }
+
+    [FunctionalFact]
+    public void GivenPaymentsOn_WhenThePaddleClientIsBuilt_ThenItUsesTheSandboxWithTheKeyAndFollowsNoRedirect()
+    {
+        // Arrange
+        using var provider = Build(TestSettings.WithPayments());
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+        var handlers = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+        using var scope = provider.CreateScope();
+
+        // Act
+        var client = factory.CreateClient(InfrastructureServiceCollectionExtensions.PaddleClientName);
+        var transport = Innermost<SocketsHttpHandler>(handlers.CreateHandler(InfrastructureServiceCollectionExtensions.PaddleClientName));
+
+        // Assert
+        Assert.False(transport.AllowAutoRedirect);
+        Assert.Equal(new Uri("https://sandbox-api.paddle.com/"), client.BaseAddress);
+        Assert.Equal("Bearer", client.DefaultRequestHeaders.Authorization!.Scheme);
+        Assert.Equal(TestSettings.ApiKey, client.DefaultRequestHeaders.Authorization.Parameter);
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
+        Assert.Contains("paddle", scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
+    }
+
+    [FunctionalFact]
+    public void GivenAClockAlreadyRegistered_WhenTheInfrastructureIsAdded_ThenThatClockIsKept()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_STORAGE_PATH"] = _storage;
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(clock);
+
+        // Act
+        services.AddInfrastructure(TestSettings.Read(values));
+
+        // Assert
+        using var provider = services.BuildServiceProvider();
+        Assert.Same(clock, provider.GetRequiredService<TimeProvider>());
+    }
+}
