@@ -7,9 +7,10 @@ namespace ArturRios.Mosaic.Infrastructure.Heimdall;
 ///     scope there, with the bounds every call is held to (IR-04).
 /// </summary>
 /// <remarks>
-///     <c>MOSAIC_HEIMDALL_TOKEN_ISSUER</c>, <c>MOSAIC_HEIMDALL_TOKEN_AUDIENCE</c> and
-///     <c>MOSAIC_HEIMDALL_TOKEN_KEY</c>, with which the server validates the tokens it relays, are read by the
-///     identity use cases that relay them (UC-01 onwards).
+///     <c>MOSAIC_HEIMDALL_JWKS_URL</c>, <c>MOSAIC_HEIMDALL_TOKEN_ISSUER</c> and <c>MOSAIC_HEIMDALL_TOKEN_AUDIENCE</c>,
+///     with which the server validates the ES256 tokens it relays against the public keys Heimdall publishes, and
+///     the optional <c>MOSAIC_HEIMDALL_CALLER_KEY</c>, are read by the identity use cases that relay them (UC-01
+///     onwards).
 /// </remarks>
 public sealed class HeimdallOptions
 {

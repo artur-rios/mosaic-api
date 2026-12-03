@@ -37,8 +37,11 @@ services:
       retries: 10
 
   heimdall:
-    # Heimdall's published image and tag: set HEIMDALL_IMAGE in .env (the README's "Self-hosting" says more).
-    image: ${HEIMDALL_IMAGE:?set HEIMDALL_IMAGE in .env to Heimdall's image and tag}
+    # Heimdall publishes no image: it is built from its repository, as the owner's servers build it. HEIMDALL_SOURCE
+    # picks the repository and the branch or tag (`#v7.0.0`); the default is the latest release, on main.
+    build:
+      context: ${HEIMDALL_SOURCE:-https://git.techcraftsmen.net/artur-rios/heimdall-api.git#main}
+    image: heimdall-api:local
     restart: unless-stopped
     depends_on:
       postgres:
@@ -72,8 +75,8 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
-    # A release's published image, or the one built from this checkout.
-    image: ${MOSAIC_IMAGE:-mosaic-api:local}
+    # Built from this checkout: check out a release's tag first (`git checkout v0.1.0`) to run that release.
+    image: mosaic-api:local
     restart: unless-stopped
     depends_on:
       postgres:

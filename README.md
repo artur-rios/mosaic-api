@@ -66,8 +66,10 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
-Read by the use cases that need them, not yet by the server: `MOSAIC_HEIMDALL_TOKEN_ISSUER`,
-`MOSAIC_HEIMDALL_TOKEN_AUDIENCE`, `MOSAIC_HEIMDALL_TOKEN_KEY`, `MOSAIC_QUOTA_ACCOUNT_BYTES`,
+Read by the use cases that need them, not yet by the server: `MOSAIC_HEIMDALL_JWKS_URL` (Heimdall's
+`/.well-known/jwks.json`: its ES256 public keys, the only keys that verify the tokens the server relays),
+`MOSAIC_HEIMDALL_TOKEN_ISSUER`, `MOSAIC_HEIMDALL_TOKEN_AUDIENCE`, `MOSAIC_HEIMDALL_CALLER_KEY` (secret, optional: one
+of Heimdall's `HEIMDALL_TRUSTED_CALLER_KEYS`, so Heimdall counts attempts per end user), `MOSAIC_QUOTA_ACCOUNT_BYTES`,
 `MOSAIC_QUOTA_ITEM_BYTES`, `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`,
 `MOSAIC_PAIRING_LIFETIME_SECONDS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
 `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
@@ -127,7 +129,9 @@ docker compose up -d postgres heimdall
 docker compose up -d
 ```
 
-`HEIMDALL_IMAGE` names Heimdall's published image and tag. The server's image applies its migrations before it
+Neither image is published to a registry: `docker compose build` builds Mosaic's from this checkout (check out a
+release's tag to run that release) and Heimdall's from its repository, at the branch or tag `HEIMDALL_SOURCE` names
+(`main`, its latest release, by default). The server's image applies its migrations before it
 starts (`MOSAIC_RUN_MIGRATIONS=false` skips that). Put a reverse proxy with TLS in front of port 8080 and list it in
 `MOSAIC_TRUSTED_PROXIES`. Back up PostgreSQL and the `mosaic-storage` volume together:
 [docs/operations/backup-and-restore.md](docs/operations/backup-and-restore.md).
