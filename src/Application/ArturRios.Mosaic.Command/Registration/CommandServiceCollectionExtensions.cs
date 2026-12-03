@@ -1,0 +1,27 @@
+using ArturRios.Mediator.Command;
+using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Mosaic.Command.Handlers;
+using ArturRios.Mosaic.Command.Input;
+using ArturRios.Mosaic.Command.Output;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ArturRios.Mosaic.Command.Registration;
+
+public static class CommandServiceCollectionExtensions
+{
+    /// <summary>Registers the command mediator and the command handlers.</summary>
+    /// <remarks>
+    ///     Commands are dispatched without the request's cancellation token: a write that has begun must
+    ///     finish or roll back as one unit, not stop halfway because the caller went away.
+    /// </remarks>
+    public static IServiceCollection AddCommandHandlers(this IServiceCollection services)
+    {
+        services.AddScoped<CommandMediator>();
+
+        services.AddScoped<
+            ICommandHandlerAsync<RecordPaddleNotificationCommand, RecordPaddleNotificationCommandOutput>,
+            RecordPaddleNotificationCommandHandler>();
+
+        return services;
+    }
+}
