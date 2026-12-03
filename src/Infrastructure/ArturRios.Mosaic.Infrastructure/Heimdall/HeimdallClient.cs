@@ -1,0 +1,147 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using ArturRios.Mosaic.Infrastructure.Http;
+using ArturRios.Mosaic.Shared.Health;
+using ArturRios.Mosaic.Shared.Identity;
+using Microsoft.Extensions.Logging;
+
+namespace ArturRios.Mosaic.Infrastructure.Heimdall;
+
+/// <summary>
+///     <see cref="IHeimdallClient" /> over the <see cref="HttpClient" /> its registration configures: Heimdall's
+///     address, <see cref="HeimdallOptions.Timeout" />, no redirects followed and no request logging
+///     (<c>AddInfrastructure</c>).
+/// </summary>
+/// <remarks>
+///     <para>
+///         <b>Fails closed.</b> Whatever goes wrong — Heimdall unreachable, slow, answering with a server error,
+///         a redirect, a body over <see cref="HeimdallOptions.MaximumResponseBytes" /> or one that is not the
+///         JSON expected — the call ends in a <see cref="HeimdallFailure" />, never in an exception or a guess.
+///     </para>
+///     <para>
+///         <b>Never logs a body</b>, the request's or the answer's (NFR-10): they carry passwords, codes and
+///         tokens. A failure is logged at Warning with the operation and the HTTP status alone.
+///     </para>
+/// </remarks>
+public sealed class HeimdallClient(HttpClient http, ILogger<HeimdallClient> logger) : IHeimdallClient
+{
+    /// <summary>Heimdall's readiness probe: 200 when its database answers, 503 when it does not.</summary>
+    public const string ReadinessPath = "healthcheck/ready";
+
+    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
+
+    public async Task<string> CheckReadinessAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await http.GetAsync(ReadinessPath, HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            var code = (int)response.StatusCode;
+
+            if (code is >= 200 and < 300)
+            {
+                return HealthStatuses.Healthy;
+            }
+
+            logger.LogWarning("Heimdall's readiness probe answered {StatusCode}", code);
+
+            // Heimdall answers but cannot work: up, without its database.
+            return code == 503 ? HealthStatuses.Degraded : HealthStatuses.Unhealthy;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning("Heimdall's readiness probe failed: {Reason}", exception.GetType().Name);
+
+            return HealthStatuses.Unhealthy;
+        }
+    }
+
+    /// <summary>
+    ///     Sends one request to Heimdall and reads its answer, for the calls the identity use cases add.
+    /// </summary>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="path">The path, relative to Heimdall's address, such as <c>api/auth/login</c>.</param>
+    /// <param name="payload">The JSON body, or <see langword="null" /> for none. Never logged.</param>
+    /// <param name="operation">What the call is, for the log: a fixed name, never a value.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>
+    ///     Heimdall's status and body for a 2xx or 4xx answer, which Heimdall's contract defines; a
+    ///     <see cref="HeimdallFailure" /> for anything else.
+    /// </returns>
+    public async Task<HeimdallResult<TResponse>> SendAsync<TResponse>(
+        HttpMethod method, string path, object? payload, string operation, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path);
+
+        if (payload is not null)
+        {
+            request.Content = JsonContent.Create(payload, options: s_json);
+        }
+
+        HttpResponseMessage response;
+
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            return Fail<TResponse>(operation, HeimdallFailure.Unavailable, exception.GetType().Name);
+        }
+
+        using (response)
+        {
+            var code = (int)response.StatusCode;
+
+            if (code >= 500)
+            {
+                return Fail<TResponse>(operation, HeimdallFailure.Unavailable, $"HTTP {code}");
+            }
+
+            if (code is < 200 or >= 300 and < 400)
+            {
+                return Fail<TResponse>(operation, HeimdallFailure.UnexpectedResponse, $"HTTP {code}");
+            }
+
+            byte[]? body;
+
+            try
+            {
+                body = await BoundedContent.ReadAsync(response.Content, HeimdallOptions.MaximumResponseBytes,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException
+                                                  or TaskCanceledException)
+            {
+                return Fail<TResponse>(operation, HeimdallFailure.Unavailable, exception.GetType().Name);
+            }
+
+            if (body is null)
+            {
+                return Fail<TResponse>(operation, HeimdallFailure.UnexpectedResponse, "oversized body");
+            }
+
+            if (body.Length == 0)
+            {
+                return HeimdallResult<TResponse>.Answer(code, default);
+            }
+
+            try
+            {
+                return HeimdallResult<TResponse>.Answer(code, JsonSerializer.Deserialize<TResponse>(body, s_json));
+            }
+            catch (JsonException)
+            {
+                return Fail<TResponse>(operation, HeimdallFailure.UnexpectedResponse, "unreadable body");
+            }
+        }
+    }
+
+    private HeimdallResult<T> Fail<T>(string operation, HeimdallFailure failure, string reason)
+    {
+        logger.LogWarning("Heimdall {Operation} failed ({Failure}): {Reason}", operation, failure, reason);
+
+        return HeimdallResult<T>.Failed(failure);
+    }
+}
