@@ -1,0 +1,46 @@
+using System.Diagnostics.Metrics;
+
+namespace ArturRios.Mosaic.Shared.Metrics;
+
+/// <summary>
+///     Mosaic's own meter (Operations &amp; Infrastructure Document §4), exported with the platform's on the
+///     metrics port. The use cases add their instruments here as they arrive: uploads, conflicts, quota
+///     refusals, refusals to agent devices, purged items, subscriptions by plan and status.
+/// </summary>
+/// <remarks>
+///     Tags carry fixed words only, never an identifier or a value from a request: a tag's values are kept by
+///     Prometheus for ever, and an account or device identifier there would be both personal data and an
+///     unbounded series.
+/// </remarks>
+public static class MosaicMetrics
+{
+    public const string MeterName = "ArturRios.Mosaic";
+
+    private static readonly Meter s_meter = new(MeterName);
+
+    private static readonly UpDownCounter<long> s_hubConnections = s_meter.CreateUpDownCounter<long>(
+        "mosaic.hub.connections",
+        description: "Devices connected to the sync hub.");
+
+    private static readonly Counter<long> s_paddleNotifications = s_meter.CreateCounter<long>(
+        "mosaic.paddle.notifications",
+        description: "Paddle notifications received, by outcome: recorded, repeated or refused.");
+
+    private static readonly Counter<long> s_jobRuns = s_meter.CreateCounter<long>(
+        "mosaic.jobs.runs",
+        description: "Runs of the daily jobs, by job and outcome: succeeded or failed.");
+
+    public static void HubConnected() => s_hubConnections.Add(1);
+
+    public static void HubDisconnected() => s_hubConnections.Add(-1);
+
+    /// <param name="outcome"><c>recorded</c>, <c>repeated</c> or <c>refused</c>.</param>
+    public static void PaddleNotification(string outcome) =>
+        s_paddleNotifications.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="job">The job's name.</param>
+    /// <param name="succeeded">Whether the run ended without an exception.</param>
+    public static void JobRun(string job, bool succeeded) =>
+        s_jobRuns.Add(1, new KeyValuePair<string, object?>("job", job),
+            new KeyValuePair<string, object?>("outcome", succeeded ? "succeeded" : "failed"));
+}
