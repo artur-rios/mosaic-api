@@ -20,13 +20,7 @@ public class MetricsEndpointTests(FunctionalFixture fixture) : FunctionalTest(fi
         return StartServer(options =>
         {
             configure?.Invoke(options);
-
-            var configureServices = options.ConfigureServices;
-            options.ConfigureServices = services =>
-            {
-                LocalPortStartupFilter.AddFirst(services, onMetricsPort ? MetricsPort : 8080);
-                configureServices?.Invoke(services);
-            };
+            options.LocalPort = onMetricsPort ? MetricsPort : 8080;
         });
     }
 
