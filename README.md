@@ -1,0 +1,141 @@
+# Mosaic API
+
+The sync server of [Mosaic](https://git.techcraftsmen.net/artur-rios/mosaic-docs): it stores each account's
+end-to-end encrypted vault, relays accounts to [Heimdall](https://git.techcraftsmen.net/artur-rios/heimdall-api),
+pushes changes to the account's devices over SignalR, and, on the hosted service only, takes payments through
+Paddle Billing. It never sees a passphrase, an unwrapped key or plaintext.
+
+The requirements, use cases and operations of the whole product live in
+[mosaic-docs](https://git.techcraftsmen.net/artur-rios/mosaic-docs); this repository's part is the server.
+
+- .NET 10 and ASP.NET Core, layered as Domain, Application (Command, Query, Shared), Infrastructure (Data,
+  Infrastructure) and Presentation (WebApi), on the `ArturRios.*` libraries.
+- PostgreSQL through EF Core, snake_case names; encrypted contents on a storage volume.
+- Device session tokens signed by the server; Heimdall for identities; Paddle for payments.
+
+## Endpoints
+
+| Endpoint | Port | Who | What |
+| --- | --- | --- | --- |
+| `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
+| `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
+| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups. Browsers pass the token as `?access_token=` |
+| `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
+| `GET /metrics` | 9464 | Prometheus | Prometheus text format |
+| `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
+
+The metrics port is told apart by the connection's local port, never by a header, and is never published.
+Swagger UI is served at `/swagger` in the Local and Development environments.
+
+## Configuration
+
+The server reads `Environments/.env.<environment>` next to its assembly (falling back to `.env.local`) and the
+process environment, which wins. Secrets come only from the host's protected environment, never from a committed
+file. A normal start refuses to run while a setting is missing or wrong, and says which, never its value.
+
+```bash
+dotnet ArturRios.Mosaic.WebApi.dll --validate-configuration   # exit 0, or 1 with the list of problems
+dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrations and exit
+```
+
+| Variable | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `MOSAIC_DATA_CONNECTIONSTRING` | Yes | | PostgreSQL connection string (secret) |
+| `MOSAIC_DATA_DATABASETYPE` | Yes | | `PostgreSql` |
+| `MOSAIC_STORAGE_PATH` | Yes | | The volume holding encrypted contents; created when missing |
+| `MOSAIC_HEIMDALL_BASE_URL` | Yes | | Heimdall's base URL, `http` or `https` |
+| `MOSAIC_HEIMDALL_SCOPE_ID` | Yes | | The Mosaic scope's id in Heimdall (a GUID) |
+| `MOSAIC_AUTH_SIGNING_KEY` | Yes | | Signs device session tokens: at least 32 printable characters, no spaces (secret) |
+| `MOSAIC_AUTH_SIGNING_KEY_PREVIOUS` | No | | The retired key during a rotation, still accepted (secret) |
+| `MOSAIC_AUTH_ISSUER` / `MOSAIC_AUTH_AUDIENCE` | Yes | | The tokens' `iss` and `aud` |
+| `MOSAIC_AUTH_ACCESS_TOKEN_SECONDS` | No | `900` | 60 to 3600 |
+| `MOSAIC_AUTH_RENEWAL_TOKEN_DAYS` | No | `30` | 1 to 365 |
+| `MOSAIC_PAYMENTS_ENABLED` | No | `false` | `true` only on the hosted service; then every Paddle setting below is required |
+| `MOSAIC_PADDLE_ENVIRONMENT` | With payments | | `sandbox` or `production` |
+| `MOSAIC_PADDLE_API_KEY` | With payments | | Paddle API key (secret) |
+| `MOSAIC_PADDLE_NOTIFICATION_SECRET` | With payments | | The notification destination's secret key (secret) |
+| `MOSAIC_PADDLE_CLIENT_TOKEN` | With payments | | Public; passed to the app for the checkout |
+| `MOSAIC_PADDLE_PRICE_<PLAN>_<PERIOD>` | With payments | | Six prices: `SYNC`, `SYNCPLUS`, `SYNCPRO` × `MONTHLY`, `YEARLY` |
+| `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS` | No | `5` | How old a notification's signed timestamp may be, 1 to 300 |
+| `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
+| `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code) |
+| `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
+| `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated |
+| `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
+| `MOSAIC_LOG_PATH` | No | `logs` | Rolling JSON log files, one per day |
+| `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
+| `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
+
+Read by the use cases that need them, not yet by the server: `MOSAIC_HEIMDALL_TOKEN_ISSUER`,
+`MOSAIC_HEIMDALL_TOKEN_AUDIENCE`, `MOSAIC_HEIMDALL_TOKEN_KEY`, `MOSAIC_QUOTA_ACCOUNT_BYTES`,
+`MOSAIC_QUOTA_ITEM_BYTES`, `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`,
+`MOSAIC_PAIRING_LIFETIME_SECONDS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
+`MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
+
+Never logged: tokens, passwords, codes, keys, signatures, encrypted contents, request and response bodies of the
+Heimdall and Paddle clients, and Paddle notification bodies.
+
+## Heimdall's Mosaic scope
+
+The server relays every account request to Heimdall in one scope, which its administrator creates once per
+Heimdall (the hosted one, or a self-hoster's own), with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Name | `Mosaic` |
+| Owner | The service's owner |
+| Registration mode | `InviteOnly`: a new account needs an invitation code |
+| Google Sign-In | Enabled |
+| Password-reset link base (`PasswordResetUrl`) | The web version's password-reset page, such as `https://<web host>/reset-password` |
+| Invitation link base (`RegistrationInvitationUrl`) | The web version's invitation page, such as `https://<web host>/invitation` |
+
+The installed apps open the same links themselves (deep links), so both bases point at the web version. Its id
+goes into `MOSAIC_HEIMDALL_SCOPE_ID`.
+
+## Build and test
+
+Requires the .NET 10 SDK (`global.json`) and, for the functional tests, Docker: they start PostgreSQL through
+Testcontainers.
+
+```bash
+cd src
+dotnet build ArturRios.Mosaic.sln
+dotnet test ArturRios.Mosaic.sln --filter "Category=Unit"
+dotnet test ArturRios.Mosaic.sln --filter "Category=Functional"
+```
+
+To run it from source, put the settings in `src/Presentation/ArturRios.Mosaic.WebApi/Environments/.env.local`
+(ignored by git), then `dotnet run --project src/Presentation/ArturRios.Mosaic.WebApi -- --migrate` once and
+`dotnet run --project src/Presentation/ArturRios.Mosaic.WebApi`.
+
+CI (Jenkins, through `yggdrasil.yml`) runs two checks, which also run on a machine of your own:
+
+- `test` (`ci/test.sh`): the helper scripts' tests, the vulnerability scan, `dotnet format`, the build, the
+  pending-migrations check, every test, and the coverage report with its 90% merged line minimum
+  (`scripts/coverage.py`).
+- `docker` (`ci/docker.sh`): the image still builds.
+
+## Self-hosting
+
+`deploy/self-host/` runs the server next to Heimdall and PostgreSQL, with payments off:
+
+```bash
+cd deploy/self-host
+cp .env.example .env     # fill in every value marked "Set"
+docker compose up -d postgres heimdall
+# create the Mosaic scope in Heimdall (above), put its id in .env as MOSAIC_HEIMDALL_SCOPE_ID, then:
+docker compose up -d
+```
+
+`HEIMDALL_IMAGE` names Heimdall's published image and tag. The server's image applies its migrations before it
+starts (`MOSAIC_RUN_MIGRATIONS=false` skips that). Put a reverse proxy with TLS in front of port 8080 and list it in
+`MOSAIC_TRUSTED_PROXIES`. Back up PostgreSQL and the `mosaic-storage` volume together:
+[docs/operations/backup-and-restore.md](docs/operations/backup-and-restore.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[Artur Rios Attribution License](LICENSE).
