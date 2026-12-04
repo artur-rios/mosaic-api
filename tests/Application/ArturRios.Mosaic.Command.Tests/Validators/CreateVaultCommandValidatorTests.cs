@@ -29,7 +29,10 @@ public class CreateVaultCommandValidatorTests
     {
         // Arrange
         var command = VaultCommands.Create(Guid.NewGuid(), x => x.ContentKeys =
-            [.. Enumerable.Range(0, NewVault.MaximumContentKeys).Select(_ => VaultCommands.ContentKey(Guid.NewGuid()))]);
+        [
+            VaultCommands.ContentKey(),
+            .. Enumerable.Range(0, NewVault.MaximumContentKeys - 1).Select(_ => VaultCommands.ProjectKey())
+        ]);
 
         // Act
         var errors = ErrorsOf(command);
@@ -177,7 +180,10 @@ public class CreateVaultCommandValidatorTests
     {
         // Arrange
         var command = VaultCommands.Create(Guid.NewGuid(), x => x.ContentKeys =
-            [.. Enumerable.Range(0, NewVault.MaximumContentKeys + 1).Select(_ => VaultCommands.ContentKey(Guid.NewGuid()))]);
+        [
+            VaultCommands.ContentKey(),
+            .. Enumerable.Range(0, NewVault.MaximumContentKeys).Select(_ => VaultCommands.ProjectKey())
+        ]);
 
         // Act
         var errors = ErrorsOf(command);
@@ -186,24 +192,33 @@ public class CreateVaultCommandValidatorTests
         Assert.Equal([VaultMessages.TooManyContentKeys], errors);
     }
 
-    public static TheoryData<string?, string?> BrokenContentKeys() => new()
+    public static TheoryData<string?, string?, string?> BrokenContentKeys() => new()
     {
-        { null, VaultCommands.Bytes(73, 1) },
-        { "not-a-uuid", VaultCommands.Bytes(73, 1) },
-        { Guid.Empty.ToString(), VaultCommands.Bytes(73, 1) },
-        { "5d2a9e1c7b444c1a8f3e2a6b9c0d1e2f", VaultCommands.Bytes(73, 1) },
-        { VaultCommands.PersonalKey.ToString(), null },
-        { VaultCommands.PersonalKey.ToString(), "%%%" },
-        { VaultCommands.PersonalKey.ToString(), VaultCommands.Bytes(WrappedContentKey.MaximumWrappedKeyLength + 1, 1) }
+        { null, VaultCommands.Bytes(73, 1), VaultCommands.Project },
+        { "not-a-uuid", VaultCommands.Bytes(73, 1), VaultCommands.Project },
+        { Guid.Empty.ToString(), VaultCommands.Bytes(73, 1), VaultCommands.Project },
+        { "5d2a9e1c7b444c1a8f3e2a6b9c0d1e2f", VaultCommands.Bytes(73, 1), VaultCommands.Project },
+        { "9a1b2c3d-0000-4000-8000-000000000001", null, VaultCommands.Project },
+        { "9a1b2c3d-0000-4000-8000-000000000001", "%%%", VaultCommands.Project },
+        {
+            "9a1b2c3d-0000-4000-8000-000000000001",
+            VaultCommands.Bytes(WrappedContentKey.MaximumWrappedKeyLength + 1, 1), VaultCommands.Project
+        },
+        { "9a1b2c3d-0000-4000-8000-000000000001", VaultCommands.Bytes(73, 1), null },
+        { "9a1b2c3d-0000-4000-8000-000000000001", VaultCommands.Bytes(73, 1), "" },
+        { "9a1b2c3d-0000-4000-8000-000000000001", VaultCommands.Bytes(73, 1), "project" },
+        { "9a1b2c3d-0000-4000-8000-000000000001", VaultCommands.Bytes(73, 1), "2" },
+        { "9a1b2c3d-0000-4000-8000-000000000001", VaultCommands.Bytes(73, 1), "Agent" }
     };
 
     [UnitTheory]
     [MemberData(nameof(BrokenContentKeys))]
-    public void GivenAContentKeyThatIsNotOneMosaicMakes_WhenValidated_ThenItIsRefused(string? id, string? wrappedKey)
+    public void GivenAContentKeyThatIsNotOneMosaicMakes_WhenValidated_ThenItIsRefused(string? id, string? wrappedKey,
+        string? kind)
     {
         // Arrange
         var command = VaultCommands.Create(Guid.NewGuid(), x => x.ContentKeys =
-            [VaultCommands.ContentKey(), new ContentKeyInput { Id = id, WrappedKey = wrappedKey }]);
+            [VaultCommands.ContentKey(), new ContentKeyInput { Id = id, WrappedKey = wrappedKey, Kind = kind }]);
 
         // Act
         var errors = ErrorsOf(command);
@@ -220,7 +235,11 @@ public class CreateVaultCommandValidatorTests
         var command = VaultCommands.Create(Guid.NewGuid(), x => x.ContentKeys =
         [
             VaultCommands.ContentKey(id, 1),
-            new ContentKeyInput { Id = id.ToString().ToUpperInvariant(), WrappedKey = VaultCommands.Bytes(73, 2) }
+            new ContentKeyInput
+            {
+                Id = id.ToString().ToUpperInvariant(), WrappedKey = VaultCommands.Bytes(73, 2),
+                Kind = VaultCommands.Project
+            }
         ]);
 
         // Act
@@ -228,5 +247,42 @@ public class CreateVaultCommandValidatorTests
 
         // Assert
         Assert.Equal([VaultMessages.ContentKeyRepeated], errors);
+    }
+
+    public static TheoryData<string[]> KindsWithoutOnePersonalKey() =>
+    [
+        new([VaultCommands.Project]),
+        new([VaultCommands.Project, VaultCommands.Project]),
+        new([VaultCommands.Personal, VaultCommands.Personal]),
+        new([VaultCommands.Personal, VaultCommands.Project, VaultCommands.Personal])
+    ];
+
+    [UnitTheory]
+    [MemberData(nameof(KindsWithoutOnePersonalKey))]
+    public void GivenNoPersonalContentKeyOrMoreThanOne_WhenValidated_ThenItAsksForExactlyOne(string[] kinds)
+    {
+        // Arrange
+        var command = VaultCommands.Create(Guid.NewGuid(), x => x.ContentKeys =
+            [.. kinds.Select(kind => VaultCommands.ContentKey(Guid.NewGuid(), kind: kind))]);
+
+        // Act
+        var errors = ErrorsOf(command);
+
+        // Assert
+        Assert.Equal([VaultMessages.PersonalKeyRequired], errors);
+    }
+
+    [UnitFact]
+    public void GivenThePersonalKeyAfterProjectsKeys_WhenValidated_ThenThereIsNoError()
+    {
+        // Arrange
+        var command = VaultCommands.Create(Guid.NewGuid(), x => x.ContentKeys =
+            [VaultCommands.ProjectKey(), VaultCommands.ProjectKey(), VaultCommands.ContentKey()]);
+
+        // Act
+        var errors = ErrorsOf(command);
+
+        // Assert
+        Assert.Empty(errors);
     }
 }

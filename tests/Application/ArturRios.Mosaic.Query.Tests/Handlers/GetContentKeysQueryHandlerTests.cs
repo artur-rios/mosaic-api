@@ -28,9 +28,10 @@ public class GetContentKeysQueryHandlerTests
         return account;
     }
 
-    private async Task<ContentKey> KeyAsync(Account account, Guid id, byte seed, DateTimeOffset? retiredAt = null)
+    private async Task<ContentKey> KeyAsync(Account account, Guid id, byte seed, DateTimeOffset? retiredAt = null,
+        ContentKeyKind kind = ContentKeyKind.Project)
     {
-        var key = ContentKey.Of(account.Id, new WrappedContentKey(id, Bytes(seed)));
+        var key = ContentKey.Of(account.Id, new WrappedContentKey(id, Bytes(seed), kind));
         key.RetiredAt = retiredAt;
         await _contentKeys.CreateAsync(key, Token);
 
@@ -49,7 +50,7 @@ public class GetContentKeysQueryHandlerTests
         var account = await AccountAsync();
         var second = Guid.Parse("b2222222-0000-4000-8000-000000000000");
         var first = Guid.Parse("a1111111-0000-4000-8000-000000000000");
-        await KeyAsync(account, second, 2);
+        await KeyAsync(account, second, 2, kind: ContentKeyKind.Personal);
         await KeyAsync(account, first, 1);
 
         // Act
@@ -61,6 +62,7 @@ public class GetContentKeysQueryHandlerTests
         Assert.Equal([first, second], output.Data!.ContentKeys.Select(x => x.Id));
         Assert.Equal(Convert.ToBase64String(Bytes(1)), output.Data.ContentKeys[0].WrappedKey);
         Assert.Equal(Convert.ToBase64String(Bytes(2)), output.Data.ContentKeys[1].WrappedKey);
+        Assert.Equal(["Project", "Personal"], output.Data.ContentKeys.Select(x => x.Kind));
     }
 
     [UnitFact]

@@ -48,11 +48,15 @@ public class VaultControllerUnlockTests(FunctionalFixture fixture) : FunctionalT
         ["memLimit"] = memLimit
     };
 
-    private static Dictionary<string, object?> ContentKey(Guid? id = null) => new()
+    /// <summary>The personal content key, unless <paramref name="kind" /> says otherwise.</summary>
+    private static Dictionary<string, object?> ContentKey(Guid? id = null, string kind = "Personal") => new()
     {
         ["id"] = (id ?? Guid.NewGuid()).ToString(),
+        ["kind"] = kind,
         ["wrappedKey"] = RandomBytes(73)
     };
+
+    private static Dictionary<string, object?> ProjectKey(Guid? id = null) => ContentKey(id, "Project");
 
     private static Dictionary<string, object?> NewVault(params Dictionary<string, object?>[] contentKeys) => new()
     {
@@ -155,7 +159,7 @@ public class VaultControllerUnlockTests(FunctionalFixture fixture) : FunctionalT
         var creator = await SignInDeviceAsync(server, identity);
         var joining = await SignInDeviceAsync(server, identity);
         var personal = ContentKey(Guid.Parse("d4444444-0000-4000-8000-000000000000"));
-        var project = ContentKey(Guid.Parse("a1111111-0000-4000-8000-000000000000"));
+        var project = ProjectKey(Guid.Parse("a1111111-0000-4000-8000-000000000000"));
         var vault = NewVault(personal, project);
         await CreateAsync(server, creator.Access.Token, vault);
 
@@ -169,6 +173,7 @@ public class VaultControllerUnlockTests(FunctionalFixture fixture) : FunctionalT
         Assert.Equal([(string)project["id"]!, (string)personal["id"]!], keys.Select(x => x.GetProperty("id").GetString()));
         Assert.Equal([(string)project["wrappedKey"]!, (string)personal["wrappedKey"]!],
             keys.Select(x => x.GetProperty("wrappedKey").GetString()));
+        Assert.Equal(["Project", "Personal"], keys.Select(x => x.GetProperty("kind").GetString()));
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
         NothingWasLogged(vault);
     }

@@ -29,8 +29,16 @@ public static class VaultCommands
         return envelope;
     }
 
-    public static ContentKeyInput ContentKey(Guid? id = null, byte fill = 7) =>
-        new() { Id = (id ?? PersonalKey).ToString(), WrappedKey = Bytes(73, fill) };
+    public const string Personal = "Personal";
+    public const string Project = "Project";
+
+    /// <summary>The personal content key, unless <paramref name="kind" /> says otherwise.</summary>
+    public static ContentKeyInput ContentKey(Guid? id = null, byte fill = 7, string? kind = Personal) =>
+        new() { Id = (id ?? PersonalKey).ToString(), Kind = kind, WrappedKey = Bytes(73, fill) };
+
+    /// <summary>A project's content key.</summary>
+    public static ContentKeyInput ProjectKey(Guid? id = null, byte fill = 9) =>
+        ContentKey(id ?? Guid.NewGuid(), fill, Project);
 
     public static CreateVaultCommand Create(Guid accountId, Action<CreateVaultCommand>? change = null)
     {

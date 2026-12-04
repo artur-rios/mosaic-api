@@ -50,11 +50,15 @@ public class VaultControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         ["memLimit"] = 268435456L
     };
 
-    private static Dictionary<string, object?> ContentKey(Guid? id = null) => new()
+    /// <summary>The personal content key, unless <paramref name="kind" /> says otherwise.</summary>
+    private static Dictionary<string, object?> ContentKey(Guid? id = null, string kind = "Personal") => new()
     {
         ["id"] = (id ?? Guid.NewGuid()).ToString(),
+        ["kind"] = kind,
         ["wrappedKey"] = RandomBytes(73)
     };
+
+    private static Dictionary<string, object?> ProjectKey(Guid? id = null) => ContentKey(id, "Project");
 
     private static Dictionary<string, object?> NewVault(params Dictionary<string, object?>[] contentKeys) => new()
     {
@@ -119,7 +123,7 @@ public class VaultControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         var server = Start();
         var device = await SignInDeviceAsync(server);
         var projectKey = Guid.NewGuid();
-        var vault = NewVault(ContentKey(), ContentKey(projectKey));
+        var vault = NewVault(ContentKey(), ProjectKey(projectKey));
 
         // Act
         var (status, body) = await CreateAsync(server, device.Access.Token, vault);
@@ -152,6 +156,7 @@ public class VaultControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         {
             var stored = Assert.Single(keys, key => key.PublicId == Guid.Parse((string)sent["id"]!));
             Assert.Equal(Convert.FromBase64String((string)sent["wrappedKey"]!), stored.WrappedKey);
+            Assert.Equal(Enum.Parse<ContentKeyKind>((string)sent["kind"]!), stored.Kind);
             Assert.Null(stored.RetiredAt);
         });
         NothingWasLogged([.. Secrets(vault)]);
@@ -306,6 +311,51 @@ public class VaultControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         var accountId = await AccountIdAsync(server, device.AccountId);
         Assert.False(await InDatabaseAsync(server, database => database.VaultEnvelopes
             .AnyAsync(x => x.AccountId == accountId, Token)));
+    }
+
+    [FunctionalTheory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task GivenNoPersonalContentKeyOrTwo_WhenTheVaultIsCreated_ThenItIsABadRequestAndNothingIsStored(
+        int personalKeys)
+    {
+        // Arrange
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        var vault = NewVault([ProjectKey(), .. Enumerable.Range(0, personalKeys).Select(_ => ContentKey(Guid.NewGuid()))]);
+
+        // Act
+        var (status, body) = await CreateAsync(server, device.Access.Token, vault);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([VaultMessages.PersonalKeyRequired],
+            body.GetProperty("errors").EnumerateArray().Select(error => error.GetString()));
+        var accountId = await AccountIdAsync(server, device.AccountId);
+        Assert.False(await InDatabaseAsync(server, database => database.VaultEnvelopes
+            .AnyAsync(x => x.AccountId == accountId, Token)));
+        Assert.False(await InDatabaseAsync(server, database => database.ContentKeys
+            .AnyAsync(x => x.AccountId == accountId, Token)));
+    }
+
+    [FunctionalTheory]
+    [InlineData(null)]
+    [InlineData("personal")]
+    [InlineData("1")]
+    public async Task GivenAContentKeyWithoutAKindMosaicMakes_WhenTheVaultIsCreated_ThenItIsABadRequest(string? kind)
+    {
+        // Arrange
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        var key = ContentKey();
+        key["kind"] = kind;
+
+        // Act
+        var (status, body) = await CreateAsync(server, device.Access.Token, NewVault(key));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(VaultMessages.ContentKeyInvalid, body.GetProperty("errors")[0].GetString());
     }
 
     [FunctionalFact]

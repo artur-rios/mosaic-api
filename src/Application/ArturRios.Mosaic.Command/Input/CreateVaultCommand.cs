@@ -47,11 +47,14 @@ public class VaultEnvelopeInput
     public long? MemLimit { get; set; }
 }
 
-/// <summary>A content key as the device sends it: its identifier and the key wrapped by the vault key.</summary>
+/// <summary>A content key as the device sends it: its identifier, its kind and the key wrapped by the vault key.</summary>
 public class ContentKeyInput
 {
     /// <summary>The key's identifier, a UUID made on the device.</summary>
     public string? Id { get; set; }
+
+    /// <summary><c>Personal</c> for the personal key, exactly one of the vault's, or <c>Project</c> for a project's.</summary>
+    public string? Kind { get; set; }
 
     /// <summary>The content key, wrapped by the vault key on the device, in base64.</summary>
     public string? WrappedKey { get; set; }

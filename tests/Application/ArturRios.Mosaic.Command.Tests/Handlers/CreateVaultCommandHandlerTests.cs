@@ -65,7 +65,7 @@ public class CreateVaultCommandHandlerTests
     {
         // Arrange
         var projectKey = Guid.NewGuid();
-        var command = Command(_account, x => x.ContentKeys = [VaultCommands.ContentKey(), VaultCommands.ContentKey(projectKey, 9)]);
+        var command = Command(_account, x => x.ContentKeys = [VaultCommands.ContentKey(), VaultCommands.ProjectKey(projectKey)]);
 
         // Act
         var output = await Handler().HandleAsync(command, Token);
@@ -94,6 +94,7 @@ public class CreateVaultCommandHandlerTests
 
         var keys = _contentKeys.Query().ToList();
         Assert.Equal([VaultCommands.PersonalKey, projectKey], keys.Select(x => x.PublicId));
+        Assert.Equal([ContentKeyKind.Personal, ContentKeyKind.Project], keys.Select(x => x.Kind));
         Assert.All(keys, key => Assert.Equal(_account.Id, key.AccountId));
         Assert.All(keys, key => Assert.Null(key.RetiredAt));
         Assert.Equal(Convert.FromBase64String(command.ContentKeys![1].WrappedKey!), keys[1].WrappedKey);

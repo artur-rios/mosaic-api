@@ -13,10 +13,16 @@ public class ContentKeysQueryOutput : QueryOutput
     public List<ContentKeyOutput> ContentKeys { get; init; } = [];
 }
 
-/// <summary>A content key: the identifier its items name (FR-VK-16), and the key wrapped by the vault key, in base64.</summary>
+/// <summary>
+///     A content key: the identifier its items name (FR-VK-16), its kind, and the key wrapped by the vault key, in
+///     base64.
+/// </summary>
 public class ContentKeyOutput
 {
     public Guid Id { get; init; }
+
+    /// <summary><c>Personal</c> for the vault's one personal key, <c>Project</c> for a project's.</summary>
+    public string Kind { get; init; } = string.Empty;
 
     public string WrappedKey { get; init; } = string.Empty;
 }

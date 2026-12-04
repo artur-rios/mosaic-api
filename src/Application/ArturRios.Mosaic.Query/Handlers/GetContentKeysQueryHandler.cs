@@ -51,13 +51,19 @@ public class GetContentKeysQueryHandler(
         var keys = await contentKeys.Query()
             .Where(x => x.AccountId == id && x.RetiredAt == null)
             .OrderBy(x => x.PublicId)
-            .Select(x => new { x.PublicId, x.WrappedKey })
+            .Select(x => new { x.PublicId, x.Kind, x.WrappedKey })
             .ToListAsync(cancellationToken);
 
         return output
             .WithData(new ContentKeysQueryOutput
             {
-                ContentKeys = [.. keys.Select(x => new ContentKeyOutput { Id = x.PublicId, WrappedKey = Convert.ToBase64String(x.WrappedKey) })]
+                ContentKeys =
+                [
+                    .. keys.Select(x => new ContentKeyOutput
+                    {
+                        Id = x.PublicId, Kind = x.Kind.ToString(), WrappedKey = Convert.ToBase64String(x.WrappedKey)
+                    })
+                ]
             })
             .WithMessage(VaultMessages.ContentKeysRead);
     }
