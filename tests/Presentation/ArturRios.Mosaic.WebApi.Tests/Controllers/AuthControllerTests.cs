@@ -18,13 +18,16 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
 /// <summary>
-///     UC-01, end to end on the server: the app's side is played by the tests' requests, Heimdall's by
+///     UC-01 and UC-02, end to end on the server: the app's side is played by the tests' requests, Heimdall's by
 ///     <see cref="FakeHeimdall" />, and the account, the device and its session land in the real database.
 /// </summary>
 public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
     private const string CheckRoute = "/api/auth/invitations/check";
     private const string RegisterRoute = "/api/auth/register";
+    private const string SignInRoute = "/api/auth/login";
+    private const string VerifyRoute = "/api/auth/2fa/verify";
+    private const string ResendRoute = "/api/auth/2fa/challenge/resend";
     private const string Password = "correct horse battery staple";
     private const string CallerKey = "functional-tests-heimdall-trusted-caller-key";
 
@@ -433,6 +436,424 @@ public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fix
         // Act
         var response = await server.Client.PostAsync(RegisterRoute,
             new StringContent(registration, Encoding.UTF8, "application/json"), Token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Empty(Heimdall.Requests);
+    }
+
+    private static Dictionary<string, object?> Device() => new()
+    {
+        ["name"] = "Ada's phone",
+        ["platform"] = "Android",
+        ["client"] = "App",
+        ["encryptionPublicKey"] = s_encryptionKey,
+        ["signingPublicKey"] = s_signingKey
+    };
+
+    private static Dictionary<string, object?> SignIn(string email, string password = Password) => new()
+    {
+        ["email"] = email,
+        ["password"] = password,
+        ["device"] = Device()
+    };
+
+    private static Dictionary<string, object?> Verification(string challenge, string? code = FakeHeimdall.TwoFactorCode,
+        string? recoveryCode = null) => new()
+        {
+            ["challengeToken"] = challenge,
+            ["code"] = code,
+            ["recoveryCode"] = recoveryCode,
+            ["device"] = Device()
+        };
+
+    private async Task<string> ChallengeAsync(WebApiHost<Program> server, string email)
+    {
+        Heimdall.AddPerson(email, Password, twoFactor: true);
+        var (_, body, _) = await PostAsync(server, SignInRoute, SignIn(email));
+
+        return body.GetProperty("data").GetProperty("challengeToken").GetString()!;
+    }
+
+    private static Task<int> DevicesOfAsync(WebApiHost<Program> server, Guid person) =>
+        QueryDatabaseAsync(server, database => database.Devices
+            .Where(x => x.Account.HeimdallIdentityId == person).CountAsync(Token));
+
+    [FunctionalFact]
+    public async Task GivenAnIdentityWithoutAnAccount_WhenItSignsIn_ThenTheAccountDeviceAndSessionAreCreatedAndReturned()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        var person = Heimdall.AddPerson(email, Password);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, SignIn(email));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(IdentityMessages.SignedIn, body.GetProperty("messages")[0].GetString());
+        var data = body.GetProperty("data");
+        Assert.False(data.GetProperty("requiresTwoFactor").GetBoolean());
+        Assert.False(data.GetProperty("hasVault").GetBoolean());
+        var account = await QueryDatabaseAsync(server, database => database.Accounts
+            .Include(x => x.Devices).ThenInclude(x => x.Session)
+            .SingleAsync(x => x.HeimdallIdentityId == person, Token));
+        var device = Assert.Single(account.Devices);
+        Assert.Equal(account.PublicId, data.GetProperty("accountId").GetGuid());
+        Assert.Equal(device.PublicId, data.GetProperty("deviceId").GetGuid());
+        Assert.Equal(DevicePlatform.Android, device.Platform);
+        Assert.Equal(DeviceKind.Full, device.Kind);
+        Assert.Equal(Convert.FromBase64String(s_encryptionKey), device.EncryptionPublicKey);
+
+        var renewal = data.GetProperty("renewalToken").GetString()!;
+        Assert.Equal(RenewalTokens.HashOf(renewal), device.Session.RenewalTokenHash);
+        var accessToken = data.GetProperty("accessToken").GetString()!;
+        var identity = await server.Services.GetRequiredService<AccessTokenReader>().ReadAsync(accessToken);
+        Assert.Equal(new Shared.Security.DeviceSessionIdentity(account.PublicId, device.PublicId, DeviceKind.Full), identity);
+
+        var sent = Assert.Single(Heimdall.Requests);
+        Assert.Equal("/api/auth/login", sent.Path);
+        Assert.Equal(FakeHeimdall.ScopeId.ToString(), sent.Body.GetProperty("scopeId").GetString());
+        NothingSecretWasLogged(email, renewal, accessToken);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnIdentityThatAlreadyHasAnAccount_WhenItSignsInAnotherDevice_ThenTheDeviceJoinsThatAccount()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        await PostAsync(server, RegisterRoute, Registration(email));
+        var person = Heimdall.PersonOf(email)!.Value;
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, SignIn(email));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(accounts, await AccountsAsync(server));
+        Assert.Equal(2, await DevicesOfAsync(server, person));
+        var accountId = await QueryDatabaseAsync(server, database => database.Accounts
+            .Where(x => x.HeimdallIdentityId == person).Select(x => x.PublicId).SingleAsync(Token));
+        Assert.Equal(accountId, body.GetProperty("data").GetProperty("accountId").GetGuid());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnIdentityWithTwoFactor_WhenItSignsInAndAnswersTheChallenge_ThenTheDeviceIsSignedInOnlyAfterTheCode()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        var person = Heimdall.AddPerson(email, Password, twoFactor: true);
+
+        // Act
+        var (challengeStatus, challengeBody, _) = await PostAsync(server, SignInRoute, SignIn(email));
+        var challenge = challengeBody.GetProperty("data");
+        var accountsBeforeTheCode = await AccountsAsync(server);
+        var devicesBeforeTheCode = await DevicesOfAsync(server, person);
+        var (status, body, _) = await PostAsync(server, VerifyRoute,
+            Verification(challenge.GetProperty("challengeToken").GetString()!));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, challengeStatus);
+        Assert.Equal(IdentityMessages.TwoFactorRequired, challengeBody.GetProperty("messages")[0].GetString());
+        Assert.True(challenge.GetProperty("requiresTwoFactor").GetBoolean());
+        Assert.Equal(["App", "Email"],
+            challenge.GetProperty("twoFactorMethods").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.Equal(JsonValueKind.Null, challenge.GetProperty("accessToken").ValueKind);
+        Assert.Equal(0, devicesBeforeTheCode);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(IdentityMessages.SignedIn, body.GetProperty("messages")[0].GetString());
+        Assert.Equal(1, await DevicesOfAsync(server, person));
+        Assert.Equal(accountsBeforeTheCode + 1, await AccountsAsync(server));
+        var sent = Heimdall.Requests.Single(x => x.Path == "/api/auth/2fa/verify");
+        Assert.Equal(FakeHeimdall.TwoFactorCode, sent.Body.GetProperty("code").GetString());
+        NothingSecretWasLogged(email, FakeHeimdall.TwoFactorCode, challenge.GetProperty("challengeToken").GetString()!,
+            body.GetProperty("data").GetProperty("accessToken").GetString()!);
+    }
+
+    [FunctionalFact]
+    public async Task GivenARecoveryCode_WhenTheChallengeIsAnswered_ThenTheDeviceIsSignedIn()
+    {
+        // Arrange
+        var server = Start();
+        var challenge = await ChallengeAsync(server, NewEmail());
+
+        // Act
+        var (status, body, _) = await PostAsync(server, VerifyRoute,
+            Verification(challenge, code: null, recoveryCode: FakeHeimdall.RecoveryCode));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.False(string.IsNullOrEmpty(body.GetProperty("data").GetProperty("renewalToken").GetString()));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAWrongCode_WhenTheChallengeIsAnswered_ThenItIs401CodeWrongAndNothingIsCreated()
+    {
+        // Arrange
+        var server = Start();
+        var challenge = await ChallengeAsync(server, NewEmail());
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, VerifyRoute, Verification(challenge, code: "000000"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal([IdentityMessages.CodeWrong], Errors(body));
+        Assert.Equal(accounts, await AccountsAsync(server));
+        Assert.DoesNotContain(FakeHeimdall.FactorInvalidMessage, body.ToString());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnExpiredChallenge_WhenItIsAnswered_ThenItIs401AndTheVisitorSignsInAgain()
+    {
+        // Arrange
+        var server = Start();
+        var challenge = await ChallengeAsync(server, NewEmail());
+        Heimdall.ExpireChallenges();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, VerifyRoute, Verification(challenge));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal([IdentityMessages.ChallengeExpired], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAChallenge_WhenANewEmailCodeIsAskedFor_ThenHeimdallIsAskedWithTheChallengeAndItIs200()
+    {
+        // Arrange
+        var server = Start();
+        var challenge = await ChallengeAsync(server, NewEmail());
+
+        // Act
+        var (status, body, _) = await PostAsync(server, ResendRoute, new { challengeToken = challenge });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(IdentityMessages.CodeResent, body.GetProperty("messages")[0].GetString());
+        var sent = Heimdall.Requests.Single(x => x.Path == "/api/auth/2fa/challenge/resend");
+        Assert.Equal(challenge, sent.Body.GetProperty("challengeToken").GetString());
+        NothingSecretWasLogged(challenge);
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallFailing_WhenANewEmailCodeIsAskedFor_ThenItIs503()
+    {
+        // Arrange
+        Heimdall.ResendAnswer = () => Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, ResendRoute, new { challengeToken = "challenge-anything" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([IdentityMessages.SignInUnavailable], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAWrongPassword_WhenSigningIn_ThenItIs401WithoutSayingWhichAndNothingIsCreated()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, SignIn(email, "not the password"));
+        var (unknownStatus, unknownBody, _) = await PostAsync(server, SignInRoute, SignIn(NewEmail()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal([IdentityMessages.CredentialsWrong], Errors(body));
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownStatus);
+        Assert.Equal([IdentityMessages.CredentialsWrong], Errors(unknownBody));
+        Assert.Equal(accounts, await AccountsAsync(server));
+        Assert.DoesNotContain(FakeHeimdall.InvalidCredentialsMessage, body.ToString());
+        NothingSecretWasLogged(email, "not the password");
+    }
+
+    [FunctionalFact]
+    public async Task GivenATokenOfAUserOfAnotherScope_WhenSigningIn_ThenItIs401CredentialsWrongAndNothingIsCreated()
+    {
+        // Arrange
+        var claims = FakeHeimdall.UserClaims(Guid.NewGuid());
+        claims["scopeId"] = Guid.NewGuid().ToString();
+        Heimdall.SignInAnswer = () => FakeHeimdall.Data(new
+        {
+            token = Heimdall.SignToken(claims),
+            requiresTwoFactor = false,
+            processingRestricted = false
+        });
+        var server = Start();
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, SignIn(NewEmail()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal([IdentityMessages.CredentialsWrong], Errors(body));
+        Assert.Equal(accounts, await AccountsAsync(server));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnIdentityWhoseProcessingIsRestricted_WhenSigningIn_ThenItIs503AndNothingIsCreated()
+    {
+        // Arrange
+        Heimdall.SignInAnswer = () => FakeHeimdall.Data(new
+        {
+            token = Heimdall.SignToken(FakeHeimdall.UserClaims(Guid.NewGuid())),
+            requiresTwoFactor = false,
+            processingRestricted = true
+        });
+        var server = Start();
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, SignIn(NewEmail()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([IdentityMessages.SignInUnavailable], Errors(body));
+        Assert.Equal(accounts, await AccountsAsync(server));
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallFailing_WhenSigningIn_ThenItIs503SignInUnavailable()
+    {
+        // Arrange
+        Heimdall.SignInAnswer = () => Results.StatusCode(StatusCodes.Status500InternalServerError);
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, SignIn(NewEmail()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([IdentityMessages.SignInUnavailable], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallFailing_WhenTheChallengeIsAnswered_ThenItIs503SignInUnavailable()
+    {
+        // Arrange
+        Heimdall.VerifyAnswer = () => Results.StatusCode(StatusCodes.Status502BadGateway);
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, VerifyRoute, Verification("challenge-anything"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([IdentityMessages.SignInUnavailable], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallRefusingForTooManyAttempts_WhenSigningIn_ThenItIs429WithHeimdallsWait()
+    {
+        // Arrange
+        Heimdall.SignInAnswer = () => new RetryAfterResult(FakeHeimdall.Errors(StatusCodes.Status429TooManyRequests,
+            "Too many requests."), 44);
+        var server = Start();
+
+        // Act
+        var (status, body, response) = await PostAsync(server, SignInRoute, SignIn(NewEmail()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal([IdentityMessages.TooManyAttempts], Errors(body));
+        Assert.Equal(TimeSpan.FromSeconds(44), response.Headers.RetryAfter!.Delta);
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallRefusingForTooManyAttempts_WhenTheChallengeIsAnswered_ThenItIs429WithHeimdallsWait()
+    {
+        // Arrange
+        Heimdall.VerifyAnswer = () => new RetryAfterResult(FakeHeimdall.Errors(StatusCodes.Status429TooManyRequests,
+            "Too many requests."), 21);
+        var server = Start();
+
+        // Act
+        var (status, _, response) = await PostAsync(server, VerifyRoute, Verification("challenge-anything"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal(TimeSpan.FromSeconds(21), response.Headers.RetryAfter!.Delta);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTooManySignInsForOneEmail_WhenItSignsInAgain_ThenItIs429WithAWaitAndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await PostAsync(server, SignInRoute, SignIn(email, "a wrong password"));
+        }
+
+        // Act
+        var (status, body, response) = await PostAsync(server, SignInRoute, SignIn(email.ToUpperInvariant()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal([IdentityMessages.TooManyAttempts], Errors(body));
+        Assert.Equal(TimeSpan.FromSeconds(300), response.Headers.RetryAfter!.Delta);
+        Assert.Equal(5, Heimdall.RequestsTo("/api/auth/login"));
+    }
+
+    [FunctionalFact]
+    public async Task GivenMissingFields_WhenSigningIn_ThenTheyAreNamedAndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, SignInRoute, new { email = "not-an-address" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([IdentityMessages.EmailInvalid, IdentityMessages.PasswordRequired, IdentityMessages.DeviceRequired],
+            Errors(body));
+        Assert.Empty(Heimdall.Requests);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnAnswerWithoutACode_WhenSentToVerify_ThenItIs400AndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, VerifyRoute, Verification("challenge-anything", code: null));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([IdentityMessages.CodeRequired], Errors(body));
+        Assert.Empty(Heimdall.Requests);
+    }
+
+    [FunctionalFact]
+    public async Task GivenABodyOverTheLimit_WhenSentToSignIn_ThenItIsRefused413()
+    {
+        // Arrange
+        var server = Start();
+        var signIn = JsonSerializer.Serialize(SignIn(new string('a', 20 * 1024)));
+
+        // Act
+        var response = await server.Client.PostAsync(SignInRoute,
+            new StringContent(signIn, Encoding.UTF8, "application/json"), Token);
 
         // Assert
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
