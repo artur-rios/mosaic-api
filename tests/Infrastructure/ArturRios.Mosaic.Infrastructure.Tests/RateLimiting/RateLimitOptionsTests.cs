@@ -22,6 +22,8 @@ public class RateLimitOptionsTests
         Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Paddle);
         Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Renewal);
         Assert.Equal(new RateLimitBudget(10, TimeSpan.FromSeconds(60)), options.Session);
+        Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Pairing);
+        Assert.Equal(new RateLimitBudget(60, TimeSpan.FromSeconds(60)), options.Claim);
         Assert.Empty(reader.Problems);
     }
 
@@ -40,7 +42,11 @@ public class RateLimitOptionsTests
             ["MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT"] = "7",
             ["MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS"] = "8",
             ["MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT"] = "9",
-            ["MOSAIC_RATE_LIMIT_SESSION_WINDOW_SECONDS"] = "10"
+            ["MOSAIC_RATE_LIMIT_SESSION_WINDOW_SECONDS"] = "10",
+            ["MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT"] = "11",
+            ["MOSAIC_RATE_LIMIT_PAIRING_WINDOW_SECONDS"] = "12",
+            ["MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT"] = "13",
+            ["MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS"] = "14"
         });
 
         // Act
@@ -52,20 +58,24 @@ public class RateLimitOptionsTests
         Assert.Equal(new RateLimitBudget(5, TimeSpan.FromSeconds(6)), options.Paddle);
         Assert.Equal(new RateLimitBudget(7, TimeSpan.FromSeconds(8)), options.Renewal);
         Assert.Equal(new RateLimitBudget(9, TimeSpan.FromSeconds(10)), options.Session);
+        Assert.Equal(new RateLimitBudget(11, TimeSpan.FromSeconds(12)), options.Pairing);
+        Assert.Equal(new RateLimitBudget(13, TimeSpan.FromSeconds(14)), options.Claim);
     }
 
     [UnitTheory]
     [InlineData(RateLimitScopes.SessionRenewal, 9)]
+    [InlineData(RateLimitScopes.PairingClaim, 7)]
     [InlineData("login", 3)]
     [InlineData("password-recovery", 3)]
-    public void GivenAScope_WhenItsBudgetIsAsked_ThenARenewalCountsPerSessionAndAnyOtherPerTarget(string scope,
+    public void GivenAScope_WhenItsBudgetIsAsked_ThenARenewalCountsPerSessionAClaimPerPairingAndAnyOtherPerTarget(string scope,
         int permits)
     {
         // Arrange
         var options = new RateLimitOptions
         {
             Target = new RateLimitBudget(3, TimeSpan.FromSeconds(300)),
-            Session = new RateLimitBudget(9, TimeSpan.FromSeconds(60))
+            Session = new RateLimitBudget(9, TimeSpan.FromSeconds(60)),
+            Claim = new RateLimitBudget(7, TimeSpan.FromSeconds(60))
         };
 
         // Act

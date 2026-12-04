@@ -31,6 +31,12 @@ public static class RateLimitingConfiguration
     /// </summary>
     public const string SessionRenewalAddressPolicy = "session-renewal-address";
 
+    /// <summary>
+    ///     Pairing claims' policy (UC-11): <see cref="RateLimitOptions.Pairing" /> per address, a budget apart from
+    ///     <see cref="AnonymousAddressPolicy" />, since a new device asks every few seconds while the User decides.
+    /// </summary>
+    public const string PairingClaimAddressPolicy = "pairing-claim-address";
+
     public const string TooManyRequests = "Too many requests; try again later.";
 
     /// <summary>An IPv6 customer is commonly given a /56, so a single caller is its /56, not one address.</summary>
@@ -59,6 +65,7 @@ public static class RateLimitingConfiguration
             limiter.AddPolicy(AnonymousAddressPolicy, context => PerAddress(context, options.Address));
             limiter.AddPolicy(PaddleNotificationsPolicy, context => PerAddress(context, options.Paddle));
             limiter.AddPolicy(SessionRenewalAddressPolicy, context => PerAddress(context, options.Renewal));
+            limiter.AddPolicy(PairingClaimAddressPolicy, context => PerAddress(context, options.Pairing));
         });
 
         return services;
@@ -103,6 +110,7 @@ public static class RateLimitingConfiguration
         {
             PaddleNotificationsPolicy => options.Paddle.Window,
             SessionRenewalAddressPolicy => options.Renewal.Window,
+            PairingClaimAddressPolicy => options.Pairing.Window,
             _ => options.Address.Window
         };
 }

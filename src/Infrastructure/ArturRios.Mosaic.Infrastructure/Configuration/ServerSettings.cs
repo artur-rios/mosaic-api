@@ -5,6 +5,7 @@ using ArturRios.Mosaic.Infrastructure.RateLimiting;
 using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
 using ArturRios.Mosaic.Shared.Accounts;
+using ArturRios.Mosaic.Shared.Pairings;
 
 namespace ArturRios.Mosaic.Infrastructure.Configuration;
 
@@ -48,6 +49,9 @@ public sealed class ServerSettings
 
     /// <summary>Whether accounts have plans and, without payments, their configured quota.</summary>
     public AccountLimits AccountLimits { get; init; } = AccountLimits.Unlimited;
+
+    /// <summary>How long a pairing's QR code and code work (UC-11), from <c>MOSAIC_PAIRING_LIFETIME_SECONDS</c>.</summary>
+    public PairingSettings Pairings { get; init; } = PairingSettings.Default;
 
     public string LogPath { get; init; } = "logs";
     public TimeSpan LogRetention { get; init; } = TimeSpan.FromDays(DefaultLogRetentionDays);
@@ -94,6 +98,9 @@ public sealed class ServerSettings
             Payments = payments,
             RateLimits = rateLimits,
             AccountLimits = new AccountLimits(payments.Enabled, payments.Enabled ? null : quota),
+            Pairings = new PairingSettings(TimeSpan.FromSeconds(settings.Number(PairingSettings.LifetimeVariable,
+                PairingSettings.DefaultLifetimeSeconds, PairingSettings.MinimumLifetimeSeconds,
+                PairingSettings.MaximumLifetimeSeconds))),
             LogPath = logPath,
             LogRetention = logRetention,
             MetricsPort = metricsPort,

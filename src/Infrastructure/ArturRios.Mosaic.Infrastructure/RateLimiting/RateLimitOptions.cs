@@ -40,6 +40,16 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             retries a few times when the server could not renew it; ten a minute leaves room for that, not for a
 ///             stolen or looping token.
 ///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT</c> (120) per <c>MOSAIC_RATE_LIMIT_PAIRING_WINDOW_SECONDS</c>
+///             (60): pairing claims from one address to <c>POST /api/pairings/claim</c> (UC-11), a budget apart from the
+///             sign-ins'. A new device asks every few seconds while the User decides, about 20 times a minute, so 120
+///             lets a few devices behind one address pair at once.
+///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT</c> (60) per <c>MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS</c>
+///             (60): claims of one pairing, from any address: three times what its new device asks.
+///         </item>
 ///     </list>
 /// </remarks>
 public sealed class RateLimitOptions
@@ -56,8 +66,17 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget Session { get; init; } = new(10, TimeSpan.FromSeconds(60));
 
+    public RateLimitBudget Pairing { get; init; } = new(120, TimeSpan.FromSeconds(60));
+
+    public RateLimitBudget Claim { get; init; } = new(60, TimeSpan.FromSeconds(60));
+
     /// <summary>The budget <see cref="ITargetRateLimiter" /> spends for <paramref name="scope" />.</summary>
-    public RateLimitBudget BudgetOf(string scope) => scope == RateLimitScopes.SessionRenewal ? Session : Target;
+    public RateLimitBudget BudgetOf(string scope) => scope switch
+    {
+        RateLimitScopes.SessionRenewal => Session,
+        RateLimitScopes.PairingClaim => Claim,
+        _ => Target
+    };
 
     public static RateLimitOptions Read(SettingsReader settings)
     {
@@ -69,7 +88,9 @@ public sealed class RateLimitOptions
             Target = ReadBudget(settings, "TARGET", defaults.Target),
             Paddle = ReadBudget(settings, "PADDLE", defaults.Paddle),
             Renewal = ReadBudget(settings, "RENEWAL", defaults.Renewal),
-            Session = ReadBudget(settings, "SESSION", defaults.Session)
+            Session = ReadBudget(settings, "SESSION", defaults.Session),
+            Pairing = ReadBudget(settings, "PAIRING", defaults.Pairing),
+            Claim = ReadBudget(settings, "CLAIM", defaults.Claim)
         };
     }
 

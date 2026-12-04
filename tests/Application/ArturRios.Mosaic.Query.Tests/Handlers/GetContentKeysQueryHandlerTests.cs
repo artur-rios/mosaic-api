@@ -15,8 +15,9 @@ public class GetContentKeysQueryHandlerTests
 
     private readonly AsyncFakeRepository<Account, long> _accounts = new();
     private readonly AsyncFakeRepository<ContentKey, long> _contentKeys = new();
+    private readonly AsyncFakeRepository<DeviceKeyGrant, long> _grants = new();
 
-    private GetContentKeysQueryHandler Handler() => new(_accounts, _contentKeys);
+    private GetContentKeysQueryHandler Handler() => new(_accounts, _contentKeys, _grants);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

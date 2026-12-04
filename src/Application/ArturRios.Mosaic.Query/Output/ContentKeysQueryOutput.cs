@@ -4,13 +4,34 @@ namespace ArturRios.Mosaic.Query.Output;
 
 /// <summary>
 ///     An account's content keys as a full device receives them (UC-10 step 3, FR-VK-15): each wrapped by the vault key,
-///     which only the account's unlocked devices hold. The keys sealed to an agent device join this answer with pairing
-///     (UC-11). Never logged (NFR-10).
+///     which only the account's unlocked devices hold; and the keys sealed to the calling device when it was paired
+///     (UC-11): the vault key for a full device, or its projects' content keys for an agent device. Never logged (NFR-10).
 /// </summary>
 public class ContentKeysQueryOutput : QueryOutput
 {
     /// <summary>Every current content key of the vault, sorted by identifier; none for an agent device.</summary>
     public List<ContentKeyOutput> ContentKeys { get; init; } = [];
+
+    /// <summary>The keys sealed to the calling device (FR-VK-18), sorted by content key; none for a device signed in.</summary>
+    public List<SealedKeyGrantOutput> SealedKeys { get; init; } = [];
+}
+
+/// <summary>
+///     A key sealed to the calling device: the vault key, or a project's content key with its identifier and kind, as a
+///     libsodium sealed box in base64 that only the device opens.
+/// </summary>
+public class SealedKeyGrantOutput
+{
+    /// <summary><c>VaultKey</c> or <c>ContentKey</c>.</summary>
+    public string Kind { get; init; } = string.Empty;
+
+    /// <summary>The content key it holds; none for the vault key.</summary>
+    public Guid? ContentKeyId { get; init; }
+
+    /// <summary>The content key's kind, <c>Project</c> for an agent device's; none for the vault key.</summary>
+    public string? ContentKeyKind { get; init; }
+
+    public string SealedKey { get; init; } = string.Empty;
 }
 
 /// <summary>

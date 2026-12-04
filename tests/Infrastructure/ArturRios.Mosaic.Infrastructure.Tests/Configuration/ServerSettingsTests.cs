@@ -71,6 +71,48 @@ public class ServerSettingsTests
         Assert.Equal(new AccountLimits(true, null), settings.AccountLimits);
     }
 
+    [UnitFact]
+    public void GivenNoPairingLifetime_WhenRead_ThenAPairingWorksForTenMinutes()
+    {
+        // Act
+        var settings = TestSettings.Read(TestSettings.Valid());
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(600), settings.Pairings.Lifetime);
+    }
+
+    [UnitFact]
+    public void GivenAPairingLifetime_WhenRead_ThenAPairingWorksThatLong()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_PAIRING_LIFETIME_SECONDS"] = "300";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(TimeSpan.FromSeconds(300), settings.Pairings.Lifetime);
+    }
+
+    [UnitTheory]
+    [InlineData("59")]
+    [InlineData("3601")]
+    [InlineData("ten minutes")]
+    public void GivenAPairingLifetimeOutsideOneMinuteToAnHour_WhenRead_ThenItIsAProblem(string lifetime)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_PAIRING_LIFETIME_SECONDS"] = lifetime;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.StartsWith("MOSAIC_PAIRING_LIFETIME_SECONDS is not a whole number", Assert.Single(settings.Problems));
+    }
+
     [UnitTheory]
     [InlineData("0")]
     [InlineData("-1")]
