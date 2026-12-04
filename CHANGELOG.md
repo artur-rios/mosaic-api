@@ -46,5 +46,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with `Retry-After` and keeping the session.
 - Every protected request and hub connection now refuses, with 401, an access token whose device session has
   ended or whose device is gone, not only a missing or expired one.
+- Signing out (UC-06): `DELETE /api/sessions/current` ends the calling device's session, a full or an agent
+  device alike, so its access token and its renewal token stop working at once; a device that has already signed
+  out gets 401. A renewal that read the session before it ended can no longer bring it back. Google sign-out is not
+  relayed to Heimdall yet: Heimdall's endpoint needs the person token Mosaic does not keep past sign-in, and
+  revokes nothing under its stateless tokens (README).
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).
