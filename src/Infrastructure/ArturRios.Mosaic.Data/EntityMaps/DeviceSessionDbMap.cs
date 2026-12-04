@@ -15,9 +15,14 @@ internal static class DeviceSessionDbMap
         // One session per device (§4.6).
         session.HasIndex(x => x.DeviceId).IsUnique();
 
-        // A renewal finds its session by the token's hash (UC-05); two tokens never share one.
-        session.Property(x => x.RenewalTokenHash).IsRequired();
+        // A renewal finds its session by the token's hash (UC-05); two tokens never share one. The hash is the row's
+        // concurrency token: a renewal writes only where the hash is still the one it read, so of two renewals with
+        // the same token one wins and the other is refused as the reuse it is (NFR-09).
+        session.Property(x => x.RenewalTokenHash).IsRequired().IsConcurrencyToken();
         session.HasIndex(x => x.RenewalTokenHash).IsUnique();
+
+        // A used token presented again is found by this one (AF-01).
+        session.HasIndex(x => x.PreviousRenewalTokenHash).IsUnique();
 
         session.Property(x => x.RenewalExpiresAt).IsRequired();
     }

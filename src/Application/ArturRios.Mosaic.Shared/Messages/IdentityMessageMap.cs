@@ -29,6 +29,9 @@ public static class IdentityMessageMap
         [IdentityMessages.PasswordChanged] = HttpStatusCodes.Ok,
         [IdentityMessages.ResetLinkUnusable] = HttpStatusCodes.BadRequest,
         [IdentityMessages.PasswordResetUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [IdentityMessages.SessionRenewed] = HttpStatusCodes.Ok,
+        [IdentityMessages.SessionEnded] = HttpStatusCodes.Unauthorized,
+        [IdentityMessages.RenewalUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests
     };
 }

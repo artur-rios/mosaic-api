@@ -35,6 +35,8 @@ public static class CommandServiceCollectionExtensions
             PasswordRecoveryCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<ResetPasswordCommand, ResetPasswordCommandOutput>,
             ResetPasswordCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<RenewSessionCommand, RenewSessionCommandOutput>,
+            RenewSessionCommandHandler>();
 
         return services;
     }

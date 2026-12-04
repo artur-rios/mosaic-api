@@ -161,11 +161,16 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_at");
 
+                    b.Property<byte[]>("PreviousRenewalTokenHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("previous_renewal_token_hash");
+
                     b.Property<DateTimeOffset>("RenewalExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("renewal_expires_at");
 
                     b.Property<byte[]>("RenewalTokenHash")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("renewal_token_hash");
@@ -176,6 +181,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.HasIndex("DeviceId")
                         .IsUnique()
                         .HasDatabaseName("ix_device_session_device_id");
+
+                    b.HasIndex("PreviousRenewalTokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_device_session_previous_renewal_token_hash");
 
                     b.HasIndex("RenewalTokenHash")
                         .IsUnique()
