@@ -5,9 +5,11 @@ using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.WebApi.RateLimiting;
+using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
 using ArturRios.Util.WebApi.Security.Attributes;
+using ArturRios.Util.WebApi.Security.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -15,7 +17,7 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
 ///     The device session endpoints (System Requirements Document §5.1): renewing a session with its renewal token
-///     (UC-05). Signing out (UC-06) joins them.
+///     (UC-05), and signing the calling device out (UC-06).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -69,6 +71,28 @@ public class SessionsController(CommandMediator commands) : Controller
             Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))
                 .ToString(CultureInfo.InvariantCulture);
         }
+
+        return output.ToActionResult(statusMap: IdentityMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>
+    ///     <c>DELETE /api/sessions/current</c> (UC-06, FR-AC-13): ends the calling device's session, whichever kind of
+    ///     device it is, so its access token and renewal token stop working at once; 401 without a valid access token,
+    ///     which is also what a device that has already signed out gets, and 503 when the session cannot be ended now.
+    ///     The device is the one its access token names: the request carries nothing else.
+    /// </summary>
+    [HttpDelete]
+    [Route("current")]
+    [ProducesResponseType<DataOutput<SignOutCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<SignOutCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> SignOutDevice()
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        // Not with the request's token: a sign-out that has begun ends the session even if the device stops waiting.
+        var output = await commands.ExecuteCommandAsync<SignOutCommand, SignOutCommandOutput>(
+            new SignOutCommand { AccountId = device.AccountId, DeviceId = device.DeviceId }, CancellationToken.None);
 
         return output.ToActionResult(statusMap: IdentityMessageMap.Statuses).Result!;
     }

@@ -50,6 +50,9 @@ public class CommandServiceCollectionExtensionsTests
         Assert.Contains(services, d =>
             d.ServiceType == typeof(ICommandHandlerAsync<RenewSessionCommand, RenewSessionCommandOutput>)
             && d.ImplementationType == typeof(RenewSessionCommandHandler));
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<SignOutCommand, SignOutCommandOutput>)
+            && d.ImplementationType == typeof(SignOutCommandHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(DeviceSignIn) && d.Lifetime == ServiceLifetime.Scoped);
     }
 }

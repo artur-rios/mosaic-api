@@ -158,6 +158,7 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnName("device_id");
 
                     b.Property<DateTimeOffset?>("EndedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_at");
 
