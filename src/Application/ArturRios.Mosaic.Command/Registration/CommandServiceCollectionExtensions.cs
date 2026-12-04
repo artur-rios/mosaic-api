@@ -25,6 +25,8 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<DeviceSignIn>();
         services.AddScoped<ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>, RegisterCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<SignInCommand, SignInCommandOutput>, SignInCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<GoogleSignInCommand, SignInCommandOutput>,
+            GoogleSignInCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<VerifyTwoFactorCommand, SignInCommandOutput>,
             VerifyTwoFactorCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<ResendTwoFactorCodeCommand, ResendTwoFactorCodeCommandOutput>,

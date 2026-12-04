@@ -40,6 +40,13 @@ public static class IdentityMessages
     public const string ChallengeExpired = "This sign-in has expired. Sign in again.";
     public const string CodeResent = "If this sign-in is still waiting for a code, a new one is on its way to your email.";
 
+    // UC-03: signing in with Google (FR-AC-05). An invalid, expired or used token is AF-02's "try again"; a new Google
+    // account without a valid invitation is AF-01's; Google sign-in turned off for the scope reads as unavailable.
+    public const string GoogleSignInFailed = "Google sign-in did not work. Try again.";
+    public const string InviteOnly = "Mosaic is invite-only for now. Use the link in your invitation to register.";
+    public const string GoogleEmailHasPassword = "This email already has an account. Sign in with your password.";
+    public const string GoogleEmailUnverified = "Verify your Google account's email address first, then try again.";
+
     // The device signing in with the registration or the sign-in (FR-AC-09).
     public const string DeviceRequired = "The device signing in is missing.";
     public const string DeviceNameTooLong = "The device's name can have at most 100 characters.";
