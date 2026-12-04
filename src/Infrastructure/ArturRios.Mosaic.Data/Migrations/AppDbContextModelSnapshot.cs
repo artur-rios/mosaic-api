@@ -525,6 +525,7 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnName("updated_at");
 
                     b.Property<byte[]>("WrappedKey")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(1024)
                         .HasColumnType("bytea")

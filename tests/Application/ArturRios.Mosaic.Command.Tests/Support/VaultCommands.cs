@@ -53,4 +53,22 @@ public static class VaultCommands
 
         return command;
     }
+
+    /// <summary>
+    ///     A passphrase change (UC-12 step 4): the new envelope, wrapped with a fresh salt, and the wrapped key of the
+    ///     envelope it replaces, <see cref="Envelope" />(1)'s, which <see cref="Create" /> stores.
+    /// </summary>
+    public static ReplacePassphraseEnvelopeCommand Replace(Guid accountId,
+        Action<ReplacePassphraseEnvelopeCommand>? change = null)
+    {
+        var command = new ReplacePassphraseEnvelopeCommand
+        {
+            AccountId = accountId,
+            PassphraseEnvelope = Envelope(5),
+            ReplacedWrappedKey = Envelope(1).WrappedKey
+        };
+        change?.Invoke(command);
+
+        return command;
+    }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Query;
 using ArturRios.Mosaic.Command.Input;
@@ -5,6 +6,7 @@ using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
@@ -14,8 +16,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
-///     The vault endpoints (System Requirements Document §5.3): creating the calling device's vault (UC-09) and reading
-///     its envelopes to unlock it (UC-10). Replacing them (UC-12, UC-13, UC-59) joins it with its use cases.
+///     The vault endpoints (System Requirements Document §5.3): creating the calling device's vault (UC-09), reading its
+///     envelopes to unlock it (UC-10) and replacing its passphrase envelope (UC-12). Replacing both envelopes (UC-59) joins
+///     it with its use case.
 /// </summary>
 /// <remarks>
 ///     The account is the one the device's access token names: the request carries nothing else that names one, so a
@@ -53,6 +56,9 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
     ///     content keys, with room to spare.
     /// </summary>
     public const int MaximumBodyBytes = 256 * 1024;
+
+    /// <summary>The largest body a passphrase change takes: one envelope and one wrapped key, with room to spare.</summary>
+    public const int MaximumPassphraseBodyBytes = 16 * 1024;
 
     /// <summary>
     ///     <c>POST /api/vault</c> (UC-09 step 4, FR-VK-01 to FR-VK-04, FR-VK-15): stores the calling device's account's
@@ -92,6 +98,58 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
         // waiting.
         var output = await commands.ExecuteCommandAsync<CreateVaultCommand, CreateVaultCommandOutput>(command,
             CancellationToken.None);
+
+        return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>
+    ///     <c>PUT /api/vault/passphrase-envelope</c> (UC-12 step 4, FR-VK-11): replaces the calling device's account's
+    ///     passphrase envelope with <c>passphraseEnvelope</c> (<c>{ wrappedKey, salt, opsLimit, memLimit }</c>, bytes in
+    ///     base64), which the device wrapped with the new passphrase, if the account's envelope still holds
+    ///     <c>replacedWrappedKey</c>, the wrapped key of the envelope the device read and opened with the current
+    ///     passphrase. The recovery envelope and the content keys are not touched. 200 when it is replaced; 400 when either
+    ///     is missing or not one Mosaic makes; 401 without a valid access token; 403 for an agent device; 404 when the
+    ///     account has no vault; 409 when the envelope was replaced since the device read it, by another device included:
+    ///     nothing changes, and the device asks for the passphrase now current; 413 for a body over
+    ///     <see cref="MaximumPassphraseBodyBytes" />; 429 with <c>Retry-After</c> for too many changes of the account;
+    ///     503 when it cannot be saved now.
+    /// </summary>
+    [HttpPut]
+    [Route("passphrase-envelope")]
+    [RequestSizeLimit(MaximumPassphraseBodyBytes)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<ReplacePassphraseEnvelopeCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ReplacePassphraseEnvelope([FromBody] ReplacePassphraseEnvelopeCommand? command)
+    {
+        if (Request.ContentLength > MaximumPassphraseBodyBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                DataOutput<object?>.New.WithError(AuthController.BodyTooLarge));
+        }
+
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+        command ??= new ReplacePassphraseEnvelopeCommand();
+        command.AccountId = device.AccountId;
+        command.DeviceKind = device.Kind;
+
+        // Not with the request's token: a replacement that has begun is saved or refused, even if the device stops waiting.
+        var output = await commands
+            .ExecuteCommandAsync<ReplacePassphraseEnvelopeCommand, ReplacePassphraseEnvelopeCommandOutput>(command,
+                CancellationToken.None);
+
+        if (output is IRateLimitedOutput limited)
+        {
+            Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))
+                .ToString(CultureInfo.InvariantCulture);
+        }
 
         return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
     }

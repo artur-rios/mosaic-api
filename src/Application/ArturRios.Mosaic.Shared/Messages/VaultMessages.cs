@@ -22,4 +22,17 @@ public static class VaultMessages
     public const string AgentDeviceCannotReadVault =
         "An agent device cannot read the vault's envelopes. It receives only its projects' keys, through pairing.";
     public const string ContentKeysRead = "Here are the vault's content keys.";
+
+    // UC-12: changing the vault passphrase (FR-VK-11).
+    public const string PassphraseEnvelopeReplaced =
+        "The vault passphrase changed. Every device keeps its vault key: use the new passphrase on a new device.";
+    public const string AgentDeviceCannotChangePassphrase =
+        "An agent device cannot change the vault passphrase. Use a full device.";
+    public const string PassphraseEnvelopeRequired =
+        "Send the new passphrase envelope and the wrapped key of the envelope it replaces.";
+    public const string ReplacedKeyInvalid = "The replaced envelope's wrapped key is not one Mosaic makes.";
+    public const string PassphraseEnvelopeChanged =
+        "The vault passphrase was changed on another device meanwhile. Nothing changed here: enter the current passphrase again.";
+    public const string PassphraseChangeUnavailable =
+        "The vault passphrase cannot be changed right now. Nothing changed. Try again later.";
 }

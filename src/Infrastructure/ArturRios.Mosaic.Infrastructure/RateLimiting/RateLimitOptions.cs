@@ -20,7 +20,8 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///         </item>
 ///         <item>
 ///             <c>MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT</c> (5) per <c>MOSAIC_RATE_LIMIT_TARGET_WINDOW_SECONDS</c>
-///             (300): requests naming one target (an email address, a code), from any address.
+///             (300): requests naming one target (an email address, a code), from any address; and an account's
+///             closures (UC-08) and vault passphrase changes (UC-12), each counted per account.
 ///         </item>
 ///         <item>
 ///             <c>MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT</c> (120) per <c>MOSAIC_RATE_LIMIT_PADDLE_WINDOW_SECONDS</c>
