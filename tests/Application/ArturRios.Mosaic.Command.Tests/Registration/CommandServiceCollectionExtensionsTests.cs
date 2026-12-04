@@ -4,6 +4,7 @@ using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Command.Registration;
+using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -28,5 +29,15 @@ public class CommandServiceCollectionExtensionsTests
         Assert.Contains(services, d =>
             d.ServiceType == typeof(ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>)
             && d.ImplementationType == typeof(RegisterCommandHandler));
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<SignInCommand, SignInCommandOutput>)
+            && d.ImplementationType == typeof(SignInCommandHandler));
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<VerifyTwoFactorCommand, SignInCommandOutput>)
+            && d.ImplementationType == typeof(VerifyTwoFactorCommandHandler));
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<ResendTwoFactorCodeCommand, ResendTwoFactorCodeCommandOutput>)
+            && d.ImplementationType == typeof(ResendTwoFactorCodeCommandHandler));
+        Assert.Contains(services, d => d.ServiceType == typeof(DeviceSignIn) && d.Lifetime == ServiceLifetime.Scoped);
     }
 }

@@ -27,4 +27,18 @@ public interface IHeimdallClient
     /// <summary>Signs an identity of Mosaic's scope in with its email and password (FR-AC-03): <c>POST api/auth/login</c>.</summary>
     Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> SignInAsync(string email, string password,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Completes a sign-in's two-factor challenge with a code or a recovery code (FR-AC-04):
+    ///     <c>POST api/auth/2fa/verify</c>. Heimdall answers with the full token, as a sign-in without a challenge does.
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> VerifyTwoFactorAsync(HeimdallTwoFactorRequest request,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Asks Heimdall to email a new code for a sign-in's challenge (FR-AC-04):
+    ///     <c>POST api/auth/2fa/challenge/resend</c>. Heimdall answers alike whether or not a code went out.
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<object>>> ResendTwoFactorCodeAsync(string challengeToken,
+        CancellationToken cancellationToken);
 }

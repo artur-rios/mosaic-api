@@ -26,7 +26,21 @@ public static class IdentityMessages
     public const string PasswordRequired = "Enter a password.";
     public const string PasswordTooShort = "Your password needs at least 8 characters.";
 
-    // The device signing in with the registration (FR-AC-09).
+    // UC-02: signing in with a password (FR-AC-03, FR-AC-08, FR-AC-09). A lockout reads as wrong credentials, as
+    // Heimdall answers it (FR-AU-09 there), and so does an identity of another scope (AF-04).
+    public const string SignedIn = "This device is signed in.";
+    public const string CredentialsWrong = "The email or password is wrong.";
+    public const string SignInUnavailable = "Sign-in is unavailable right now. Try again later.";
+
+    // UC-02 AF-01 and AF-05: the two-factor challenge (FR-AC-04).
+    public const string TwoFactorRequired =
+        "Enter the code from your authenticator app or your email, or one of your recovery codes.";
+    public const string CodeRequired = "Enter the code, or one of your recovery codes.";
+    public const string CodeWrong = "The code is wrong or was already used.";
+    public const string ChallengeExpired = "This sign-in has expired. Sign in again.";
+    public const string CodeResent = "If this sign-in is still waiting for a code, a new one is on its way to your email.";
+
+    // The device signing in with the registration or the sign-in (FR-AC-09).
     public const string DeviceRequired = "The device signing in is missing.";
     public const string DeviceNameTooLong = "The device's name can have at most 100 characters.";
     public const string DevicePlatformInvalid = "The device's platform must be Android, Linux, Windows or Web.";
@@ -34,6 +48,6 @@ public static class IdentityMessages
     public const string EncryptionKeyInvalid = "The device's encryption key must be a 32-byte X25519 public key in base64.";
     public const string SigningKeyInvalid = "The device's signing key must be a 32-byte Ed25519 public key in base64.";
 
-    // UC-01 AF-05, and every anonymous identity endpoint.
+    // UC-01 AF-05, UC-02 AF-07, and every anonymous identity endpoint.
     public const string TooManyAttempts = "Too many attempts. Wait a moment and try again.";
 }

@@ -91,10 +91,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var token = Sign(User(id));
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Equal(new HeimdallIdentity(id, HeimdallRole.User), identity);
+        Assert.Equal(HeimdallTokenReading.Trusted(new HeimdallIdentity(id, HeimdallRole.User)), reading);
     }
 
     [UnitFact]
@@ -110,13 +110,13 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         });
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Equal(new HeimdallIdentity(id, HeimdallRole.ScopeAdmin), identity);
+        Assert.Equal(HeimdallTokenReading.Trusted(new HeimdallIdentity(id, HeimdallRole.ScopeAdmin)), reading);
     }
 
-    public static TheoryData<string, Dictionary<string, string>> UntrustedClaims()
+    public static TheoryData<string, Dictionary<string, string>> OtherScopesClaims()
     {
         var id = Guid.NewGuid().ToString();
         var scope = s_scope.ToString();
@@ -128,7 +128,33 @@ public sealed class HeimdallTokenReaderTests : IDisposable
             { "a Scope Admin of other scopes", new() { ["id"] = id, ["role"] = "2", ["ownedScopeIds"] = Guid.NewGuid().ToString() } },
             { "a System Admin", new() { ["id"] = id, ["role"] = "1" } },
             { "an unknown role", new() { ["id"] = id, ["role"] = "7", ["scopeId"] = scope } },
-            { "a role that is not a number", new() { ["id"] = id, ["role"] = "User", ["scopeId"] = scope } },
+            { "a role that is not a number", new() { ["id"] = id, ["role"] = "User", ["scopeId"] = scope } }
+        };
+    }
+
+    [UnitTheory]
+    [MemberData(nameof(OtherScopesClaims))]
+    public async Task GivenAGenuineTokenOfAnIdentityOutsideMosaicsScope_WhenRead_ThenItIsOutsideTheScope(string why,
+        Dictionary<string, string> claims)
+    {
+        // Arrange
+        var token = Sign(claims);
+
+        // Act
+        var reading = await Reader().ReadAsync(token, Token);
+
+        // Assert
+        Assert.True(reading == HeimdallTokenReading.OutsideScope, why);
+        Assert.Null(reading.Identity);
+    }
+
+    public static TheoryData<string, Dictionary<string, string>> UntrustedClaims()
+    {
+        var id = Guid.NewGuid().ToString();
+        var scope = s_scope.ToString();
+
+        return new TheoryData<string, Dictionary<string, string>>
+        {
             { "no identity", new() { ["role"] = "3", ["scopeId"] = scope } },
             { "an identity that is not a UUID", new() { ["id"] = "42", ["role"] = "3", ["scopeId"] = scope } },
             { "a two-factor challenge", new() { ["id"] = id, ["role"] = "3", ["scopeId"] = scope, ["mfaPending"] = "true" } },
@@ -138,17 +164,17 @@ public sealed class HeimdallTokenReaderTests : IDisposable
 
     [UnitTheory]
     [MemberData(nameof(UntrustedClaims))]
-    public async Task GivenATokenThatIsNotAnIdentityOfMosaicsScope_WhenRead_ThenItIsNotTrusted(string why,
+    public async Task GivenATokenThatIsNotAFullIdentityToken_WhenRead_ThenItIsNotTrusted(string why,
         Dictionary<string, string> claims)
     {
         // Arrange
         var token = Sign(claims);
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.True(identity is null, why);
+        Assert.True(reading == HeimdallTokenReading.Untrusted, why);
     }
 
     [UnitFact]
@@ -158,10 +184,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var token = Sign(User(Guid.NewGuid()), issuer: "someone-else");
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
     }
 
     [UnitFact]
@@ -171,10 +197,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var token = Sign(User(Guid.NewGuid()), audience: $"{TestSettings.HeimdallAudience}-subject-rights");
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
     }
 
     [UnitFact]
@@ -185,10 +211,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         _clock.Advance(TimeSpan.FromMinutes(2));
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
     }
 
     [UnitFact]
@@ -199,10 +225,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var token = Sign(User(Guid.NewGuid()), key: JwtKey.FromEcPrivateKeyPem(other.ExportPkcs8PrivateKeyPem()));
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
     }
 
     [UnitTheory]
@@ -212,10 +238,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
     public async Task GivenSomethingThatIsNotAToken_WhenRead_ThenItIsNotTrustedAndNoKeyIsFetched(string token)
     {
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
         Assert.Equal(0, _jwksRequests);
     }
 
@@ -229,10 +255,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         { Keys = [secret], SigningKeyId = secret.Id });
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
     }
 
     [UnitFact]
@@ -280,10 +306,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var id = Guid.NewGuid();
 
         // Act
-        var identity = await reader.ReadAsync(Sign(User(id), key: rotated), Token);
+        var reading = await reader.ReadAsync(Sign(User(id), key: rotated), Token);
 
         // Assert
-        Assert.Equal(new HeimdallIdentity(id, HeimdallRole.User), identity);
+        Assert.Equal(HeimdallTokenReading.Trusted(new HeimdallIdentity(id, HeimdallRole.User)), reading);
     }
 
     public static TheoryData<string, Func<HttpResponseMessage>> BrokenKeySets() => new()
@@ -306,10 +332,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var token = Sign(User(Guid.NewGuid()));
 
         // Act
-        var identity = await Reader().ReadAsync(token, Token);
+        var reading = await Reader().ReadAsync(token, Token);
 
         // Assert
-        Assert.True(identity is null, why);
+        Assert.True(reading == HeimdallTokenReading.Untrusted, why);
         var entry = Assert.Single(_logs.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.DoesNotContain(token, entry.ToString());
@@ -329,10 +355,10 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         var reader = new HeimdallTokenReader(jwks, _options, new JwtHandler(_clock));
 
         // Act
-        var identity = await reader.ReadAsync(Sign(User(Guid.NewGuid())), Token);
+        var reading = await reader.ReadAsync(Sign(User(Guid.NewGuid())), Token);
 
         // Assert
-        Assert.Null(identity);
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
         Assert.Contains("no answer within", Assert.Single(_logs.Entries).Message);
     }
 }

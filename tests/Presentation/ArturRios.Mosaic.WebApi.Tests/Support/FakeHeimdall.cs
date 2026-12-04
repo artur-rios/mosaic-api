@@ -11,12 +11,14 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 
 /// <summary>
 ///     A stand-in for Heimdall on a real local port, since the server reaches Heimdall over HTTP. It answers the
-///     readiness probe, publishes an ES256 key set, and plays Heimdall's invitation check, registration and sign-in
-///     in one scope, with Heimdall's own messages, the way its contract describes them.
+///     readiness probe, publishes an ES256 key set, and plays Heimdall's invitation check, registration, sign-in and
+///     two-factor challenges in one scope, with Heimdall's own messages, the way its contract describes them.
 /// </summary>
 /// <remarks>
 ///     A test can replace an endpoint's answer (<see cref="RegisterAnswer" />, <see cref="SignInAnswer" />,
-///     <see cref="CheckAnswer" />) to play Heimdall failing; <see cref="Reset" /> puts everything back.
+///     <see cref="CheckAnswer" />, <see cref="VerifyAnswer" />, <see cref="ResendAnswer" />) to play Heimdall failing;
+///     <see cref="Reset" /> puts everything back. An identity added with a two-factor code is answered with a
+///     challenge, which <see cref="TwoFactorCode" />, or <see cref="RecoveryCode" /> once, completes.
 /// </remarks>
 public sealed class FakeHeimdall : IAsyncDisposable
 {
@@ -34,6 +36,16 @@ public sealed class FakeHeimdall : IAsyncDisposable
     public const string EmailInvalidMessage = "Email is not valid.";
     public const string PasswordTooShortMessage = "Password must be at least 8 characters.";
     public const string InvalidCredentialsMessage = "Invalid credentials.";
+    public const string TwoFactorRequiredMessage = "Two-factor verification required.";
+    public const string ChallengeInvalidMessage = "The two-factor challenge is invalid or has expired. Log in again.";
+    public const string FactorInvalidMessage = "The code or recovery code is missing, incorrect, or already used.";
+    public const string ChallengeCodeResentMessage = "If the challenge is still valid, a new code has been sent.";
+
+    /// <summary>The code an identity with two-factor authentication answers its challenges with.</summary>
+    public const string TwoFactorCode = "246810";
+
+    /// <summary>The recovery code an identity with two-factor authentication can spend once.</summary>
+    public const string RecoveryCode = "RECO-VERY-CODE-2468";
 
     public static readonly Guid ScopeId = Guid.Parse("5b7c9d1e-2f3a-4b5c-8d9e-0f1a2b3c4d5e");
 
@@ -41,8 +53,10 @@ public sealed class FakeHeimdall : IAsyncDisposable
 
     private readonly ECDsa _ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly JwtKey _key;
-    private readonly ConcurrentDictionary<string, (string Password, Guid PersonId)> _people =
+    private readonly ConcurrentDictionary<string, (string Password, Guid PersonId, bool TwoFactor)> _people =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Guid> _challenges = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, bool> _spentRecoveryCodes = new();
     private readonly ConcurrentDictionary<string, bool> _usedCodes = new(StringComparer.Ordinal);
     private WebApplication? _app;
 
@@ -61,6 +75,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
     /// <summary>Replaces the sign-in's answer.</summary>
     public Func<IResult>? SignInAnswer { get; set; }
 
+    /// <summary>Replaces the answer to a challenge's code.</summary>
+    public Func<IResult>? VerifyAnswer { get; set; }
+
+    /// <summary>Replaces the answer to a request for a new email code.</summary>
+    public Func<IResult>? ResendAnswer { get; set; }
+
     /// <summary>The requests Heimdall received on its auth endpoints: path, headers and JSON body.</summary>
     public ConcurrentQueue<(string Path, IHeaderDictionary Headers, JsonElement Body)> Requests { get; } = new();
 
@@ -69,14 +89,20 @@ public sealed class FakeHeimdall : IAsyncDisposable
     /// <summary>The identity Heimdall registered for <paramref name="email" />, if any.</summary>
     public Guid? PersonOf(string email) => _people.TryGetValue(email, out var person) ? person.PersonId : null;
 
-    /// <summary>Registers an identity directly, as if it had registered before.</summary>
-    public Guid AddPerson(string email, string password)
+    /// <summary>
+    ///     Registers an identity directly, as if it had registered before; with <paramref name="twoFactor" />, its
+    ///     sign-ins are answered with a challenge.
+    /// </summary>
+    public Guid AddPerson(string email, string password, bool twoFactor = false)
     {
         var id = Guid.NewGuid();
-        _people[email] = (password, id);
+        _people[email] = (password, id, twoFactor);
 
         return id;
     }
+
+    /// <summary>Lets every outstanding challenge expire.</summary>
+    public void ExpireChallenges() => _challenges.Clear();
 
     /// <summary>A token Heimdall would sign, with <paramref name="claims" /> and its own key.</summary>
     public string SignToken(Dictionary<string, string> claims, string? audience = null) =>
@@ -102,7 +128,11 @@ public sealed class FakeHeimdall : IAsyncDisposable
         CheckAnswer = null;
         RegisterAnswer = null;
         SignInAnswer = null;
+        VerifyAnswer = null;
+        ResendAnswer = null;
         _people.Clear();
+        _challenges.Clear();
+        _spentRecoveryCodes.Clear();
         _usedCodes.Clear();
         Requests.Clear();
     }
@@ -133,6 +163,18 @@ public sealed class FakeHeimdall : IAsyncDisposable
             var body = await ReadAsync(context, "/api/auth/login");
 
             return SignInAnswer?.Invoke() ?? SignIn(body);
+        });
+        _app.MapPost("/api/auth/2fa/verify", async (HttpContext context) =>
+        {
+            var body = await ReadAsync(context, "/api/auth/2fa/verify");
+
+            return VerifyAnswer?.Invoke() ?? Verify(body);
+        });
+        _app.MapPost("/api/auth/2fa/challenge/resend", async (HttpContext context) =>
+        {
+            await ReadAsync(context, "/api/auth/2fa/challenge/resend");
+
+            return ResendAnswer?.Invoke() ?? Data(null, StatusCodes.Status200OK, ChallengeCodeResentMessage);
         });
 
         await _app.StartAsync();
@@ -218,17 +260,56 @@ public sealed class FakeHeimdall : IAsyncDisposable
             return Errors(StatusCodes.Status401Unauthorized, InvalidCredentialsMessage);
         }
 
-        return Data(new
+        if (person.TwoFactor)
         {
-            token = SignToken(UserClaims(person.PersonId)),
-            expiresAt = DateTimeOffset.UtcNow.AddHours(1),
-            emailVerified = false,
-            requiresTwoFactor = false,
-            challengeToken = (string?)null,
-            availableMethods = Array.Empty<string>(),
-            processingRestricted = false
-        });
+            var challenge = $"challenge-{Guid.NewGuid():N}";
+            _challenges[challenge] = person.PersonId;
+
+            return Data(new
+            {
+                token = (string?)null,
+                requiresTwoFactor = true,
+                challengeToken = challenge,
+                availableMethods = new[] { "App", "Email" },
+                processingRestricted = false
+            }, StatusCodes.Status200OK, TwoFactorRequiredMessage);
+        }
+
+        return SignedIn(person.PersonId);
     }
+
+    private IResult Verify(JsonElement body)
+    {
+        if (Text(body, "challengeToken") is not { } challenge || !_challenges.TryGetValue(challenge, out var personId))
+        {
+            return Errors(StatusCodes.Status401Unauthorized, ChallengeInvalidMessage);
+        }
+
+        var code = Text(body, "code");
+        var recovery = Text(body, "recoveryCode");
+        var accepted = code == TwoFactorCode
+                       || (code is null && recovery == RecoveryCode && _spentRecoveryCodes.TryAdd(personId, true));
+
+        if (!accepted)
+        {
+            return Errors(StatusCodes.Status401Unauthorized, FactorInvalidMessage);
+        }
+
+        _challenges.TryRemove(challenge, out _);
+
+        return SignedIn(personId);
+    }
+
+    private IResult SignedIn(Guid personId) => Data(new
+    {
+        token = SignToken(UserClaims(personId)),
+        expiresAt = DateTimeOffset.UtcNow.AddHours(1),
+        emailVerified = false,
+        requiresTwoFactor = false,
+        challengeToken = (string?)null,
+        availableMethods = Array.Empty<string>(),
+        processingRestricted = false
+    });
 
     public async ValueTask DisposeAsync()
     {

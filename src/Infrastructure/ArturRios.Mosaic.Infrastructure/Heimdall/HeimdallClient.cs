@@ -32,6 +32,8 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
     public const string InvitationCheckPath = "api/auth/invitations/check";
     public const string RegisterPath = "api/auth/register";
     public const string SignInPath = "api/auth/login";
+    public const string VerifyTwoFactorPath = "api/auth/2fa/verify";
+    public const string ResendTwoFactorCodePath = "api/auth/2fa/challenge/resend";
 
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -87,6 +89,21 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         CancellationToken cancellationToken) =>
         SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, SignInPath,
             new { email, password, scopeId = options.ScopeId }, "sign-in", cancellationToken);
+
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> VerifyTwoFactorAsync(HeimdallTwoFactorRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, VerifyTwoFactorPath,
+            new { challengeToken = request.ChallengeToken, code = request.Code, recoveryCode = request.RecoveryCode },
+            "two-factor verification", cancellationToken);
+    }
+
+    public Task<HeimdallResult<HeimdallAnswer<object>>> ResendTwoFactorCodeAsync(string challengeToken,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, ResendTwoFactorCodePath, new { challengeToken },
+            "two-factor code resend", cancellationToken);
 
     /// <summary>
     ///     Sends one request to Heimdall and reads its answer, for the calls the identity use cases add.
