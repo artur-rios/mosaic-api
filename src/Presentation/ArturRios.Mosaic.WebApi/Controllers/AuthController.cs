@@ -153,6 +153,41 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
         ExecuteAsync<ResendTwoFactorCodeCommand, ResendTwoFactorCodeCommandOutput>(command);
 
     /// <summary>
+    ///     <c>POST /api/auth/password-recovery</c> (UC-04 steps 1–3, FR-AC-06): asks Heimdall to email a link to reset
+    ///     the password; 200 alike whether or not the address belongs to anyone.
+    /// </summary>
+    [HttpPost]
+    [Route("password-recovery")]
+    [AllowAnonymous]
+    [RequestSizeLimit(MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.AnonymousAddressPolicy)]
+    [ProducesResponseType<DataOutput<PasswordRecoveryCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<PasswordRecoveryCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<PasswordRecoveryCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    public Task<IActionResult> PasswordRecovery([FromBody] PasswordRecoveryCommand? command) =>
+        ExecuteAsync<PasswordRecoveryCommand, PasswordRecoveryCommandOutput>(command);
+
+    /// <summary>
+    ///     <c>POST /api/auth/password-reset</c> (UC-04 step 4, FR-AC-06): sets a new password with the token of the
+    ///     emailed link; 200 saying the vault passphrase did not change, or 400 when the link no longer works (AF-01) or
+    ///     the password does not meet Heimdall's rules (AF-02).
+    /// </summary>
+    [HttpPost]
+    [Route("password-reset")]
+    [AllowAnonymous]
+    [RequestSizeLimit(MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.AnonymousAddressPolicy)]
+    [ProducesResponseType<DataOutput<ResetPasswordCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<ResetPasswordCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<ResetPasswordCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    public Task<IActionResult> ResetPassword([FromBody] ResetPasswordCommand? command) =>
+        ExecuteAsync<ResetPasswordCommand, ResetPasswordCommandOutput>(command);
+
+    /// <summary>
     ///     Runs an identity command, not with the request's token: once Heimdall has signed the identity in, the
     ///     account and the device are created, or not, as one unit.
     /// </summary>

@@ -13,8 +13,8 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 /// <summary>
 ///     A stand-in for Heimdall on a real local port, since the server reaches Heimdall over HTTP. It answers the
 ///     readiness probe, publishes an ES256 key set, and plays Heimdall's invitation check, registration, sign-in,
-///     two-factor challenges and Google sign-in in one scope, with Heimdall's own messages, the way its contract
-///     describes them.
+///     two-factor challenges, Google sign-in and password recovery in one scope, with Heimdall's own messages, the way
+///     its contract describes them.
 /// </summary>
 /// <remarks>
 ///     A test can replace an endpoint's answer (<see cref="RegisterAnswer" />, <see cref="SignInAnswer" />,
@@ -22,7 +22,9 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 ///     <see cref="Reset" /> puts everything back. An identity added with a two-factor code is answered with a
 ///     challenge, which <see cref="TwoFactorCode" />, or <see cref="RecoveryCode" /> once, completes. Google plays no
 ///     part: <see cref="GoogleIdToken" /> makes the ID tokens Google would issue, which the Google sign-in accepts
-///     once each, as Heimdall's does (FR-GO-21 there).
+///     once each, as Heimdall's does (FR-GO-21 there). A password recovery for an identity of the scope "mails" a
+///     reset token, which <see cref="MailedResetToken" /> reads as the email's link would carry it; one for any other
+///     address mails nothing, and is answered the same (UC-12 there).
 /// </remarks>
 public sealed class FakeHeimdall : IAsyncDisposable
 {
@@ -49,6 +51,14 @@ public sealed class FakeHeimdall : IAsyncDisposable
     public const string GoogleEmailNotVerifiedMessage = "Google sign-up requires a verified email address.";
     public const string InvitationOnlyMessage = "This scope accepts registrations by invitation only.";
     public const string EmailAlreadyExistsMessage = "A person with this email already exists.";
+    public const string EmailRequiredMessage = "Email is required.";
+    public const string PasswordRequiredMessage = "Password is required.";
+    public const string PasswordRecoveryRequestedMessage = "If the email exists, a reset link has been sent.";
+    public const string PasswordResetSuccessfulMessage = "Password reset successfully.";
+    public const string TokenInvalidMessage = "Invalid token.";
+    public const string TokenExpiredMessage = "Token expired.";
+    public const string TokenAlreadyUsedMessage = "Token already used.";
+    public const string TokenRequiredMessage = "Token is required.";
 
     /// <summary>The code an identity with two-factor authentication answers its challenges with.</summary>
     public const string TwoFactorCode = "246810";
@@ -70,6 +80,9 @@ public sealed class FakeHeimdall : IAsyncDisposable
     private readonly ConcurrentDictionary<string, GoogleClaims> _googleTokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _spentGoogleTokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Guid> _googleUsers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _mailedResetTokens = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (string Email, bool Used)> _resetTokens = new(StringComparer.Ordinal);
+    private volatile bool _resetTokensExpired;
     private WebApplication? _app;
 
     public FakeHeimdall() => _key = JwtKey.FromEcPrivateKeyPem(_ec.ExportPkcs8PrivateKeyPem());
@@ -95,6 +108,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
 
     /// <summary>Replaces the Google sign-in's answer.</summary>
     public Func<IResult>? GoogleAnswer { get; set; }
+
+    /// <summary>Replaces the answer to a password recovery request.</summary>
+    public Func<IResult>? RecoveryAnswer { get; set; }
+
+    /// <summary>Replaces the answer to a password reset.</summary>
+    public Func<IResult>? ResetAnswer { get; set; }
 
     /// <summary>Whether Google Sign-In is turned on for Mosaic's scope (UC-24 there).</summary>
     public bool GoogleSignInEnabled { get; set; } = true;
@@ -149,6 +168,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
         return token;
     }
 
+    /// <summary>The reset token last mailed to <paramref name="email" />, as its link carries it; null when none was.</summary>
+    public string? MailedResetToken(string email) => _mailedResetTokens.TryGetValue(email, out var token) ? token : null;
+
+    /// <summary>Lets every reset token mailed so far expire.</summary>
+    public void ExpireResetTokens() => _resetTokensExpired = true;
+
     /// <summary>Lets every outstanding challenge expire.</summary>
     public void ExpireChallenges() => _challenges.Clear();
 
@@ -179,6 +204,8 @@ public sealed class FakeHeimdall : IAsyncDisposable
         VerifyAnswer = null;
         ResendAnswer = null;
         GoogleAnswer = null;
+        RecoveryAnswer = null;
+        ResetAnswer = null;
         GoogleSignInEnabled = true;
         _people.Clear();
         _challenges.Clear();
@@ -187,6 +214,9 @@ public sealed class FakeHeimdall : IAsyncDisposable
         _googleTokens.Clear();
         _spentGoogleTokens.Clear();
         _googleUsers.Clear();
+        _mailedResetTokens.Clear();
+        _resetTokens.Clear();
+        _resetTokensExpired = false;
         Requests.Clear();
     }
 
@@ -235,6 +265,20 @@ public sealed class FakeHeimdall : IAsyncDisposable
             var body = await ReadAsync(context, "/api/auth/google");
 
             return GoogleAnswer?.Invoke() ?? GoogleSignIn(body);
+        });
+
+        _app.MapPost("/api/auth/password-recovery", async (HttpContext context) =>
+        {
+            var body = await ReadAsync(context, "/api/auth/password-recovery");
+
+            return RecoveryAnswer?.Invoke() ?? RequestPasswordReset(body);
+        });
+
+        _app.MapPost("/api/auth/password-reset", async (HttpContext context) =>
+        {
+            var body = await ReadAsync(context, "/api/auth/password-reset");
+
+            return ResetAnswer?.Invoke() ?? ResetPassword(body);
         });
 
         await _app.StartAsync();
@@ -408,6 +452,77 @@ public sealed class FakeHeimdall : IAsyncDisposable
         _usedCodes[ValidCode] = true;
 
         return SignedIn(AddGoogleUser(claims.Subject));
+    }
+
+    /// <summary>UC-12 there: the same answer for every well-formed address; a link only to a User of the scope.</summary>
+    private IResult RequestPasswordReset(JsonElement body)
+    {
+        var email = Text(body, "email") ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return Errors(StatusCodes.Status400BadRequest, EmailRequiredMessage);
+        }
+
+        if (!email.Contains('@'))
+        {
+            return Errors(StatusCodes.Status400BadRequest, EmailInvalidMessage);
+        }
+
+        if (InScope(body) && _people.ContainsKey(email))
+        {
+            var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(36)).Replace('+', '-').Replace('/', '_');
+            _resetTokens[token] = (email, false);
+            _mailedResetTokens[email] = token;
+        }
+
+        return Data(new { }, StatusCodes.Status200OK, PasswordRecoveryRequestedMessage);
+    }
+
+    /// <summary>UC-13 there: the token's own refusals named, then the new password set and the token spent.</summary>
+    private IResult ResetPassword(JsonElement body)
+    {
+        var token = Text(body, "token") ?? string.Empty;
+        var password = Text(body, "newPassword") ?? string.Empty;
+        List<string> errors = [];
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            errors.Add(TokenRequiredMessage);
+        }
+
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            errors.Add(PasswordRequiredMessage);
+        }
+        else if (password.Length < 8)
+        {
+            errors.Add(PasswordTooShortMessage);
+        }
+
+        if (errors.Count > 0)
+        {
+            return Errors(StatusCodes.Status400BadRequest, [.. errors]);
+        }
+
+        if (!_resetTokens.TryGetValue(token, out var issued) || !_people.TryGetValue(issued.Email, out var person))
+        {
+            return Errors(StatusCodes.Status400BadRequest, TokenInvalidMessage);
+        }
+
+        if (_resetTokensExpired)
+        {
+            return Errors(StatusCodes.Status400BadRequest, TokenExpiredMessage);
+        }
+
+        if (issued.Used || !_resetTokens.TryUpdate(token, (issued.Email, true), issued))
+        {
+            return Errors(StatusCodes.Status400BadRequest, TokenAlreadyUsedMessage);
+        }
+
+        _people[issued.Email] = person with { Password = password };
+
+        return Data(new { }, StatusCodes.Status200OK, PasswordResetSuccessfulMessage);
     }
 
     private IResult SignedIn(Guid personId) => Data(new

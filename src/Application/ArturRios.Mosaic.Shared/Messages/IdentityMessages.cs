@@ -47,6 +47,16 @@ public static class IdentityMessages
     public const string GoogleEmailHasPassword = "This email already has an account. Sign in with your password.";
     public const string GoogleEmailUnverified = "Verify your Google account's email address first, then try again.";
 
+    // UC-04: resetting a forgotten password (FR-AC-06). A request is answered alike whoever the address belongs to; a
+    // link Heimdall no longer accepts (invalid, used or expired) is AF-01's, a new password below its rules AF-02's
+    // field errors, and Heimdall unavailable AF-03's 503.
+    public const string PasswordResetRequested =
+        "If this email has a Mosaic account, a link to reset its password is on its way.";
+    public const string PasswordChanged =
+        "Your password has changed. Your vault passphrase has not: unlock your vault with it as before.";
+    public const string ResetLinkUnusable = "This link no longer works. Ask for a new one.";
+    public const string PasswordResetUnavailable = "Password reset is unavailable right now. Try again later.";
+
     // The device signing in with the registration or the sign-in (FR-AC-09).
     public const string DeviceRequired = "The device signing in is missing.";
     public const string DeviceNameTooLong = "The device's name can have at most 100 characters.";
