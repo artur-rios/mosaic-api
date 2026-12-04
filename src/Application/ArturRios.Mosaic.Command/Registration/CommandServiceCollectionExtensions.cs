@@ -3,6 +3,7 @@ using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
+using ArturRios.Mosaic.Command.Sessions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ArturRios.Mosaic.Command.Registration;
@@ -21,7 +22,13 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<
             ICommandHandlerAsync<RecordPaddleNotificationCommand, RecordPaddleNotificationCommandOutput>,
             RecordPaddleNotificationCommandHandler>();
+        services.AddScoped<DeviceSignIn>();
         services.AddScoped<ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>, RegisterCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<SignInCommand, SignInCommandOutput>, SignInCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<VerifyTwoFactorCommand, SignInCommandOutput>,
+            VerifyTwoFactorCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ResendTwoFactorCodeCommand, ResendTwoFactorCodeCommandOutput>,
+            ResendTwoFactorCodeCommandHandler>();
 
         return services;
     }

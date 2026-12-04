@@ -1,26 +1,21 @@
-using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
+using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Command.Validators;
-using ArturRios.Mosaic.Domain.Accounts;
-using ArturRios.Mosaic.Domain.Entities;
-using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.RateLimiting;
-using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Output;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
 ///     Registers a Visitor with an invitation (UC-01 steps 4–5): relays the registration to Heimdall in Mosaic's
-///     scope (FR-AC-01), signs the new identity in through Heimdall and checks its token, creates the Mosaic account
-///     the first time the identity signs in (FR-AC-08), and registers the device with a new device session
-///     (FR-AC-09).
+///     scope (FR-AC-01), signs the new identity in through Heimdall and checks its token, then, through
+///     <see cref="DeviceSignIn" />, creates the Mosaic account the first time the identity signs in (FR-AC-08) and
+///     registers the device with a new device session (FR-AC-09).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -41,12 +36,8 @@ namespace ArturRios.Mosaic.Command.Handlers;
 public class RegisterCommandHandler(
     IHeimdallClient heimdall,
     IHeimdallTokenReader heimdallTokens,
-    IAsyncRepository<Account, long> accounts,
-    IAsyncRepository<Device, long> devices,
-    IRenewalTokenIssuer renewalTokens,
-    IAccessTokenIssuer accessTokens,
+    DeviceSignIn deviceSignIn,
     ITargetRateLimiter limiter,
-    TimeProvider clock,
     ILogger<RegisterCommandHandler> logger)
     : ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>
 {
@@ -110,9 +101,9 @@ public class RegisterCommandHandler(
             return Unavailable("the sign-in after it answered {Failure} {StatusCode}", signIn.Failure, signIn.StatusCode);
         }
 
-        var identity = await heimdallTokens.ReadAsync(token, cancellationToken);
+        var reading = await heimdallTokens.ReadAsync(token, cancellationToken);
 
-        if (identity is null)
+        if (reading is not { Trust: HeimdallTokenTrust.Trusted, Identity: { } identity })
         {
             return Unavailable("Heimdall's token could not be trusted");
         }
@@ -155,54 +146,22 @@ public class RegisterCommandHandler(
     private async Task<DataOutput<RegisterCommandOutput?>> SignInDeviceAsync(Guid identityId, RegisterDeviceInput input,
         CancellationToken cancellationToken)
     {
-        RegisterDeviceInputValidator.TryDecodeKey(input.EncryptionPublicKey, out var encryptionKey);
-        RegisterDeviceInputValidator.TryDecodeKey(input.SigningPublicKey, out var signingKey);
-        RegisterDeviceInputValidator.TryParse<DevicePlatform>(input.Platform, out var platform);
-        RegisterDeviceInputValidator.TryParse<DeviceClient>(input.Client, out var client);
-
-        var now = clock.GetUtcNow();
-        var renewal = renewalTokens.Issue();
-        var grant = new RenewalGrant(renewal.Hash, renewal.ExpiresAt);
-        var registration = new DeviceRegistration(input.Name, platform, client, DeviceKind.Full, encryptionKey, signingKey);
-
-        var account = await accounts.Query()
-            .FirstOrDefaultAsync(x => x.HeimdallIdentityId == identityId, cancellationToken);
-
-        Device device;
-        DataOutput<long> saved;
-
-        if (account is null)
+        if (await deviceSignIn.SignInAsync(identityId, input, cancellationToken) is not { } device)
         {
-            account = Account.Open(identityId, now);
-            device = account.SignInDevice(registration, grant, now);
-            saved = await accounts.CreateAsync(account, cancellationToken);
-        }
-        else
-        {
-            device = account.SignInDevice(registration, grant, now);
-            saved = await devices.CreateAsync(device, cancellationToken);
-        }
-
-        if (!saved.Success)
-        {
-            logger.LogError("Could not save a registered account's device: {Errors}", saved.Errors);
-
             return Failure([IdentityMessages.RegistrationUnavailable]);
         }
 
-        var access = accessTokens.Issue(new DeviceSessionIdentity(account.PublicId, device.PublicId, device.Kind));
-
-        logger.LogInformation("Registered an account and signed in its {Platform} {Client} device", platform, client);
+        logger.LogInformation("Registered an identity and signed its device in");
 
         return DataOutput<RegisterCommandOutput?>.New
             .WithData(new RegisterCommandOutput
             {
-                AccountId = account.PublicId,
-                DeviceId = device.PublicId,
-                AccessToken = access.Token,
-                AccessTokenExpiresAt = access.ExpiresAt,
-                RenewalToken = renewal.Token,
-                RenewalTokenExpiresAt = renewal.ExpiresAt
+                AccountId = device.AccountId,
+                DeviceId = device.DeviceId,
+                AccessToken = device.Access.Token,
+                AccessTokenExpiresAt = device.Access.ExpiresAt,
+                RenewalToken = device.Renewal.Token,
+                RenewalTokenExpiresAt = device.Renewal.ExpiresAt
             })
             .WithMessage(IdentityMessages.Registered);
     }

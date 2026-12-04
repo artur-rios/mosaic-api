@@ -13,6 +13,14 @@ public static class IdentityMessageMap
         [IdentityMessages.InvitationUnusable] = HttpStatusCodes.BadRequest,
         [IdentityMessages.AlreadyRegistered] = HttpStatusCodes.Conflict,
         [IdentityMessages.RegistrationUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [IdentityMessages.SignedIn] = HttpStatusCodes.Ok,
+        [IdentityMessages.TwoFactorRequired] = HttpStatusCodes.Ok,
+        [IdentityMessages.CredentialsWrong] = HttpStatusCodes.Unauthorized,
+        [IdentityMessages.SignInUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [IdentityMessages.CodeRequired] = HttpStatusCodes.BadRequest,
+        [IdentityMessages.CodeWrong] = HttpStatusCodes.Unauthorized,
+        [IdentityMessages.ChallengeExpired] = HttpStatusCodes.Unauthorized,
+        [IdentityMessages.CodeResent] = HttpStatusCodes.Ok,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests
     };
 }

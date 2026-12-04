@@ -1,5 +1,6 @@
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
+using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Command.Tests.Support;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
@@ -43,12 +44,16 @@ public class RegisterCommandHandlerTests
         HeimdallRegisters(Registered(s_person));
         HeimdallSignsIn(SignedIn(HeimdallToken));
         _tokens.Setup(x => x.ReadAsync(HeimdallToken, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeimdallIdentity(s_person, HeimdallRole.User));
+            .ReturnsAsync(HeimdallTokenReading.Trusted(new HeimdallIdentity(s_person, HeimdallRole.User)));
     }
 
-    private RegisterCommandHandler Handler() =>
-        new(_heimdall.Object, _tokens.Object, _accounts, _devices, _renewalTokens.Object, _accessTokens.Object,
-            _limiter.Object, new FakeTimeProvider(s_now), new LoggerFactory([_logs]).CreateLogger<RegisterCommandHandler>());
+    private RegisterCommandHandler Handler(
+        ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Account, long>? accounts = null,
+        ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Device, long>? devices = null) =>
+        new(_heimdall.Object, _tokens.Object,
+            new DeviceSignIn(_tokens.Object, accounts ?? _accounts, devices ?? _devices, _renewalTokens.Object,
+                _accessTokens.Object, new FakeTimeProvider(s_now), new LoggerFactory([_logs]).CreateLogger<DeviceSignIn>()),
+            _limiter.Object, new LoggerFactory([_logs]).CreateLogger<RegisterCommandHandler>());
 
     private void HeimdallRegisters(HeimdallResult<HeimdallAnswer<HeimdallRegistration>> result) =>
         _heimdall.Setup(x => x.RegisterAsync(It.IsAny<HeimdallRegistrationRequest>(), It.IsAny<CancellationToken>()))
@@ -335,7 +340,22 @@ public class RegisterCommandHandlerTests
     {
         // Arrange
         _tokens.Setup(x => x.ReadAsync(HeimdallToken, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((HeimdallIdentity?)null);
+            .ReturnsAsync(HeimdallTokenReading.Untrusted);
+
+        // Act
+        var output = await Handler().HandleAsync(RegisterCommands.Valid());
+
+        // Assert
+        Assert.Equal([IdentityMessages.RegistrationUnavailable], output.Errors);
+        NothingWasCreated();
+    }
+
+    [UnitFact]
+    public async Task GivenATokenOfAnIdentityOutsideMosaicsScope_WhenHandled_ThenRegistrationIsUnavailableAndNothingIsCreated()
+    {
+        // Arrange
+        _tokens.Setup(x => x.ReadAsync(HeimdallToken, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(HeimdallTokenReading.OutsideScope);
 
         // Act
         var output = await Handler().HandleAsync(RegisterCommands.Valid());
@@ -350,7 +370,7 @@ public class RegisterCommandHandlerTests
     {
         // Arrange
         _tokens.Setup(x => x.ReadAsync(HeimdallToken, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeimdallIdentity(Guid.NewGuid(), HeimdallRole.User));
+            .ReturnsAsync(HeimdallTokenReading.Trusted(new HeimdallIdentity(Guid.NewGuid(), HeimdallRole.User)));
 
         // Act
         var output = await Handler().HandleAsync(RegisterCommands.Valid());
@@ -382,9 +402,7 @@ public class RegisterCommandHandlerTests
         accounts.Setup(x => x.Query()).Returns(_accounts.Query());
         accounts.Setup(x => x.CreateAsync(It.IsAny<Account>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ArturRios.Output.DataOutput<long>.New.WithError("Unique violation."));
-        var handler = new RegisterCommandHandler(_heimdall.Object, _tokens.Object, accounts.Object, _devices,
-            _renewalTokens.Object, _accessTokens.Object, _limiter.Object, new FakeTimeProvider(s_now),
-            new LoggerFactory([_logs]).CreateLogger<RegisterCommandHandler>());
+        var handler = Handler(accounts: accounts.Object);
 
         // Act
         var output = await handler.HandleAsync(RegisterCommands.Valid());
@@ -403,9 +421,7 @@ public class RegisterCommandHandlerTests
         var devices = new Mock<ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Device, long>>();
         devices.Setup(x => x.CreateAsync(It.IsAny<Device>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ArturRios.Output.DataOutput<long>.New.WithError("Unique violation."));
-        var handler = new RegisterCommandHandler(_heimdall.Object, _tokens.Object, _accounts, devices.Object,
-            _renewalTokens.Object, _accessTokens.Object, _limiter.Object, new FakeTimeProvider(s_now),
-            new LoggerFactory([_logs]).CreateLogger<RegisterCommandHandler>());
+        var handler = Handler(devices: devices.Object);
 
         // Act
         var output = await handler.HandleAsync(RegisterCommands.Valid());

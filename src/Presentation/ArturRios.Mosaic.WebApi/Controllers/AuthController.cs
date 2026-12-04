@@ -75,17 +75,77 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<DataOutput<RegisterCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
-    public async Task<IActionResult> Register([FromBody] RegisterCommand? command)
+    public Task<IActionResult> Register([FromBody] RegisterCommand? command) =>
+        ExecuteAsync<RegisterCommand, RegisterCommandOutput>(command);
+
+    /// <summary>
+    ///     <c>POST /api/auth/login</c> (UC-02 steps 2–3, FR-AC-03, FR-AC-08, FR-AC-09): signs the device in with an
+    ///     email and a password; 200 with its device session, or with a two-factor challenge (AF-01).
+    /// </summary>
+    [HttpPost]
+    [Route("login")]
+    [AllowAnonymous]
+    [RequestSizeLimit(MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.AnonymousAddressPolicy)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    public Task<IActionResult> SignIn([FromBody] SignInCommand? command) =>
+        ExecuteAsync<SignInCommand, SignInCommandOutput>(command);
+
+    /// <summary>
+    ///     <c>POST /api/auth/2fa/verify</c> (UC-02 AF-01, FR-AC-04, FR-AC-09): answers a sign-in's challenge with a
+    ///     code or a recovery code; 200 with the device session.
+    /// </summary>
+    [HttpPost]
+    [Route("2fa/verify")]
+    [AllowAnonymous]
+    [RequestSizeLimit(MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.AnonymousAddressPolicy)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    public Task<IActionResult> VerifyTwoFactor([FromBody] VerifyTwoFactorCommand? command) =>
+        ExecuteAsync<VerifyTwoFactorCommand, SignInCommandOutput>(command);
+
+    /// <summary>
+    ///     <c>POST /api/auth/2fa/challenge/resend</c> (UC-02 AF-01, FR-AC-04): asks for a new email code for a
+    ///     sign-in's challenge; 200 alike whether or not one went out.
+    /// </summary>
+    [HttpPost]
+    [Route("2fa/challenge/resend")]
+    [AllowAnonymous]
+    [RequestSizeLimit(MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.AnonymousAddressPolicy)]
+    [ProducesResponseType<DataOutput<ResendTwoFactorCodeCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<ResendTwoFactorCodeCommandOutput>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<ResendTwoFactorCodeCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    public Task<IActionResult> ResendTwoFactorCode([FromBody] ResendTwoFactorCodeCommand? command) =>
+        ExecuteAsync<ResendTwoFactorCodeCommand, ResendTwoFactorCodeCommandOutput>(command);
+
+    /// <summary>
+    ///     Runs an identity command, not with the request's token: once Heimdall has signed the identity in, the
+    ///     account and the device are created, or not, as one unit.
+    /// </summary>
+    private async Task<IActionResult> ExecuteAsync<TCommand, TOutput>(TCommand? command)
+        where TCommand : ArturRios.Mediator.Command.BaseCommand, new()
+        where TOutput : ArturRios.Mediator.Command.CommandOutput
     {
         if (Request.ContentLength > MaximumBodyBytes)
         {
             return TooLarge();
         }
 
-        // Not the request's token: once Heimdall has registered the identity, the account and the device are
-        // created, or not, as one unit.
-        var output = await commands.ExecuteCommandAsync<RegisterCommand, RegisterCommandOutput>(
-            command ?? new RegisterCommand(), CancellationToken.None);
+        var output = await commands.ExecuteCommandAsync<TCommand, TOutput>(command ?? new TCommand(),
+            CancellationToken.None);
 
         return Answer(output);
     }
