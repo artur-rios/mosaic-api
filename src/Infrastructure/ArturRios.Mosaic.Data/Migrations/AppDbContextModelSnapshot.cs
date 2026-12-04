@@ -80,6 +80,44 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("account", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.ContentKey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_id");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<byte[]>("WrappedKey")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("bytea")
+                        .HasColumnName("wrapped_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_content_key");
+
+                    b.HasIndex("AccountId", "PublicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_content_key_account_id_public_id");
+
+                    b.ToTable("content_key", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
                 {
                     b.Property<long>("Id")
@@ -242,6 +280,72 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("paddle_notification", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("MemLimit")
+                        .HasColumnType("bigint")
+                        .HasColumnName("mem_limit");
+
+                    b.Property<int>("OpsLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("ops_limit");
+
+                    b.Property<byte[]>("Salt")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("bytea")
+                        .HasColumnName("salt");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<byte[]>("WrappedKey")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("bytea")
+                        .HasColumnName("wrapped_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vault_envelope");
+
+                    b.HasIndex("AccountId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_vault_envelope_account_id_kind");
+
+                    b.ToTable("vault_envelope", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.ContentKey", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithMany("ContentKeys")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_content_key_account_account_id");
+
+                    b.Navigation("Account");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
                 {
                     b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
@@ -266,9 +370,25 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Device");
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithMany("VaultEnvelopes")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vault_envelope_account_account_id");
+
+                    b.Navigation("Account");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Account", b =>
                 {
+                    b.Navigation("ContentKeys");
+
                     b.Navigation("Devices");
+
+                    b.Navigation("VaultEnvelopes");
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>

@@ -31,5 +31,16 @@ internal static class AccountDbMap
             .WithOne(x => x.Account)
             .HasForeignKey(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // The vault's keys belong to the account: closing it deletes them with it (UC-08, FR-AC-15).
+        account.HasMany(x => x.VaultEnvelopes)
+            .WithOne(x => x.Account)
+            .HasForeignKey(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        account.HasMany(x => x.ContentKeys)
+            .WithOne(x => x.Account)
+            .HasForeignKey(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }
