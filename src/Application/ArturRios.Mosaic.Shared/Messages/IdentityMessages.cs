@@ -64,6 +64,10 @@ public static class IdentityMessages
     public const string SessionEnded = "This device's session has ended. Sign in again.";
     public const string RenewalUnavailable = "The session cannot be renewed right now. Try again later.";
 
+    // UC-06: signing out (FR-AC-13). The device's session ends; one already ended reads as signed out too.
+    public const string SignedOut = "This device is signed out.";
+    public const string SignOutUnavailable = "Signing out is unavailable right now. Try again later.";
+
     // The device signing in with the registration or the sign-in (FR-AC-09).
     public const string DeviceRequired = "The device signing in is missing.";
     public const string DeviceNameTooLong = "The device's name can have at most 100 characters.";

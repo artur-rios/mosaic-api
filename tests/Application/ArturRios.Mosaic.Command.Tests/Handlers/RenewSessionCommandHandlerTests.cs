@@ -289,7 +289,7 @@ public class RenewSessionCommandHandlerTests
     {
         // Arrange
         await SignedInAsync();
-        var sessions = new FailingUpdates(_sessions, RelationalErrors.ConcurrencyMessage, failures: 1);
+        var sessions = new FailingSessionUpdates(_sessions, RelationalErrors.ConcurrencyMessage, failures: 1);
 
         // Act
         var output = await Handler(sessions).HandleAsync(Command());
@@ -306,7 +306,7 @@ public class RenewSessionCommandHandlerTests
     {
         // Arrange
         await SignedInAsync();
-        var sessions = new FailingUpdates(_sessions, RelationalErrors.TransientMessage, failures: 1);
+        var sessions = new FailingSessionUpdates(_sessions, RelationalErrors.TransientMessage, failures: 1);
 
         // Act
         var output = await Handler(sessions).HandleAsync(Command());
@@ -322,7 +322,7 @@ public class RenewSessionCommandHandlerTests
     {
         // Arrange
         await SignedInAsync();
-        var sessions = new FailingUpdates(_sessions, RelationalErrors.ConcurrencyMessage, failures: int.MaxValue);
+        var sessions = new FailingSessionUpdates(_sessions, RelationalErrors.ConcurrencyMessage, failures: int.MaxValue);
 
         // Act
         var output = await Handler(sessions).HandleAsync(Command(UsedToken));
@@ -338,7 +338,7 @@ public class RenewSessionCommandHandlerTests
     {
         // Arrange
         var session = await SignedInAsync();
-        var sessions = new FailingUpdates(_sessions, RelationalErrors.ConcurrencyMessage, failures: 1,
+        var sessions = new FailingSessionUpdates(_sessions, RelationalErrors.ConcurrencyMessage, failures: 1,
             onFailure: () => _sessions.DeleteAsync(session).GetAwaiter().GetResult());
 
         // Act
@@ -347,52 +347,5 @@ public class RenewSessionCommandHandlerTests
         // Assert
         IsEnded(output);
         Assert.Empty(_sessions.Query());
-    }
-
-    /// <summary>The fake repository, with its first <c>failures</c> updates refused with <c>error</c>.</summary>
-    private sealed class FailingUpdates(
-        AsyncFakeRepository<DeviceSession, long> inner,
-        string error,
-        int failures,
-        Action? onFailure = null) : IAsyncRepository<DeviceSession, long>
-    {
-        public int Updates { get; private set; }
-
-        public async Task<DataOutput<DeviceSession>> UpdateAsync(DeviceSession entity, CancellationToken ct = default)
-        {
-            Updates++;
-
-            if (Updates > failures)
-            {
-                return await inner.UpdateAsync(entity, ct);
-            }
-
-            onFailure?.Invoke();
-
-            return DataOutput<DeviceSession>.New.WithError(error);
-        }
-
-        public IQueryable<DeviceSession> Query() => inner.Query();
-
-        public Task<DataOutput<IEnumerable<DeviceSession>>> GetAllAsync(CancellationToken ct = default) =>
-            inner.GetAllAsync(ct);
-
-        public Task<DataOutput<DeviceSession?>> GetByIdAsync(long id, CancellationToken ct = default) =>
-            inner.GetByIdAsync(id, ct);
-
-        public Task<DataOutput<long>> CreateAsync(DeviceSession entity, CancellationToken ct = default) =>
-            inner.CreateAsync(entity, ct);
-
-        public Task<DataOutput<IEnumerable<long>>> CreateRangeAsync(IEnumerable<DeviceSession> entities,
-            CancellationToken ct = default) => inner.CreateRangeAsync(entities, ct);
-
-        public Task<DataOutput<IEnumerable<DeviceSession>>> UpdateRangeAsync(IEnumerable<DeviceSession> entities,
-            CancellationToken ct = default) => inner.UpdateRangeAsync(entities, ct);
-
-        public Task<DataOutput<long>> DeleteAsync(DeviceSession entity, CancellationToken ct = default) =>
-            inner.DeleteAsync(entity, ct);
-
-        public Task<DataOutput<IEnumerable<long>>> DeleteRangeAsync(IEnumerable<long> ids, CancellationToken ct = default) =>
-            inner.DeleteRangeAsync(ids, ct);
     }
 }

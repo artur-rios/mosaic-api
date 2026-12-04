@@ -108,6 +108,15 @@ after its identity is deleted, leaves the scope, changes role or has its process
 token expires (`MOSAIC_AUTH_RENEWAL_TOKEN_DAYS`) or the session ends in Mosaic. The check sits behind one interface
 (`IIdentityStatusChecker`), whose registered implementation, `UncheckedIdentityStatusChecker`, answers "not checked".
 
+Signing out (`DELETE /api/sessions/current`) ends the device's session in Mosaic, which is what stops its tokens
+working; it does not relay a Google identity's sign-out to Heimdall yet (FR-AC-13). Heimdall's Google sign-out
+(`POST /api/auth/google/sign-out`) takes only the person token Heimdall issued at that sign-in, which lasts an hour
+and which Mosaic lets go of once the device is signed in; Mosaic has no credential Heimdall would accept instead,
+and does not record which identities are Google ones. Under Heimdall's stateless tokens that endpoint revokes
+nothing anyway: it confirms the caller is a live Google User and answers that the token may be discarded. The relay
+sits behind one interface (`IGoogleSignOutRelay`), whose registered implementation, `UnrelayedGoogleSignOut`, sends
+nothing.
+
 ## Build and test
 
 Requires the .NET 10 SDK (`global.json`) and, for the functional tests, Docker: they start PostgreSQL through

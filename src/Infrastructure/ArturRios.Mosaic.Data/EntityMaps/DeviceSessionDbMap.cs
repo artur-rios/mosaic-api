@@ -25,5 +25,9 @@ internal static class DeviceSessionDbMap
         session.HasIndex(x => x.PreviousRenewalTokenHash).IsUnique();
 
         session.Property(x => x.RenewalExpiresAt).IsRequired();
+
+        // The end is a concurrency token too: a write made from a copy read before the session ended (a renewal racing a
+        // sign-out, UC-06) is refused rather than bringing the session back.
+        session.Property(x => x.EndedAt).IsConcurrencyToken();
     }
 }

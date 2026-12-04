@@ -90,6 +90,10 @@ public static class InfrastructureServiceCollectionExtensions
         // identity (UC-05 step 2): see UncheckedIdentityStatusChecker.
         services.AddSingleton<IIdentityStatusChecker, UncheckedIdentityStatusChecker>();
 
+        // Heimdall's Google sign-out needs the person token Mosaic lets go of after sign-in, and revokes nothing under
+        // its stateless tokens: signing out relays nothing yet (UC-06 step 2). See UnrelayedGoogleSignOut.
+        services.AddSingleton<IGoogleSignOutRelay, UnrelayedGoogleSignOut>();
+
         services.AddScoped<IServiceHealthCheck, HeimdallHealthCheck>();
     }
 

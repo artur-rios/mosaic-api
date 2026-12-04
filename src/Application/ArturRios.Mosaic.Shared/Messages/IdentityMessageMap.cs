@@ -32,6 +32,8 @@ public static class IdentityMessageMap
         [IdentityMessages.SessionRenewed] = HttpStatusCodes.Ok,
         [IdentityMessages.SessionEnded] = HttpStatusCodes.Unauthorized,
         [IdentityMessages.RenewalUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [IdentityMessages.SignedOut] = HttpStatusCodes.Ok,
+        [IdentityMessages.SignOutUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests
     };
 }
