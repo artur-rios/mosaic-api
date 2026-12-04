@@ -130,7 +130,12 @@ Heimdall offers applications no other way to confirm a person: its re-authentica
 there) checks a password under the person's bearer token, which Mosaic does not keep. The password goes to
 `POST /api/auth/login` under the email the account last copied (an account without one asks to sign in again first),
 and its two-factor challenge comes back to the same endpoint with its code; a Google identity sends a new Google ID
-token. The token Heimdall answers must name the account's identity. Two steps of the closure wait on later use cases,
+token. The token Heimdall answers must name the account's identity. An identity whose processing is restricted is
+answered with a subject-rights-only token, which Heimdall issues so the person can still exercise their
+data-protection rights; erasing their Mosaic data is one of them, so the closure, and only the closure, reads it
+(`IHeimdallTokenReader.ReadSubjectRightsAsync`): genuine as a full token is (signature, lifetime, issuer), under the
+audience `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` plus `.subject-rights` exactly, with Heimdall's `subjectRightsOnly` mark and
+no other token's. It claims no scope, so its identity having this account is what admits it. Two steps of the closure wait on later use cases,
 each behind an interface whose registered implementation does nothing yet: cancelling the Paddle subscription
 (`ISubscriptionCanceller`, `NoSubscriptionCanceller`, until billing) and erasing the stored contents
 (`IAccountContentEraser`, `NoStoredContentEraser`, until sync stores items). The records go in one statement: every

@@ -65,7 +65,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   re-authentication through Heimdall, sent in the body: the password (`{ password }`, signed in under the email the
   account keeps), then the two-factor challenge it may be answered with (`{ challengeToken, code | recoveryCode }`,
   to the same endpoint), or a new Google ID token (`{ idToken, nonce }`). The identity Heimdall signs in must be the
-  account's own. The server then cancels the account's subscription (nothing to cancel until billing), deletes every
+  account's own. An identity whose processing is restricted can close its account too: Heimdall answers it with a
+  subject-rights-only token, which the closure accepts under that token's own audience (the configured one plus
+  `.subject-rights`) and nowhere else; signing in with it is still 503. The server then cancels the account's subscription (nothing to cancel until billing), deletes every
   record of the account in one operation (its row cascades to its devices and their sessions, and to every table
   that belongs to an account), and tells its devices' live connections `DeviceSignedOut` (`{ reason: "AccountClosed" }`)
   before closing them; its other devices get 401 on their next request. The Heimdall identity stays. A failed
