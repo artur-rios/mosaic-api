@@ -1,6 +1,6 @@
+using ArturRios.Mosaic.Command.Input;
+using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Data.Configuration;
-using ArturRios.Mosaic.Domain.Enums;
-using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Util.Test.Functional;
 using ArturRios.Util.Test.Scopes;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,10 +42,33 @@ public abstract class FunctionalTest : IDisposable
         return host;
     }
 
-    protected static string IssueToken(WebApiHost<Program> host, DeviceKind kind = DeviceKind.Full,
-        Guid? accountId = null, Guid? deviceId = null) =>
-        host.Services.GetRequiredService<IAccessTokenIssuer>()
-            .Issue(new DeviceSessionIdentity(accountId ?? Guid.NewGuid(), deviceId ?? Guid.NewGuid(), kind)).Token;
+    /// <summary>
+    ///     Signs a new device of a new account in on <paramref name="host" />'s database, as a sign-in ends (FR-AC-09),
+    ///     and answers it with its tokens: an access token the server accepts, of a session that has not ended.
+    /// </summary>
+    protected static async Task<SignedInDevice> SignInDeviceAsync(WebApiHost<Program> host, Guid? identityId = null)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var key = Convert.ToBase64String(Enumerable.Repeat((byte)6, 32).ToArray());
+
+        var device = await scope.ServiceProvider.GetRequiredService<DeviceSignIn>().SignInAsync(
+            identityId ?? Guid.NewGuid(),
+            new RegisterDeviceInput
+            {
+                Name = "Functional test device",
+                Platform = "Linux",
+                Client = "Cli",
+                EncryptionPublicKey = key,
+                SigningPublicKey = key
+            },
+            Token);
+
+        return device ?? throw new InvalidOperationException("The device could not be signed in.");
+    }
+
+    /// <summary>The access token of a device just signed in on <paramref name="host" />.</summary>
+    protected static async Task<string> IssueTokenAsync(WebApiHost<Program> host) =>
+        (await SignInDeviceAsync(host)).Access.Token;
 
     /// <summary>Runs <paramref name="query" /> on the server's own database context.</summary>
     protected static async Task<T> QueryDatabaseAsync<T>(WebApiHost<Program> host, Func<AppDbContext, Task<T>> query)
