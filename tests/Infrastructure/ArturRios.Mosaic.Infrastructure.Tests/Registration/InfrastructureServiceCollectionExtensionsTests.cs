@@ -1,4 +1,5 @@
 using ArturRios.Mosaic.Infrastructure.Configuration;
+using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
@@ -50,6 +51,14 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         return Assert.IsType<T>(handler);
     }
 
+    private static IEnumerable<HttpMessageHandler> Chain(HttpMessageHandler handler)
+    {
+        for (var current = handler; current is not null; current = (current as DelegatingHandler)?.InnerHandler)
+        {
+            yield return current;
+        }
+    }
+
     [FunctionalFact]
     public void GivenSettingsWithoutPayments_WhenTheInfrastructureIsAdded_ThenEverythingButPaddleResolves()
     {
@@ -65,6 +74,8 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.NotNull(provider.GetRequiredService<IContentStorage>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IHeimdallClient>());
         Assert.NotNull(provider.GetRequiredService<IAccessTokenIssuer>());
+        Assert.NotNull(provider.GetRequiredService<IRenewalTokenIssuer>());
+        Assert.NotNull(provider.GetRequiredService<IHeimdallTokenReader>());
         Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
         Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
         Assert.Null(scope.ServiceProvider.GetService<IPaddleClient>());
@@ -91,6 +102,25 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.False(transport.AllowAutoRedirect);
         Assert.Equal(new Uri("http://heimdall.test/base/"), client.BaseAddress);
         Assert.Equal(TimeSpan.FromSeconds(10), client.Timeout);
+        Assert.Contains(Chain(handlers.CreateHandler(InfrastructureServiceCollectionExtensions.HeimdallClientName)),
+            handler => handler is HeimdallCallerHeadersHandler);
+    }
+
+    [FunctionalFact]
+    public void GivenHeimdallsKeySet_WhenItsTransportIsBuilt_ThenItFollowsNoRedirectAndSendsNoCallerHeaders()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_HEIMDALL_CALLER_KEY"] = TestSettings.CallerKey;
+        using var provider = Build(values);
+        var handlers = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        // Act
+        var handler = handlers.CreateHandler(HeimdallJwks.HttpClientName);
+
+        // Assert
+        Assert.False(Innermost<SocketsHttpHandler>(handler).AllowAutoRedirect);
+        Assert.DoesNotContain(Chain(handler), current => current is HeimdallCallerHeadersHandler);
     }
 
     [FunctionalFact]

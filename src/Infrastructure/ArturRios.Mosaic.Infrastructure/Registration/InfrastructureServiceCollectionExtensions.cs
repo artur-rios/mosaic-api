@@ -67,6 +67,8 @@ public static class InfrastructureServiceCollectionExtensions
     private static void AddHeimdall(this IServiceCollection services, HeimdallOptions options)
     {
         services.AddSingleton(options);
+        services.AddHttpContextAccessor();
+        services.AddTransient<HeimdallCallerHeadersHandler>();
 
         services.AddHttpClient<IHeimdallClient, HeimdallClient>(HeimdallClientName, client =>
             {
@@ -74,7 +76,15 @@ public static class InfrastructureServiceCollectionExtensions
                 client.Timeout = HeimdallOptions.Timeout;
             })
             .ConfigurePrimaryHttpMessageHandler(CreateHandler)
+            .AddHttpMessageHandler<HeimdallCallerHeadersHandler>()
             .RemoveAllLoggers();
+
+        // The key set is public: fetched without caller headers, under the fetch's own timeout.
+        services.AddHttpClient(HeimdallJwks.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(CreateHandler)
+            .RemoveAllLoggers();
+        services.AddSingleton<HeimdallJwks>();
+        services.AddSingleton<IHeimdallTokenReader, HeimdallTokenReader>();
 
         services.AddScoped<IServiceHealthCheck, HeimdallHealthCheck>();
     }
@@ -109,6 +119,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(provider => new JwtHandler(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<AccessTokenReader>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
+        services.AddSingleton<IRenewalTokenIssuer, RenewalTokenIssuer>();
     }
 
     private static void AddTargetRateLimiting(this IServiceCollection services, RateLimitOptions options)

@@ -23,10 +23,15 @@ namespace ArturRios.Mosaic.Infrastructure.Heimdall;
 ///         tokens. A failure is logged at Warning with the operation and the HTTP status alone.
 ///     </para>
 /// </remarks>
-public sealed class HeimdallClient(HttpClient http, ILogger<HeimdallClient> logger) : IHeimdallClient
+public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILogger<HeimdallClient> logger)
+    : IHeimdallClient
 {
     /// <summary>Heimdall's readiness probe: 200 when its database answers, 503 when it does not.</summary>
     public const string ReadinessPath = "healthcheck/ready";
+
+    public const string InvitationCheckPath = "api/auth/invitations/check";
+    public const string RegisterPath = "api/auth/register";
+    public const string SignInPath = "api/auth/login";
 
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -56,6 +61,32 @@ public sealed class HeimdallClient(HttpClient http, ILogger<HeimdallClient> logg
             return HealthStatuses.Unhealthy;
         }
     }
+
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallInvitationCheck>>> CheckInvitationAsync(string code,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<HeimdallInvitationCheck>>(HttpMethod.Post, InvitationCheckPath,
+            new { code, scopeId = options.ScopeId }, "invitation check", cancellationToken);
+
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallRegistration>>> RegisterAsync(
+        HeimdallRegistrationRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return SendAsync<HeimdallAnswer<HeimdallRegistration>>(HttpMethod.Post, RegisterPath,
+            new
+            {
+                name = request.Name,
+                email = request.Email,
+                password = request.Password,
+                scopeId = options.ScopeId,
+                invitationCode = request.InvitationCode
+            }, "registration", cancellationToken);
+    }
+
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> SignInAsync(string email, string password,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, SignInPath,
+            new { email, password, scopeId = options.ScopeId }, "sign-in", cancellationToken);
 
     /// <summary>
     ///     Sends one request to Heimdall and reads its answer, for the calls the identity use cases add.
@@ -93,6 +124,7 @@ public sealed class HeimdallClient(HttpClient http, ILogger<HeimdallClient> logg
         using (response)
         {
             var code = (int)response.StatusCode;
+            var retryAfter = RetryAfterOf(response);
 
             if (code >= 500)
             {
@@ -124,12 +156,13 @@ public sealed class HeimdallClient(HttpClient http, ILogger<HeimdallClient> logg
 
             if (body.Length == 0)
             {
-                return HeimdallResult<TResponse>.Answer(code, default);
+                return HeimdallResult<TResponse>.Answer(code, default, retryAfter);
             }
 
             try
             {
-                return HeimdallResult<TResponse>.Answer(code, JsonSerializer.Deserialize<TResponse>(body, s_json));
+                return HeimdallResult<TResponse>.Answer(code, JsonSerializer.Deserialize<TResponse>(body, s_json),
+                    retryAfter);
             }
             catch (JsonException)
             {
@@ -137,6 +170,14 @@ public sealed class HeimdallClient(HttpClient http, ILogger<HeimdallClient> logg
             }
         }
     }
+
+    /// <summary>How long Heimdall asked to wait, as a delay or as a date; nothing when it did not say.</summary>
+    private static TimeSpan? RetryAfterOf(HttpResponseMessage response) => response.Headers.RetryAfter switch
+    {
+        { Delta: { } delta } => delta,
+        { Date: { } date } => date - DateTimeOffset.UtcNow is var wait && wait > TimeSpan.Zero ? wait : TimeSpan.Zero,
+        _ => null
+    };
 
     private HeimdallResult<T> Fail<T>(string operation, HeimdallFailure failure, string reason)
     {

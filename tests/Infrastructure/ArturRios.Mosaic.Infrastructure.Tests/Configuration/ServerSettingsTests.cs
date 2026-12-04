@@ -31,6 +31,11 @@ public class ServerSettingsTests
         Assert.Equal(TimeSpan.FromSeconds(900), settings.DeviceSessions.AccessTokenLifetime);
         Assert.Equal(TimeSpan.FromDays(30), settings.DeviceSessions.RenewalTokenLifetime);
         Assert.Equal(new Uri("http://heimdall.test/base/"), settings.Heimdall.BaseUrl);
+        Assert.Equal(Guid.Parse(TestSettings.ScopeId), settings.Heimdall.ScopeId);
+        Assert.Equal(new Uri(TestSettings.JwksUrl), settings.Heimdall.JwksUrl);
+        Assert.Equal(TestSettings.HeimdallIssuer, settings.Heimdall.TokenIssuer);
+        Assert.Equal(TestSettings.HeimdallAudience, settings.Heimdall.TokenAudience);
+        Assert.Null(settings.Heimdall.CallerKey);
         Assert.Equal(Path.GetFullPath(values["MOSAIC_STORAGE_PATH"]!), settings.Storage.RootPath);
     }
 
@@ -51,6 +56,9 @@ public class ServerSettingsTests
             "MOSAIC_STORAGE_PATH is not set",
             "MOSAIC_HEIMDALL_BASE_URL is not set",
             "MOSAIC_HEIMDALL_SCOPE_ID is not set",
+            "MOSAIC_HEIMDALL_JWKS_URL is not set",
+            "MOSAIC_HEIMDALL_TOKEN_ISSUER is not set",
+            "MOSAIC_HEIMDALL_TOKEN_AUDIENCE is not set",
             "MOSAIC_AUTH_SIGNING_KEY is not set",
             "MOSAIC_AUTH_ISSUER is not set",
             "MOSAIC_AUTH_AUDIENCE is not set"
@@ -228,5 +236,50 @@ public class ServerSettingsTests
             Assert.DoesNotContain("short-key-value", problem);
             Assert.DoesNotContain("another-short-key", problem);
         });
+    }
+
+    [UnitFact]
+    public void GivenACallerKey_WhenRead_ThenHeimdallIsReachedWithIt()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_HEIMDALL_CALLER_KEY"] = TestSettings.CallerKey;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(TestSettings.CallerKey, settings.Heimdall.CallerKey);
+    }
+
+    [UnitFact]
+    public void GivenACallerKeyShorterThanHeimdallAccepts_WhenRead_ThenItIsAProblemThatNeverContainsTheKey()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_HEIMDALL_CALLER_KEY"] = "short-caller-key";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        var problem = Assert.Single(settings.Problems);
+        Assert.StartsWith("MOSAIC_HEIMDALL_CALLER_KEY must be at least 32 characters", problem);
+        Assert.DoesNotContain("short-caller-key", problem);
+    }
+
+    [UnitFact]
+    public void GivenAJwksAddressThatIsNotHttp_WhenRead_ThenItIsAProblem()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_HEIMDALL_JWKS_URL"] = "ftp://heimdall.test/jwks.json";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal(["MOSAIC_HEIMDALL_JWKS_URL is not an absolute http or https address"], settings.Problems);
     }
 }

@@ -15,4 +15,16 @@ public interface IHeimdallClient
     ///     <see cref="HealthStatuses.Unhealthy" /> when it cannot be reached.
     /// </summary>
     Task<string> CheckReadinessAsync(CancellationToken cancellationToken);
+
+    /// <summary>Whether an invitation code would be accepted in Mosaic's scope now (FR-AC-02): <c>POST api/auth/invitations/check</c>.</summary>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallInvitationCheck>>> CheckInvitationAsync(string code,
+        CancellationToken cancellationToken);
+
+    /// <summary>Registers a User in Mosaic's scope with an invitation code (FR-AC-01): <c>POST api/auth/register</c>.</summary>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallRegistration>>> RegisterAsync(HeimdallRegistrationRequest request,
+        CancellationToken cancellationToken);
+
+    /// <summary>Signs an identity of Mosaic's scope in with its email and password (FR-AC-03): <c>POST api/auth/login</c>.</summary>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> SignInAsync(string email, string password,
+        CancellationToken cancellationToken);
 }

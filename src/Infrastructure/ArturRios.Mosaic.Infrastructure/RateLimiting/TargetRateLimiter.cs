@@ -24,7 +24,9 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
     /// <summary>How many targets are held before the ended windows are swept.</summary>
     public const int SweepThreshold = 10_000;
 
-    private readonly ConcurrentDictionary<string, Window> _windows = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, OpenWindow> _windows = new(StringComparer.Ordinal);
+
+    public TimeSpan Window => options.Target.Window;
 
     /// <summary>How many targets are being tracked, for tests.</summary>
     public int TrackedTargets => _windows.Count;
@@ -42,7 +44,7 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
             Sweep(now, budget.Window);
         }
 
-        var window = _windows.GetOrAdd(KeyOf(scope, target), _ => new Window(now));
+        var window = _windows.GetOrAdd(KeyOf(scope, target), _ => new OpenWindow(now));
 
         lock (window)
         {
@@ -81,7 +83,7 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
-    private sealed class Window(DateTimeOffset startedAt)
+    private sealed class OpenWindow(DateTimeOffset startedAt)
     {
         public DateTimeOffset StartedAt { get; set; } = startedAt;
 

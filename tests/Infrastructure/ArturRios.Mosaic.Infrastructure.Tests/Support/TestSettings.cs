@@ -9,6 +9,11 @@ public static class TestSettings
     public const string PreviousSigningKey = "unit-tests-device-session-signing-key-0000";
     public const string NotificationSecret = "pdl_ntfset_unit_tests_notification_secret";
     public const string ApiKey = "pdl_sdbx_apikey_unit_tests_api_key_value";
+    public const string ScopeId = "8d4a6f3e-1c2b-4f5a-9e7d-0a1b2c3d4e5f";
+    public const string JwksUrl = "http://heimdall.test/base/.well-known/jwks.json";
+    public const string HeimdallIssuer = "heimdall-unit-tests";
+    public const string HeimdallAudience = "heimdall-unit-tests-persons";
+    public const string CallerKey = "unit-tests-heimdall-trusted-caller-key-0001";
 
     public static Dictionary<string, string?> Valid() => new()
     {
@@ -16,7 +21,10 @@ public static class TestSettings
         ["MOSAIC_DATA_DATABASETYPE"] = "PostgreSql",
         ["MOSAIC_STORAGE_PATH"] = Path.Combine(Path.GetTempPath(), "mosaic-unit-tests-storage"),
         ["MOSAIC_HEIMDALL_BASE_URL"] = "http://heimdall.test/base",
-        ["MOSAIC_HEIMDALL_SCOPE_ID"] = "8d4a6f3e-1c2b-4f5a-9e7d-0a1b2c3d4e5f",
+        ["MOSAIC_HEIMDALL_SCOPE_ID"] = ScopeId,
+        ["MOSAIC_HEIMDALL_JWKS_URL"] = JwksUrl,
+        ["MOSAIC_HEIMDALL_TOKEN_ISSUER"] = HeimdallIssuer,
+        ["MOSAIC_HEIMDALL_TOKEN_AUDIENCE"] = HeimdallAudience,
         ["MOSAIC_AUTH_SIGNING_KEY"] = SigningKey,
         ["MOSAIC_AUTH_ISSUER"] = "mosaic-unit-tests",
         ["MOSAIC_AUTH_AUDIENCE"] = "mosaic-unit-tests-devices"

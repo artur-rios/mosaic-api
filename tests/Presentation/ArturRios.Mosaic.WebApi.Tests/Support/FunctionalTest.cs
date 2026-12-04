@@ -12,11 +12,19 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 ///     environment plus whatever a test sets in <see cref="Env" />, and undoes both when the test ends.
 /// </summary>
 [Collection(FunctionalCollection.Name)]
-public abstract class FunctionalTest(FunctionalFixture fixture) : IDisposable
+public abstract class FunctionalTest : IDisposable
 {
     private readonly List<IDisposable> _hosts = [];
 
-    protected FunctionalFixture Fixture { get; } = fixture;
+    protected FunctionalTest(FunctionalFixture fixture)
+    {
+        Fixture = fixture;
+
+        // Each test starts with a Heimdall that knows no one and answers as its contract says.
+        fixture.Heimdall.Reset();
+    }
+
+    protected FunctionalFixture Fixture { get; }
 
     /// <summary>Settings for the next server this test starts; restored when the test ends.</summary>
     protected EnvironmentVariableScope Env { get; } = new();
