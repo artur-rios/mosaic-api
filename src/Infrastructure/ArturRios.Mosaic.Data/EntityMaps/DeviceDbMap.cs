@@ -32,5 +32,11 @@ internal static class DeviceDbMap
             .WithOne(x => x.Device)
             .HasForeignKey<DeviceSession>(x => x.DeviceId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // The keys sealed to it go with it (§4.4).
+        device.HasMany(x => x.KeyGrants)
+            .WithOne(x => x.Device)
+            .HasForeignKey(x => x.DeviceId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

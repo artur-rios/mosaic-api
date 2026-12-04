@@ -50,6 +50,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddDeviceSessions(settings.DeviceSessions);
         services.AddTargetRateLimiting(settings.RateLimits);
         services.AddSingleton(settings.AccountLimits);
+        services.AddSingleton(settings.Pairings);
         services.AddDailyJobs();
 
         return services;

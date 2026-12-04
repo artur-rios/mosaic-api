@@ -98,5 +98,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that is not retired, writers racing included. The migration `AddContentKeyKind` adds the `kind` column and marks the
   keys stored before it: an account's only current key is `Personal`, and an account with several (which no client
   made) has none marked, so a joining device says it cannot tell its personal key rather than guess.
+- Pairing a device (UC-11): an unlocked full device opens a pairing with `POST /api/pairings`
+  (`{ deviceKind: "Full" }`, or `{ deviceKind: "Agent", contentKeyIds }` with at least one of the vault's project
+  keys), answered 201 once with the QR code's `pairingId` and one-time `secret` and an 8-character `code` of 31
+  characters without look-alikes; the server keeps only their SHA-256. The new device, which has no session yet,
+  asks with `PUT /api/pairings/request` (`{ code }` or `{ pairingId, secret }`, and its name, platform, client and
+  public keys), receiving a one-time claim token; the device that opened it is told `PairingRequested` on the sync
+  hub, reads the request with `GET /api/pairings/{id}` and answers with `PUT /api/pairings/{id}/approval`
+  (`{ approved: true, sealedKeys }`, the vault key or each project's content key sealed to the new device, or
+  `{ approved: false }`). The new device polls `POST /api/pairings/claim` (`{ pairingId, claimToken }`): 202 while
+  the User decides, then 200 with its device session, its kind and its sealed keys; the server registers it as a
+  full or agent device and keeps the keys sealed to it. A code or secret that names no pairing is 404 alike (it
+  never says whether one exists), an expired or closed pairing 410, a second request 409, a decline 410 on the next
+  claim. Only the full device that opened a pairing reads or answers it; agent devices are 403. A pairing works for
+  `MOSAIC_PAIRING_LIFETIME_SECONDS` (default 600, 60 to 3600) and is used once.
+- `GET /api/keys` also answers `sealedKeys`: the keys sealed to the calling device when it was paired, each
+  `{ kind, contentKeyId, contentKeyKind, sealedKey }`; an agent device's are its projects' content keys.
+- Rate limits for pairing: requests share the anonymous endpoints' per-address budget, and claims have their own
+  per address (`MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT` / `_WINDOW_SECONDS`, default 120 / 60) and per pairing
+  (`MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS`, default 60 / 60).
+- The migration `AddPairings` adds the `pairing`, `pairing_key` and `device_key_grant` tables, which cascade from
+  the account (and from the device that opened a pairing or holds a grant), so closing the account deletes them.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

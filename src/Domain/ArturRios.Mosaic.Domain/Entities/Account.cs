@@ -51,6 +51,9 @@ public class Account : Entity<long>
     /// <summary>The vault's content keys, each wrapped by the vault key (FR-VK-15).</summary>
     public List<ContentKey> ContentKeys { get; set; } = [];
 
+    /// <summary>The pairings its devices opened (UC-11), each used once.</summary>
+    public List<Pairing> Pairings { get; set; } = [];
+
     /// <summary>A new account for the Heimdall identity <paramref name="heimdallIdentityId" /> (FR-AC-08).</summary>
     public static Account Open(Guid heimdallIdentityId, DateTimeOffset now) => new()
     {

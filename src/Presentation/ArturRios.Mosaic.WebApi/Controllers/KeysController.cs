@@ -12,7 +12,8 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
 ///     The content key endpoints (System Requirements Document §5.3): reading the calling device's vault content keys to
-///     unlock it (UC-10). Creating, sealing and retiring keys (UC-11, UC-28, UC-59) join it with their use cases.
+///     unlock it (UC-10), with the keys sealed to it when it was paired (UC-11). Creating and retiring keys (UC-28, UC-59)
+///     join it with their use cases.
 /// </summary>
 /// <remarks>
 ///     The account is the one the device's access token names, so a device reads only its own account's keys. The
@@ -24,8 +25,10 @@ public class KeysController(QueryMediator queries) : Controller
     /// <summary>
     ///     <c>GET /api/keys</c> (UC-10 step 3, FR-VK-15): <c>{ contentKeys }</c>, every current content key of the calling
     ///     device's account as <c>{ id, wrappedKey }</c>, wrapped by the vault key, in base64, sorted by identifier. Only a
-    ///     full device receives them: an agent device gets none (the keys sealed to it come with pairing, UC-11). 401
-    ///     without a valid access token.
+    ///     full device receives them: an agent device gets none. With them, <c>sealedKeys</c>: the keys sealed to the
+    ///     calling device when it was paired (UC-11, FR-VK-18), each <c>{ kind, contentKeyId, contentKeyKind, sealedKey }</c>,
+    ///     the vault key for a full device or its projects' content keys for an agent device. 401 without a valid access
+    ///     token.
     /// </summary>
     [HttpGet]
     [Route("")]
@@ -38,7 +41,7 @@ public class KeysController(QueryMediator queries) : Controller
         var device = HttpContext.GetUser<DeviceSessionUser>()!;
 
         var output = await queries.ExecuteQueryAsync<GetContentKeysQuery, ContentKeysQueryOutput>(
-            new GetContentKeysQuery { AccountId = device.AccountId, DeviceKind = device.Kind }, HttpContext.RequestAborted);
+            new GetContentKeysQuery { AccountId = device.AccountId, DeviceId = device.DeviceId, DeviceKind = device.Kind }, HttpContext.RequestAborted);
 
         return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
     }

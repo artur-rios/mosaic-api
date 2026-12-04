@@ -37,4 +37,10 @@ public class Device : Entity<long>
 
     /// <summary>The device's one session (§4.6).</summary>
     public DeviceSession Session { get; set; } = null!;
+
+    /// <summary>
+    ///     The keys sealed to it (§4.4): the vault key for a full device paired from another one, or an agent device's
+    ///     projects' content keys, which are its projects (FR-DV-05).
+    /// </summary>
+    public List<DeviceKeyGrant> KeyGrants { get; set; } = [];
 }

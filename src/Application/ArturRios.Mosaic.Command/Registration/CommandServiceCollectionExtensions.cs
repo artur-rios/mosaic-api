@@ -42,6 +42,14 @@ public static class CommandServiceCollectionExtensions
             CloseAccountCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<CreateVaultCommand, CreateVaultCommandOutput>,
             CreateVaultCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<OpenPairingCommand, OpenPairingCommandOutput>,
+            OpenPairingCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<RequestPairingCommand, RequestPairingCommandOutput>,
+            RequestPairingCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ApprovePairingCommand, ApprovePairingCommandOutput>,
+            ApprovePairingCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ClaimPairingCommand, ClaimPairingCommandOutput>,
+            ClaimPairingCommandHandler>();
 
         return services;
     }

@@ -12,4 +12,11 @@ public static class RateLimitScopes
     ///     endpoint.
     /// </summary>
     public const string SessionRenewal = "session-renewal";
+
+    /// <summary>
+    ///     A pairing's claims (UC-11 step 6, NFR-08), counted per pairing once its claim token has named it, from any
+    ///     address: the <c>MOSAIC_RATE_LIMIT_CLAIM_*</c> budget. The new device asks every few seconds until the User
+    ///     decides, and no more.
+    /// </summary>
+    public const string PairingClaim = "pairing-claim";
 }

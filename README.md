@@ -66,6 +66,9 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
 | `MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Session renewals, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `10` / `60` | Session renewals, per device session, from any address |
+| `MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Pairing claims, per address (IPv6 per /56), apart from the sign-ins' budget |
+| `MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `60` | Pairing claims, per pairing, from any address |
+| `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
 | `MOSAIC_LOG_PATH` | No | `logs` | Rolling JSON log files, one per day |
@@ -73,10 +76,10 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
 Read by the use cases that need them, not yet by the server: `MOSAIC_QUOTA_ITEM_BYTES`,
-`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`, `MOSAIC_PAIRING_LIFETIME_SECONDS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
+`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
 `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
 
-Never logged: tokens, passwords, codes, keys, signatures, encrypted contents, request and response bodies of the
+Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
 Heimdall and Paddle clients, and Paddle notification bodies.
 
 ## Heimdall's Mosaic scope

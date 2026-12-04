@@ -27,6 +27,12 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
 
     public DbSet<ContentKey> ContentKeys { get; init; }
 
+    public DbSet<DeviceKeyGrant> DeviceKeyGrants { get; init; }
+
+    public DbSet<Pairing> Pairings { get; init; }
+
+    public DbSet<PairingKey> PairingKeys { get; init; }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -38,5 +44,8 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
         modelBuilder.Entity<PaddleNotification>().Configure();
         modelBuilder.Entity<VaultEnvelope>().Configure();
         modelBuilder.Entity<ContentKey>().Configure();
+        modelBuilder.Entity<DeviceKeyGrant>().Configure();
+        modelBuilder.Entity<Pairing>().Configure();
+        modelBuilder.Entity<PairingKey>().Configure();
     }
 }

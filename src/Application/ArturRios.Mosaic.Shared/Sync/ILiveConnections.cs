@@ -11,4 +11,11 @@ public interface ILiveConnections
     ///     gone. Never fails: a connection that cannot be told or closed is left to the refusal of its next request.
     /// </summary>
     Task CloseAccountAsync(Guid accountId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Tells the device <paramref name="deviceId" />, which opened the pairing <paramref name="pairingId" />, that a new
+    ///     device asked to pair (UC-11 step 4): <c>PairingRequested</c> (FR-VK-10), so it reads the request at once. Never
+    ///     fails: a device that is not connected reads it when it next asks.
+    /// </summary>
+    Task PairingRequestedAsync(Guid deviceId, Guid pairingId, CancellationToken cancellationToken);
 }

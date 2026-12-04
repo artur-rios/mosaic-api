@@ -165,6 +165,51 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         Assert.Equal(["account", "device"], received.Order());
     }
 
+    [FunctionalFact]
+    public async Task GivenADeviceThatOpenedAPairing_WhenANewDeviceRequestsIt_ThenTheDeviceAloneIsToldPairingRequested()
+    {
+        // Arrange
+        var server = StartServer();
+        var identity = Guid.NewGuid();
+        var creator = await SignInDeviceAsync(server, identity);
+        var sibling = await SignInDeviceAsync(server, identity);
+        var pairingId = Guid.NewGuid();
+        await using var creatorConnection = Connect(server, creator.Access.Token);
+        await using var siblingConnection = Connect(server, sibling.Access.Token);
+        var received = new HashSet<string>();
+        creatorConnection.On<System.Text.Json.JsonElement>(SyncHubLiveConnections.PairingRequested, message =>
+        {
+            lock (received)
+            {
+                received.Add($"creator:{message.GetProperty("pairingId").GetGuid()}");
+            }
+        });
+        siblingConnection.On<System.Text.Json.JsonElement>(SyncHubLiveConnections.PairingRequested, _ =>
+        {
+            lock (received)
+            {
+                received.Add("sibling");
+            }
+        });
+
+        // Act: the hub joins the groups just after the handshake, so the message is sent until it arrives.
+        await creatorConnection.StartAsync(Token);
+        await siblingConnection.StartAsync(Token);
+        var live = server.Services.GetRequiredService<ArturRios.Mosaic.Shared.Sync.ILiveConnections>();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (DateTime.UtcNow < deadline && Count(received) < 1)
+        {
+            await live.PairingRequestedAsync(creator.DeviceId, pairingId, Token);
+            await Task.Delay(100, Token);
+        }
+
+        await Task.Delay(300, Token);
+
+        // Assert
+        Assert.Equal([$"creator:{pairingId}"], received);
+    }
+
     private static int Count(HashSet<string> received)
     {
         lock (received)
