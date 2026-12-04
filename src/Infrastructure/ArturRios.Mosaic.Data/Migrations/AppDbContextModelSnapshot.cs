@@ -202,6 +202,54 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("device", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.DeviceKeyGrant", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("ContentKeyId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("content_key_id");
+
+                    b.Property<long>("DeviceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<byte[]>("SealedKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_device_key_grant");
+
+                    b.HasIndex("ContentKeyId")
+                        .HasDatabaseName("ix_device_key_grant_content_key_id");
+
+                    b.HasIndex("DeviceId", "ContentKeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_device_key_grant_device_id_content_key_id");
+
+                    b.HasIndex(new[] { "DeviceId" }, "ix_device_key_grant_device_id_vault_key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_device_key_grant_device_id_vault_key")
+                        .HasFilter("kind = 'VaultKey'");
+
+                    b.ToTable("device_key_grant", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.DeviceSession", b =>
                 {
                     b.Property<long>("Id")
@@ -291,6 +339,153 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("paddle_notification", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Pairing", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<byte[]>("ClaimTokenHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("claim_token_hash");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("code_hash");
+
+                    b.Property<long>("CreatorDeviceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creator_device_id");
+
+                    b.Property<string>("DeviceKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("device_kind");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_id");
+
+                    b.Property<string>("RequesterClient")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("requester_client");
+
+                    b.Property<string>("RequesterDeviceName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("requester_device_name");
+
+                    b.Property<byte[]>("RequesterEncryptionPublicKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("requester_encryption_public_key");
+
+                    b.Property<string>("RequesterPlatform")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("requester_platform");
+
+                    b.Property<byte[]>("RequesterSigningPublicKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("requester_signing_public_key");
+
+                    b.Property<byte[]>("SecretHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("secret_hash");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pairing");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_pairing_account_id");
+
+                    b.HasIndex("ClaimTokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pairing_claim_token_hash");
+
+                    b.HasIndex("CreatorDeviceId")
+                        .HasDatabaseName("ix_pairing_creator_device_id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pairing_public_id");
+
+                    b.HasIndex(new[] { "CodeHash" }, "ix_pairing_code_hash_in_use")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pairing_code_hash_in_use")
+                        .HasFilter("status IN ('Open', 'Requested', 'Approved')");
+
+                    b.ToTable("pairing", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PairingKey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("ContentKeyId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("content_key_id");
+
+                    b.Property<Guid?>("ContentKeyPublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("content_key_public_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("PairingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pairing_id");
+
+                    b.Property<byte[]>("SealedKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pairing_key");
+
+                    b.HasIndex("ContentKeyId")
+                        .HasDatabaseName("ix_pairing_key_content_key_id");
+
+                    b.HasIndex("PairingId", "ContentKeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pairing_key_pairing_id_content_key_id");
+
+                    b.ToTable("pairing_key", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.Property<long>("Id")
@@ -369,6 +564,26 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Account");
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.DeviceKeyGrant", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.ContentKey", "ContentKey")
+                        .WithMany()
+                        .HasForeignKey("ContentKeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_device_key_grant_content_key_content_key_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Device", "Device")
+                        .WithMany("KeyGrants")
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_device_key_grant_device_device_id");
+
+                    b.Navigation("ContentKey");
+
+                    b.Navigation("Device");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.DeviceSession", b =>
                 {
                     b.HasOne("ArturRios.Mosaic.Domain.Entities.Device", "Device")
@@ -379,6 +594,47 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasConstraintName("fk_device_session_device_device_id");
 
                     b.Navigation("Device");
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Pairing", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithMany("Pairings")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pairing_account_account_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Device", "CreatorDevice")
+                        .WithMany()
+                        .HasForeignKey("CreatorDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pairing_device_creator_device_id");
+
+                    b.Navigation("Account");
+
+                    b.Navigation("CreatorDevice");
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PairingKey", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.ContentKey", "ContentKey")
+                        .WithMany()
+                        .HasForeignKey("ContentKeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_pairing_key_content_key_content_key_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Pairing", "Pairing")
+                        .WithMany("Keys")
+                        .HasForeignKey("PairingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pairing_key_pairing_pairing_id");
+
+                    b.Navigation("ContentKey");
+
+                    b.Navigation("Pairing");
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
@@ -399,13 +655,22 @@ namespace ArturRios.Mosaic.Data.Migrations
 
                     b.Navigation("Devices");
 
+                    b.Navigation("Pairings");
+
                     b.Navigation("VaultEnvelopes");
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
                 {
+                    b.Navigation("KeyGrants");
+
                     b.Navigation("Session")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Pairing", b =>
+                {
+                    b.Navigation("Keys");
                 });
 #pragma warning restore 612, 618
         }

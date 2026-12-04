@@ -42,5 +42,11 @@ internal static class AccountDbMap
             .WithOne(x => x.Account)
             .HasForeignKey(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // Its pairings, and the sealed keys they carry, go with it too (FR-AC-15).
+        account.HasMany(x => x.Pairings)
+            .WithOne(x => x.Account)
+            .HasForeignKey(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }
