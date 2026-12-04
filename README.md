@@ -99,6 +99,13 @@ Heimdall accepts a Google ID token only when it was issued to one of the client 
 (`VITE_GOOGLE_CLIENT_ID`, which the Android app also uses) and the desktop client (`VITE_GOOGLE_DESKTOP_CLIENT_ID`,
 for the Windows and Linux apps and the CLI), beside the ids of the other apps that Heimdall serves.
 
+Until Heimdall offers an identity-status endpoint for applications, renewal does not re-check the identity; see
+UC-05. A device session is renewed with its renewal token (`POST /api/sessions/renew`) without asking Heimdall
+whether the identity is still an active User or Scope Admin of the scope (FR-AC-11), so a device stays signed in
+after its identity is deleted, leaves the scope, changes role or has its processing restricted, until its renewal
+token expires (`MOSAIC_AUTH_RENEWAL_TOKEN_DAYS`) or the session ends in Mosaic. The check sits behind one interface
+(`IIdentityStatusChecker`), whose registered implementation, `UncheckedIdentityStatusChecker`, answers "not checked".
+
 ## Build and test
 
 Requires the .NET 10 SDK (`global.json`) and, for the functional tests, Docker: they start PostgreSQL through
