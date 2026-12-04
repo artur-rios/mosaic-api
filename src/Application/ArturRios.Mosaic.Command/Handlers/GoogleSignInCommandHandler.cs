@@ -86,7 +86,7 @@ public class GoogleSignInCommandHandler(
         {
             case 200 when result.Body?.Data is { RequiresTwoFactor: false } answer:
                 return await CompleteAsync(answer, command.Device!, cancellationToken,
-                    outsideScope: IdentityMessages.GoogleSignInFailed);
+                    outsideScope: IdentityMessages.GoogleSignInFailed, kind: HeimdallIdentityKind.GoogleUser);
             case 401:
                 return Failure(IdentityMessages.GoogleSignInFailed);
             case 403 when errors.Contains(RegistrationByInvitationOnly):

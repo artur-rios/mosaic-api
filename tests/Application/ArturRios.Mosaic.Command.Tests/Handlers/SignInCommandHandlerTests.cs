@@ -31,6 +31,21 @@ public class SignInCommandHandlerTests
             Times.Never);
 
     [UnitFact]
+    public async Task GivenTheRightCredentials_WhenSigningIn_ThenTheAccountKeepsThePersonsNameAndEmail()
+    {
+        // Act
+        await Handler().HandleAsync(SignInCommands.Valid());
+
+        // Assert
+        var account = Assert.Single(_bed.Accounts.Query());
+        Assert.Equal(SignInTestBed.Profile.Name, account.Name);
+        Assert.Equal(SignInTestBed.Profile.Email, account.Email);
+        _bed.Heimdall.Verify(x => x.ReadOwnProfileAsync(SignInTestBed.HeimdallToken, HeimdallIdentityKind.Person,
+            SignInTestBed.Person, It.IsAny<CancellationToken>()));
+        _bed.NothingSecretWasLogged();
+    }
+
+    [UnitFact]
     public async Task GivenTheRightCredentialsOfAnIdentityWithoutAnAccount_WhenSigningIn_ThenTheAccountAndTheDeviceAreCreatedAndASessionIsReturned()
     {
         // Act

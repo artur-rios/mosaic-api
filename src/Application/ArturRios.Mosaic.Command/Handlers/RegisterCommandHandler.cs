@@ -15,7 +15,8 @@ namespace ArturRios.Mosaic.Command.Handlers;
 ///     Registers a Visitor with an invitation (UC-01 steps 4–5): relays the registration to Heimdall in Mosaic's
 ///     scope (FR-AC-01), signs the new identity in through Heimdall and checks its token, then, through
 ///     <see cref="DeviceSignIn" />, creates the Mosaic account the first time the identity signs in (FR-AC-08) and
-///     registers the device with a new device session (FR-AC-09).
+///     registers the device with a new device session (FR-AC-09), keeping the identity's name and email as Heimdall
+///     holds them (UC-07).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -113,7 +114,10 @@ public class RegisterCommandHandler(
             return Unavailable("the signed-in identity is not the one registered");
         }
 
-        return await SignInDeviceAsync(identity.IdentityId, command.Device!, cancellationToken);
+        var profile = await deviceSignIn.ReadProfileAsync(token, HeimdallIdentityKind.Person, identity.IdentityId,
+            cancellationToken);
+
+        return await SignInDeviceAsync(identity.IdentityId, command.Device!, profile, cancellationToken);
     }
 
     /// <summary>What to answer when Heimdall did not register the identity; <see langword="null" /> when it did.</summary>
@@ -144,9 +148,9 @@ public class RegisterCommandHandler(
     }
 
     private async Task<DataOutput<RegisterCommandOutput?>> SignInDeviceAsync(Guid identityId, RegisterDeviceInput input,
-        CancellationToken cancellationToken)
+        HeimdallProfile? profile, CancellationToken cancellationToken)
     {
-        if (await deviceSignIn.SignInAsync(identityId, input, cancellationToken) is not { } device)
+        if (await deviceSignIn.SignInAsync(identityId, input, cancellationToken, profile) is not { } device)
         {
             return Failure([IdentityMessages.RegistrationUnavailable]);
         }

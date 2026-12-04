@@ -19,6 +19,10 @@ internal static class AccountDbMap
         account.Property(x => x.HeimdallIdentityId).IsRequired();
         account.HasIndex(x => x.HeimdallIdentityId).IsUnique();
 
+        // A copy of the identity's name and email (UC-07), refreshed at each sign-in; none until the first one reads it.
+        account.Property(x => x.Name).HasMaxLength(Account.MaximumNameLength);
+        account.Property(x => x.Email).HasMaxLength(Account.MaximumEmailLength);
+
         account.Property(x => x.NextRevision).IsRequired();
         account.Property(x => x.StoredBytes).IsRequired();
         account.Property(x => x.CreatedAt).IsRequired();

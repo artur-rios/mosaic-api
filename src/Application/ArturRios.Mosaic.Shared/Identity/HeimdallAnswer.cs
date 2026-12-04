@@ -48,3 +48,19 @@ public sealed record HeimdallGoogleSignInRequest(string IdToken, string? Nonce, 
 
 /// <summary>A registration relayed to Heimdall in Mosaic's scope (FR-AC-01). Never logged.</summary>
 public sealed record HeimdallRegistrationRequest(string Name, string Email, string Password, string InvitationCode);
+
+/// <summary>
+///     The name and email Heimdall holds for an identity, from its own record read with its own token (UC-07). Personal
+///     data: never logged.
+/// </summary>
+public sealed record HeimdallProfile(string? Name, string? Email);
+
+/// <summary>Which of Heimdall's two kinds of identity signed in, which decides where its own record is read.</summary>
+public enum HeimdallIdentityKind
+{
+    /// <summary>A person with a password: registered with an invitation, signed in with a password.</summary>
+    Person,
+
+    /// <summary>A Google User of Mosaic's scope, signed in through Google.</summary>
+    GoogleUser
+}

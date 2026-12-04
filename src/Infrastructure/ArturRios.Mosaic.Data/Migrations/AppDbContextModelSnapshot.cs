@@ -36,9 +36,19 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email");
+
                     b.Property<Guid>("HeimdallIdentityId")
                         .HasColumnType("uuid")
                         .HasColumnName("heimdall_identity_id");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
 
                     b.Property<long>("NextRevision")
                         .HasColumnType("bigint")

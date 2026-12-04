@@ -39,11 +39,20 @@ public sealed record DeviceSignInResult(DeviceSignInOutcome Outcome, SignedInDev
 ///     device with its name, platform and public keys, and opens its device session (FR-AC-09).
 /// </summary>
 /// <remarks>
-///     Nothing secret is logged (NFR-10): the log names the device's platform and client, never the identity, a token
-///     or a key.
+///     <para>
+///         Each sign-in also copies the identity's name and email from Heimdall to the account (UC-07, FR-AC-14), reading
+///         the identity's own record with the token just received, since Mosaic keeps no Heimdall token to read it later.
+///         That read never holds the sign-in back beyond the Heimdall client's timeout, nor fails it: when it cannot be
+///         made, the account keeps the name and email it had, none for a new one, and the failure's kind is logged.
+///     </para>
+///     <para>
+///         Nothing secret or personal is logged (NFR-10): the log names the device's platform and client, never the
+///         identity, its name or email, a token or a key.
+///     </para>
 /// </remarks>
 public class DeviceSignIn(
     IHeimdallTokenReader heimdallTokens,
+    IHeimdallClient heimdall,
     IAsyncRepository<Account, long> accounts,
     IAsyncRepository<Device, long> devices,
     IRenewalTokenIssuer renewalTokens,
@@ -58,8 +67,9 @@ public class DeviceSignIn(
     /// <param name="heimdallToken">The full token Heimdall answered the sign-in with. Never logged.</param>
     /// <param name="input">The device signing in, already validated.</param>
     /// <param name="cancellationToken">Cancels the token's reading; the writes are not cancelled halfway.</param>
+    /// <param name="kind">Which kind of identity signed in: a person, or a Google User through Google.</param>
     public async Task<DeviceSignInResult> SignInUserAsync(string heimdallToken, RegisterDeviceInput input,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, HeimdallIdentityKind kind = HeimdallIdentityKind.Person)
     {
         var reading = await heimdallTokens.ReadAsync(heimdallToken, cancellationToken);
 
@@ -68,7 +78,9 @@ public class DeviceSignIn(
             case HeimdallTokenTrust.Untrusted:
                 return new DeviceSignInResult(DeviceSignInOutcome.Untrusted);
             case HeimdallTokenTrust.Trusted when reading.Identity!.Role == HeimdallRole.User:
-                var device = await SignInAsync(reading.Identity.IdentityId, input, cancellationToken);
+                var profile = await ReadProfileAsync(heimdallToken, kind, reading.Identity.IdentityId,
+                    cancellationToken);
+                var device = await SignInAsync(reading.Identity.IdentityId, input, cancellationToken, profile);
 
                 return device is null
                     ? new DeviceSignInResult(DeviceSignInOutcome.NotSaved)
@@ -79,11 +91,49 @@ public class DeviceSignIn(
     }
 
     /// <summary>
+    ///     The name and email Heimdall holds for the identity, read from its own record with
+    ///     <paramref name="heimdallToken" />; <see langword="null" /> when they cannot be read, which is logged by its kind
+    ///     alone.
+    /// </summary>
+    public async Task<HeimdallProfile?> ReadProfileAsync(string heimdallToken, HeimdallIdentityKind kind,
+        Guid identityId, CancellationToken cancellationToken)
+    {
+        var read = await heimdall.ReadOwnProfileAsync(heimdallToken, kind, identityId, cancellationToken);
+
+        if (read is not { Answered: true, StatusCode: 200, Body.Data: { } profile })
+        {
+            logger.LogWarning(
+                "Could not read the identity's name and email from Heimdall ({Failure}, HTTP {StatusCode}); the account keeps the ones it had",
+                read.Failure, read.StatusCode);
+
+            return null;
+        }
+
+        if (profile.Name?.Trim().Length > Account.MaximumNameLength
+            || profile.Email?.Trim().Length > Account.MaximumEmailLength)
+        {
+            logger.LogWarning(
+                "Heimdall's name and email for the identity are longer than an account keeps; the account keeps the ones it had");
+
+            return null;
+        }
+
+        return profile;
+    }
+
+    /// <summary>
     ///     Signs the device in for the Heimdall identity <paramref name="identityId" />, opening its account first if
     ///     it has none. <see langword="null" /> when the account or the device could not be saved, which is logged.
     /// </summary>
+    /// <param name="identityId">The identity Heimdall signed in.</param>
+    /// <param name="input">The device signing in, already validated.</param>
+    /// <param name="cancellationToken">Cancels the account's lookup; the writes are not cancelled halfway.</param>
+    /// <param name="profile">
+    ///     The identity's name and email as Heimdall holds them now, which replace the account's; <see langword="null" />
+    ///     keeps the ones it has.
+    /// </param>
     public async Task<SignedInDevice?> SignInAsync(Guid identityId, RegisterDeviceInput input,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, HeimdallProfile? profile = null)
     {
         RegisterDeviceInputValidator.TryDecodeKey(input.EncryptionPublicKey, out var encryptionKey);
         RegisterDeviceInputValidator.TryDecodeKey(input.SigningPublicKey, out var signingKey);
@@ -102,14 +152,21 @@ public class DeviceSignIn(
         Device device;
         ArturRios.Output.DataOutput<long> saved;
 
-        if (account is null)
+        account ??= Account.Open(identityId, now);
+
+        if (profile is not null)
         {
-            account = Account.Open(identityId, now);
+            account.RefreshIdentity(profile.Name, profile.Email);
+        }
+
+        if (opened)
+        {
             device = account.SignInDevice(registration, grant, now);
             saved = await accounts.CreateAsync(account, CancellationToken.None);
         }
         else
         {
+            // The account was read tracked, so saving the device saves its refreshed name and email with it.
             device = account.SignInDevice(registration, grant, now);
             saved = await devices.CreateAsync(device, CancellationToken.None);
         }

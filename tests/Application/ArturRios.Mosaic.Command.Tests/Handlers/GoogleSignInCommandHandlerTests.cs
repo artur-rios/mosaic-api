@@ -60,6 +60,20 @@ public class GoogleSignInCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAGoogleSignIn_WhenSignedIn_ThenTheGoogleUsersOwnRecordGivesTheAccountItsNameAndEmail()
+    {
+        // Act
+        await Handler().HandleAsync(SignInCommands.Google());
+
+        // Assert
+        var account = Assert.Single(_bed.Accounts.Query());
+        Assert.Equal(SignInTestBed.Profile.Name, account.Name);
+        Assert.Equal(SignInTestBed.Profile.Email, account.Email);
+        _bed.Heimdall.Verify(x => x.ReadOwnProfileAsync(SignInTestBed.HeimdallToken, HeimdallIdentityKind.GoogleUser,
+            SignInTestBed.Person, It.IsAny<CancellationToken>()));
+    }
+
+    [UnitFact]
     public async Task GivenAGoogleIdentityThatAlreadyHasAnAccount_WhenSignedInWithoutACode_ThenTheDeviceJoinsThatAccount()
     {
         // Arrange

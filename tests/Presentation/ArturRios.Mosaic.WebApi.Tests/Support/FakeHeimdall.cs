@@ -24,7 +24,9 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 ///     part: <see cref="GoogleIdToken" /> makes the ID tokens Google would issue, which the Google sign-in accepts
 ///     once each, as Heimdall's does (FR-GO-21 there). A password recovery for an identity of the scope "mails" a
 ///     reset token, which <see cref="MailedResetToken" /> reads as the email's link would carry it; one for any other
-///     address mails nothing, and is answered the same (UC-12 there).
+///     address mails nothing, and is answered the same (UC-12 there). An identity reads its own record, with its name and
+///     email, with the token its sign-in returned (UC-07 and UC-27 there); <see cref="ProfileAnswer" /> replaces that
+///     answer.
 /// </remarks>
 public sealed class FakeHeimdall : IAsyncDisposable
 {
@@ -63,6 +65,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
     /// <summary>The code an identity with two-factor authentication answers its challenges with.</summary>
     public const string TwoFactorCode = "246810";
 
+    /// <summary>The name a person or a Google User has unless a test gives another.</summary>
+    public const string DefaultName = "Ada Lovelace";
+
+    /// <summary>Heimdall's refusal of a read of someone else's record.</summary>
+    public const string NotAuthorizedToViewPersonMessage = "You are not authorized to view this person.";
+
     /// <summary>The recovery code an identity with two-factor authentication can spend once.</summary>
     public const string RecoveryCode = "RECO-VERY-CODE-2468";
 
@@ -74,6 +82,8 @@ public sealed class FakeHeimdall : IAsyncDisposable
     private readonly JwtKey _key;
     private readonly ConcurrentDictionary<string, (string Password, Guid PersonId, bool TwoFactor)> _people =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<Guid, (string Name, string Email)> _profiles = new();
+    private readonly ConcurrentDictionary<Guid, bool> _googleUserIds = new();
     private readonly ConcurrentDictionary<string, Guid> _challenges = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, bool> _spentRecoveryCodes = new();
     private readonly ConcurrentDictionary<string, bool> _usedCodes = new(StringComparer.Ordinal);
@@ -115,6 +125,9 @@ public sealed class FakeHeimdall : IAsyncDisposable
     /// <summary>Replaces the answer to a password reset.</summary>
     public Func<IResult>? ResetAnswer { get; set; }
 
+    /// <summary>Replaces the answer to an identity reading its own record.</summary>
+    public Func<IResult>? ProfileAnswer { get; set; }
+
     /// <summary>Whether Google Sign-In is turned on for Mosaic's scope (UC-24 there).</summary>
     public bool GoogleSignInEnabled { get; set; } = true;
 
@@ -123,6 +136,9 @@ public sealed class FakeHeimdall : IAsyncDisposable
 
     public int RequestsTo(string path) => Requests.Count(request => request.Path == path);
 
+    /// <summary>The reads of an identity's own record Heimdall received, kept apart from <see cref="Requests" />: path and headers.</summary>
+    public ConcurrentQueue<(string Path, IHeaderDictionary Headers)> ProfileReads { get; } = new();
+
     /// <summary>The identity Heimdall registered for <paramref name="email" />, if any.</summary>
     public Guid? PersonOf(string email) => _people.TryGetValue(email, out var person) ? person.PersonId : null;
 
@@ -130,22 +146,28 @@ public sealed class FakeHeimdall : IAsyncDisposable
     ///     Registers an identity directly, as if it had registered before; with <paramref name="twoFactor" />, its
     ///     sign-ins are answered with a challenge.
     /// </summary>
-    public Guid AddPerson(string email, string password, bool twoFactor = false)
+    public Guid AddPerson(string email, string password, bool twoFactor = false, string name = DefaultName)
     {
         var id = Guid.NewGuid();
         _people[email] = (password, id, twoFactor);
+        _profiles[id] = (name, email);
 
         return id;
     }
+
+    /// <summary>Changes the name and email Heimdall holds for <paramref name="identityId" />, as an edit of the profile there would.</summary>
+    public void ChangeProfile(Guid identityId, string name, string email) => _profiles[identityId] = (name, email);
 
     /// <summary>The Google User Heimdall holds for the Google account <paramref name="subject" />, if any.</summary>
     public Guid? GoogleUserOf(string subject) => _googleUsers.TryGetValue(subject, out var id) ? id : null;
 
     /// <summary>A Google User that signed up before, for the Google account <paramref name="subject" />.</summary>
-    public Guid AddGoogleUser(string subject)
+    public Guid AddGoogleUser(string subject, string email = "google.user@example.com", string name = DefaultName)
     {
         var id = Guid.NewGuid();
         _googleUsers[subject] = id;
+        _googleUserIds[id] = true;
+        _profiles[id] = (name, email);
 
         return id;
     }
@@ -154,7 +176,8 @@ public sealed class FakeHeimdall : IAsyncDisposable
     ///     An ID token Google would issue for the Google account <paramref name="subject" />, with the
     ///     <paramref name="nonce" /> the app asked it for: a JWT's shape, whose claims mosaic-api can read but not trust.
     /// </summary>
-    public string GoogleIdToken(string subject, string email, bool emailVerified = true, string? nonce = null)
+    public string GoogleIdToken(string subject, string email, bool emailVerified = true, string? nonce = null,
+        string? name = DefaultName)
     {
         static string Encode(object value) =>
             Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value)).TrimEnd('=').Replace('+', '-')
@@ -163,7 +186,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
         var token = string.Join('.', Encode(new { alg = "RS256", kid = "google-key" }),
             Encode(new { sub = subject, email, email_verified = emailVerified, nonce, jti = Guid.NewGuid() }),
             Convert.ToBase64String(Encoding.UTF8.GetBytes("google's signature")));
-        _googleTokens[token] = new GoogleClaims(subject, email, emailVerified, nonce);
+        _googleTokens[token] = new GoogleClaims(subject, email, emailVerified, nonce, name);
 
         return token;
     }
@@ -206,8 +229,11 @@ public sealed class FakeHeimdall : IAsyncDisposable
         GoogleAnswer = null;
         RecoveryAnswer = null;
         ResetAnswer = null;
+        ProfileAnswer = null;
         GoogleSignInEnabled = true;
         _people.Clear();
+        _profiles.Clear();
+        _googleUserIds.Clear();
         _challenges.Clear();
         _spentRecoveryCodes.Clear();
         _usedCodes.Clear();
@@ -218,6 +244,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
         _resetTokens.Clear();
         _resetTokensExpired = false;
         Requests.Clear();
+        ProfileReads.Clear();
     }
 
     public async Task StartAsync()
@@ -281,6 +308,23 @@ public sealed class FakeHeimdall : IAsyncDisposable
             return ResetAnswer?.Invoke() ?? ResetPassword(body);
         });
 
+        _app.MapGet("/api/persons/{id:guid}", async (HttpContext context, Guid id) =>
+        {
+            Record(context, "/api/persons");
+
+            return ProfileAnswer?.Invoke() ?? await OwnRecordAsync(context, id, googleUser: false);
+        });
+
+        _app.MapGet("/api/scopes/{scopeId:guid}/google-users/{id:guid}", async (HttpContext context, Guid scopeId, Guid id) =>
+        {
+            Record(context, "/api/google-users");
+
+            return ProfileAnswer?.Invoke()
+                   ?? (scopeId == ScopeId
+                       ? await OwnRecordAsync(context, id, googleUser: true)
+                       : Errors(StatusCodes.Status404NotFound, "Google user not found."));
+        });
+
         await _app.StartAsync();
 
         BaseUrl = new Uri(_app.Urls.First() + "/");
@@ -294,6 +338,36 @@ public sealed class FakeHeimdall : IAsyncDisposable
     public static IResult Errors(int status, params string[] errors) =>
         Results.Json(new { data = (object?)null, messages = Array.Empty<string>(), errors, success = false }, s_json,
             statusCode: status);
+
+    private void Record(HttpContext context, string path) =>
+        ProfileReads.Enqueue((path, new HeaderDictionary(context.Request.Headers.ToDictionary())));
+
+    /// <summary>
+    ///     UC-07 and UC-27 there: an identity reads its own record with its own token. The token is Heimdall's when its
+    ///     signature checks out against this Heimdall's key; anyone else's record, or a record of the other kind, is refused.
+    /// </summary>
+    private async Task<IResult> OwnRecordAsync(HttpContext context, Guid id, bool googleUser)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+
+        if (!header.StartsWith("Bearer ", StringComparison.Ordinal)
+            || !await new JwtHandler().IsTokenValidAsync(header["Bearer ".Length..], [_key.ToPublicKey()]))
+        {
+            return Errors(StatusCodes.Status401Unauthorized, "Unauthorized.");
+        }
+
+        var caller = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(header["Bearer ".Length..])
+            .Claims.FirstOrDefault(claim => claim.Type == "id")?.Value;
+
+        if (caller != id.ToString() || _googleUserIds.ContainsKey(id) != googleUser || !_profiles.TryGetValue(id, out var profile))
+        {
+            return Errors(StatusCodes.Status403Forbidden, NotAuthorizedToViewPersonMessage);
+        }
+
+        return googleUser
+            ? Data(new { id, googleId = "google-subject", profile.Name, profile.Email, emailVerified = true, scopeId = ScopeId })
+            : Data(new { id, profile.Name, profile.Email, role = 3, emailVerified = true, scopeId = ScopeId });
+    }
 
     private async Task<JsonElement> ReadAsync(HttpContext context, string path)
     {
@@ -349,7 +423,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
             return Errors(StatusCodes.Status409Conflict, AlreadyRegisteredMessage);
         }
 
-        var personId = AddPerson(email, password);
+        var personId = AddPerson(email, password, name: name.Trim());
         _usedCodes[ValidCode] = true;
 
         return Data(new { personId }, StatusCodes.Status201Created, "Your account is ready. You can sign in now.");
@@ -451,7 +525,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
 
         _usedCodes[ValidCode] = true;
 
-        return SignedIn(AddGoogleUser(claims.Subject));
+        return SignedIn(AddGoogleUser(claims.Subject, claims.Email, claims.Name ?? string.Empty));
     }
 
     /// <summary>UC-12 there: the same answer for every well-formed address; a link only to a User of the scope.</summary>
@@ -536,7 +610,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
         processingRestricted = false
     });
 
-    private sealed record GoogleClaims(string Subject, string Email, bool EmailVerified, string? Nonce);
+    private sealed record GoogleClaims(string Subject, string Email, bool EmailVerified, string? Nonce, string? Name);
 
     public async ValueTask DisposeAsync()
     {

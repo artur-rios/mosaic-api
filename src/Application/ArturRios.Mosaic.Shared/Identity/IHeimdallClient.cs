@@ -64,4 +64,16 @@ public interface IHeimdallClient
     /// </summary>
     Task<HeimdallResult<HeimdallAnswer<object>>> ResetPasswordAsync(string token, string newPassword,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Reads the identity's own record with the token a sign-in just returned, for its name and email (UC-07,
+    ///     FR-AC-14): <c>GET api/persons/{id}</c> for a person, <c>GET api/scopes/{scopeId}/google-users/{id}</c> for a
+    ///     Google User. Heimdall lets anyone read their own record; Mosaic keeps no token to read it later.
+    /// </summary>
+    /// <param name="token">The identity's full token, sent as its bearer token. Never logged.</param>
+    /// <param name="kind">Which kind of identity it is, which decides the record read.</param>
+    /// <param name="identityId">The identity's public identifier, from its token.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallProfile>>> ReadOwnProfileAsync(string token, HeimdallIdentityKind kind,
+        Guid identityId, CancellationToken cancellationToken);
 }
