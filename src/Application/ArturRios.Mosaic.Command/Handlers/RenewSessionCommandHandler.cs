@@ -1,3 +1,4 @@
+using System.Globalization;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Mediator.Command.Interfaces;
@@ -8,6 +9,7 @@ using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Sessions;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -35,12 +37,19 @@ namespace ArturRios.Mosaic.Command.Handlers;
 ///         never happens to them.
 ///     </para>
 ///     <para>
+///         Once a token names a session, the request spends that session's renewal budget
+///         (<see cref="RateLimitScopes.SessionRenewal" />, NFR-08), whatever the address, and is refused with 429 when it
+///         is spent; the session is kept, since the device that holds it may be the one retrying. An unknown token
+///         spends only its address's budget (the <c>session-renewal-address</c> policy).
+///     </para>
+///     <para>
 ///         No token, hash or identity is logged (NFR-10): the log says what was decided, and why.
 ///     </para>
 /// </remarks>
 public class RenewSessionCommandHandler(
     IAsyncRepository<DeviceSession, long> sessions,
     IIdentityStatusChecker identities,
+    ITargetRateLimiter limiter,
     IRenewalTokenIssuer renewalTokens,
     IAccessTokenIssuer accessTokens,
     TimeProvider clock,
@@ -74,6 +83,14 @@ public class RenewSessionCommandHandler(
             logger.LogInformation("Refused a session renewal: its renewal token is unknown");
 
             return Ended();
+        }
+
+        if (!limiter.TryAcquire(RateLimitScopes.SessionRenewal, session.Id.ToString(CultureInfo.InvariantCulture)))
+        {
+            logger.LogWarning("Refused a session renewal: the session spent its renewal budget");
+
+            return RateLimitedOutput.Refuse<RenewSessionCommandOutput?>(IdentityMessages.TooManyAttempts,
+                limiter.WindowOf(RateLimitScopes.SessionRenewal));
         }
 
         if (session.IsEnded)

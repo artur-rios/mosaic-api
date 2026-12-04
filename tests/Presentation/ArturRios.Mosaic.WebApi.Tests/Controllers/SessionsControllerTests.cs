@@ -7,6 +7,7 @@ using ArturRios.Mosaic.Domain.Sessions;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.WebApi.Controllers;
+using ArturRios.Mosaic.WebApi.RateLimiting;
 using ArturRios.Mosaic.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
@@ -131,6 +132,61 @@ public class SessionsControllerTests(FunctionalFixture fixture) : FunctionalTest
         Assert.Equal(HttpStatusCode.Unauthorized, await CallProtectedAsync(server, device.Access.Token));
         Assert.Equal(HttpStatusCode.OK, await CallProtectedAsync(server, access));
         NothingSecretWasLogged(device.Renewal.Token, renewal, access);
+    }
+
+    [FunctionalFact]
+    public async Task GivenOneAddressThatSpentItsRenewalBudget_WhenItRenewsAgain_ThenItIs429WithRetryAfterAndTheSignInBudgetIsUntouched()
+    {
+        // Arrange
+        Env.Set("MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT", "2");
+        Env.Set("MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS", "60");
+        Env.Set("MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT", "1");
+        var server = Start();
+        await RenewAsync(server, "an-unknown-renewal-token-0123456789abcdefgh");
+        await RenewAsync(server, "another-unknown-renewal-token-0123456789abcd");
+
+        // Act
+        var response = await server.Client.PostAsJsonAsync(RenewRoute,
+            new { renewalToken = "a-third-unknown-renewal-token-0123456789abc" }, Token);
+        var recovery = await server.Client.PostAsJsonAsync("/api/auth/password-recovery",
+            new { email = "someone@example.test" }, Token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(60), response.Headers.RetryAfter!.Delta);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token)).RootElement;
+        Assert.Equal([RateLimitingConfiguration.TooManyRequests], Errors(body));
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, recovery.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenOneSessionThatSpentItsRenewalBudget_WhenItRenewsAgain_ThenItIs429WithRetryAfterAndRenewsOnceTheWindowEnds()
+    {
+        // Arrange
+        Env.Set("MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT", "2");
+        Env.Set("MOSAIC_RATE_LIMIT_SESSION_WINDOW_SECONDS", "60");
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        var (_, first) = await RenewAsync(server, device.Renewal.Token);
+        var (_, second) = await RenewAsync(server,
+            first.GetProperty("data").GetProperty("renewalToken").GetString());
+        var current = second.GetProperty("data").GetProperty("renewalToken").GetString()!;
+
+        // Act
+        var response = await server.Client.PostAsJsonAsync(RenewRoute, new { renewalToken = current }, Token);
+        var refusedSession = await SessionOfAsync(server, device);
+        _clock.Advance(TimeSpan.FromSeconds(60));
+        var (laterStatus, _) = await RenewAsync(server, current);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(60), response.Headers.RetryAfter!.Delta);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token)).RootElement;
+        Assert.Equal([IdentityMessages.TooManyAttempts], Errors(body));
+        Assert.Null(refusedSession.EndedAt);
+        Assert.Equal(RenewalTokens.HashOf(current), refusedSession.RenewalTokenHash);
+        Assert.Equal(HttpStatusCode.OK, laterStatus);
+        NothingSecretWasLogged(device.Renewal.Token, current);
     }
 
     [FunctionalFact]

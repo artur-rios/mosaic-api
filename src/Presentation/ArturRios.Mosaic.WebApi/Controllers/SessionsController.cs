@@ -1,11 +1,15 @@
+using System.Globalization;
 using ArturRios.Mediator.Command;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.RateLimiting;
+using ArturRios.Mosaic.WebApi.RateLimiting;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
 using ArturRios.Util.WebApi.Security.Attributes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ArturRios.Mosaic.WebApi.Controllers;
 
@@ -16,10 +20,14 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 /// <remarks>
 ///     <para>
 ///         A renewal carries no access token: the device's has usually expired, which is why it renews. The renewal
-///         token in the body is the credential, so the endpoint is anonymous to the authentication middleware. It is
-///         not limited per address as the anonymous identity endpoints are (NFR-08): a renewal token is 256 random
-///         bits, nothing to guess, and every device behind one address renews every few minutes, which would spend
-///         the budget their sign-ins share.
+///         token in the body is the credential, so the endpoint is anonymous to the authentication middleware, and
+///         rate-limited as the anonymous endpoints are (NFR-08), with budgets of its own: every device behind one
+///         address renews every few minutes, which must not spend the budget their sign-ins share. Per address, the
+///         <see cref="RateLimitingConfiguration.SessionRenewalAddressPolicy" /> policy
+///         (<c>MOSAIC_RATE_LIMIT_RENEWAL_*</c>, 120 a minute); per session, once the token has named one,
+///         <see cref="RateLimitScopes.SessionRenewal" /> (<c>MOSAIC_RATE_LIMIT_SESSION_*</c>, 10 a minute), so a stolen
+///         or looping token cannot hammer it. Both answer 429 with <c>Retry-After</c>, and the session is kept: the
+///         device retries once the wait is over.
 ///     </para>
 ///     <para>
 ///         No body is logged (NFR-10). A body declared over <see cref="AuthController.MaximumBodyBytes" /> is refused
@@ -32,16 +40,18 @@ public class SessionsController(CommandMediator commands) : Controller
     /// <summary>
     ///     <c>POST /api/sessions/renew</c> (UC-05, FR-AC-10, FR-AC-11): exchanges a renewal token for a new access token
     ///     and a new renewal token; 401 when the session has ended (AF-01, AF-02), 503 when Heimdall cannot say whether
-    ///     the identity is still active (AF-03).
+    ///     the identity is still active (AF-03), 429 when the address or the session spent its renewal budget.
     /// </summary>
     [HttpPost]
     [Route("renew")]
     [AllowAnonymous]
     [RequestSizeLimit(AuthController.MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.SessionRenewalAddressPolicy)]
     [ProducesResponseType<DataOutput<RenewSessionCommandOutput>>(StatusCodes.Status200OK)]
     [ProducesResponseType<DataOutput<RenewSessionCommandOutput>>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<DataOutput<RenewSessionCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Renew([FromBody] RenewSessionCommand? command)
     {
         if (Request.ContentLength > AuthController.MaximumBodyBytes)
@@ -53,6 +63,12 @@ public class SessionsController(CommandMediator commands) : Controller
         // Not with the request's token: once the renewal is decided, the session is renewed or ended as one unit.
         var output = await commands.ExecuteCommandAsync<RenewSessionCommand, RenewSessionCommandOutput>(
             command ?? new RenewSessionCommand(), CancellationToken.None);
+
+        if (output is IRateLimitedOutput limited)
+        {
+            Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))
+                .ToString(CultureInfo.InvariantCulture);
+        }
 
         return output.ToActionResult(statusMap: IdentityMessageMap.Statuses).Result!;
     }

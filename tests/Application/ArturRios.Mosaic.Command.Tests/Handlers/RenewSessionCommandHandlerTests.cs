@@ -1,3 +1,4 @@
+using System.Globalization;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Mosaic.Command.Handlers;
@@ -9,6 +10,7 @@ using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Domain.Sessions;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
@@ -32,8 +34,10 @@ public class RenewSessionCommandHandlerTests
     public RenewSessionCommandHandlerTests() => IdentityIs(IdentityStatus.Active);
 
     private RenewSessionCommandHandler Handler(IAsyncRepository<DeviceSession, long>? sessions = null) =>
-        new(sessions ?? _sessions, _identities.Object, _bed.RenewalTokens.Object, _bed.AccessTokens.Object, _bed.Clock,
-            _bed.Logger<RenewSessionCommandHandler>());
+        new(sessions ?? _sessions, _identities.Object, _bed.Limiter.Object, _bed.RenewalTokens.Object,
+            _bed.AccessTokens.Object, _bed.Clock, _bed.Logger<RenewSessionCommandHandler>());
+
+    private static string BudgetOf(DeviceSession session) => session.Id.ToString(CultureInfo.InvariantCulture);
 
     private void IdentityIs(IdentityStatus status) =>
         _identities.Setup(x => x.CheckAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(status);
@@ -114,6 +118,30 @@ public class RenewSessionCommandHandlerTests
         Assert.Equal(SignInTestBed.Now, stored.Device.LastActiveAt);
         Assert.False(stored.IsEnded);
         _identities.Verify(x => x.CheckAsync(SignInTestBed.Person, It.IsAny<CancellationToken>()), Times.Once);
+        _bed.Limiter.Verify(x => x.TryAcquire(RateLimitScopes.SessionRenewal, BudgetOf(session)), Times.Once);
+        NothingSecretWasLogged();
+    }
+
+    [UnitFact]
+    public async Task GivenASessionThatSpentItsRenewalBudget_WhenItRenewsAgain_ThenItIs429WithItsWindowAndTheSessionIsKept()
+    {
+        // Arrange
+        var session = await SignedInAsync();
+        _bed.Limiter.Setup(x => x.TryAcquire(RateLimitScopes.SessionRenewal, BudgetOf(session))).Returns(false);
+        _bed.Limiter.Setup(x => x.WindowOf(RateLimitScopes.SessionRenewal)).Returns(TimeSpan.FromSeconds(60));
+
+        // Act
+        var output = await Handler().HandleAsync(Command());
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([IdentityMessages.TooManyAttempts], output.Errors);
+        Assert.Equal(TimeSpan.FromSeconds(60), Assert.IsAssignableFrom<IRateLimitedOutput>(output).RetryAfter);
+        var stored = Assert.Single(_sessions.Query());
+        Assert.Equal(RenewalTokens.HashOf(CurrentToken), stored.RenewalTokenHash);
+        Assert.False(stored.IsEnded);
+        IdentityWasNotChecked();
+        _bed.RenewalTokens.Verify(x => x.Issue(), Times.Never);
         NothingSecretWasLogged();
     }
 
@@ -164,6 +192,7 @@ public class RenewSessionCommandHandlerTests
         Assert.Equal(RenewalTokens.HashOf(CurrentToken), session.RenewalTokenHash);
         IdentityWasNotChecked();
         NothingSecretWasLogged();
+        _bed.Limiter.Verify(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [UnitFact]

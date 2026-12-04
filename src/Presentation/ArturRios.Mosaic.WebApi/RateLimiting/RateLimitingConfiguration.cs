@@ -24,6 +24,13 @@ public static class RateLimitingConfiguration
     /// <summary>Paddle's notifications' policy: <see cref="RateLimitOptions.Paddle" /> per address.</summary>
     public const string PaddleNotificationsPolicy = "paddle-notifications";
 
+    /// <summary>
+    ///     Session renewals' policy (UC-05): <see cref="RateLimitOptions.Renewal" /> per address, a budget apart from
+    ///     <see cref="AnonymousAddressPolicy" />, so the devices behind one address renewing every few minutes never
+    ///     spend what their sign-ins need.
+    /// </summary>
+    public const string SessionRenewalAddressPolicy = "session-renewal-address";
+
     public const string TooManyRequests = "Too many requests; try again later.";
 
     /// <summary>An IPv6 customer is commonly given a /56, so a single caller is its /56, not one address.</summary>
@@ -51,6 +58,7 @@ public static class RateLimitingConfiguration
 
             limiter.AddPolicy(AnonymousAddressPolicy, context => PerAddress(context, options.Address));
             limiter.AddPolicy(PaddleNotificationsPolicy, context => PerAddress(context, options.Paddle));
+            limiter.AddPolicy(SessionRenewalAddressPolicy, context => PerAddress(context, options.Renewal));
         });
 
         return services;
@@ -91,7 +99,10 @@ public static class RateLimitingConfiguration
             });
 
     private static TimeSpan WindowOf(HttpContext context, RateLimitOptions options) =>
-        context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == PaddleNotificationsPolicy
-            ? options.Paddle.Window
-            : options.Address.Window;
+        context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
+        {
+            PaddleNotificationsPolicy => options.Paddle.Window,
+            SessionRenewalAddressPolicy => options.Renewal.Window,
+            _ => options.Address.Window
+        };
 }

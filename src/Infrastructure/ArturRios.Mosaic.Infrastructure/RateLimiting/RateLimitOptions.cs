@@ -1,4 +1,5 @@
 using ArturRios.Mosaic.Infrastructure.Configuration;
+using ArturRios.Mosaic.Shared.RateLimiting;
 
 namespace ArturRios.Mosaic.Infrastructure.RateLimiting;
 
@@ -26,6 +27,19 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             (60): notifications from one address to <c>POST /api/paddle/notifications</c>. Higher than the
 ///             others because Paddle delivers from a handful of addresses, in bursts after a busy minute.
 ///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT</c> (120) per <c>MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS</c>
+///             (60): session renewals from one address to <c>POST /api/sessions/renew</c> (UC-05), a budget apart from
+///             the sign-ins'. Each device renews about once per access-token lifetime (15 minutes by default), so 120
+///             a minute lets some 1,800 devices behind one address (an office, a carrier's NAT) renew, and still 120
+///             at the shortest lifetime the server allows (60 seconds), while one address cannot flood the endpoint.
+///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT</c> (10) per <c>MOSAIC_RATE_LIMIT_SESSION_WINDOW_SECONDS</c>
+///             (60): renewals of one device session, from any address. A device renews once per access token, and
+///             retries a few times when the server could not renew it; ten a minute leaves room for that, not for a
+///             stolen or looping token.
+///         </item>
 ///     </list>
 /// </remarks>
 public sealed class RateLimitOptions
@@ -38,6 +52,13 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget Paddle { get; init; } = new(120, TimeSpan.FromSeconds(60));
 
+    public RateLimitBudget Renewal { get; init; } = new(120, TimeSpan.FromSeconds(60));
+
+    public RateLimitBudget Session { get; init; } = new(10, TimeSpan.FromSeconds(60));
+
+    /// <summary>The budget <see cref="ITargetRateLimiter" /> spends for <paramref name="scope" />.</summary>
+    public RateLimitBudget BudgetOf(string scope) => scope == RateLimitScopes.SessionRenewal ? Session : Target;
+
     public static RateLimitOptions Read(SettingsReader settings)
     {
         var defaults = new RateLimitOptions();
@@ -46,7 +67,9 @@ public sealed class RateLimitOptions
         {
             Address = ReadBudget(settings, "ADDRESS", defaults.Address),
             Target = ReadBudget(settings, "TARGET", defaults.Target),
-            Paddle = ReadBudget(settings, "PADDLE", defaults.Paddle)
+            Paddle = ReadBudget(settings, "PADDLE", defaults.Paddle),
+            Renewal = ReadBudget(settings, "RENEWAL", defaults.Renewal),
+            Session = ReadBudget(settings, "SESSION", defaults.Session)
         };
     }
 

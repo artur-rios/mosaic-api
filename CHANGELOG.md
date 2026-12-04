@@ -40,7 +40,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and a new renewal token, and records the device as active. Renewal tokens are single-use: an unknown token is
   401, and an already used one, an expired one, or a second renewal racing the first with the same token is 401
   and ends the session. Until Heimdall offers an identity-status endpoint for applications, renewal does not
-  re-check the identity with Heimdall (README).
+  re-check the identity with Heimdall (README). Renewals are rate-limited with budgets of their own, apart from
+  the sign-ins': per address (`MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS`, 120 a minute) and per
+  device session (`MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS`, 10 a minute), each answering 429
+  with `Retry-After` and keeping the session.
 - Every protected request and hub connection now refuses, with 401, an access token whose device session has
   ended or whose device is gone, not only a missing or expired one.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
