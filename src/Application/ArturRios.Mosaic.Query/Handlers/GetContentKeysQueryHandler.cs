@@ -1,0 +1,70 @@
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Mediator.Query.Interfaces;
+using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Query.Input;
+using ArturRios.Mosaic.Query.Output;
+using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Output;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Mosaic.Query.Handlers;
+
+/// <summary>
+///     Returns the calling device's vault content keys (UC-10 step 3, FR-VK-15): every current key, wrapped by the vault
+///     key, which the device unwraps once it has opened the passphrase envelope. A retired key (UC-59) encrypts no item
+///     and is left out.
+/// </summary>
+/// <remarks>
+///     <para>
+///         Only full devices receive the keys wrapped by the vault key (System Requirements Document §5.3, §7): an agent
+///         device, which may read only the keys sealed to it, gets none of them. Those sealed keys join the answer with
+///         pairing (UC-11), which makes them.
+///     </para>
+///     <para>Nothing is logged: the keys are encrypted, but still the vault's (NFR-10).</para>
+/// </remarks>
+public class GetContentKeysQueryHandler(
+    IAsyncReadOnlyRepository<Account, long> accounts,
+    IAsyncReadOnlyRepository<ContentKey, long> contentKeys)
+    : IQueryHandlerAsync<GetContentKeysQuery, ContentKeysQueryOutput>
+{
+    public async Task<DataOutput<ContentKeysQueryOutput?>> HandleAsync(GetContentKeysQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var output = DataOutput<ContentKeysQueryOutput?>.New;
+
+        var accountId = await accounts.Query()
+            .Where(x => x.PublicId == query.AccountId)
+            .Select(x => (long?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (accountId is not { } id)
+        {
+            return output.WithError(AccountMessages.AccountNotFound);
+        }
+
+        if (query.DeviceKind != DeviceKind.Full)
+        {
+            return output.WithData(new ContentKeysQueryOutput()).WithMessage(VaultMessages.ContentKeysRead);
+        }
+
+        var keys = await contentKeys.Query()
+            .Where(x => x.AccountId == id && x.RetiredAt == null)
+            .OrderBy(x => x.PublicId)
+            .Select(x => new { x.PublicId, x.Kind, x.WrappedKey })
+            .ToListAsync(cancellationToken);
+
+        return output
+            .WithData(new ContentKeysQueryOutput
+            {
+                ContentKeys =
+                [
+                    .. keys.Select(x => new ContentKeyOutput
+                    {
+                        Id = x.PublicId, Kind = x.Kind.ToString(), WrappedKey = Convert.ToBase64String(x.WrappedKey)
+                    })
+                ]
+            })
+            .WithMessage(VaultMessages.ContentKeysRead);
+    }
+}

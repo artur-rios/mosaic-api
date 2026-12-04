@@ -13,5 +13,13 @@ public static class VaultMessages
     public const string TooManyContentKeys = "A vault is created with at most 1000 content keys.";
     public const string ContentKeyInvalid = "A content key is not one Mosaic makes.";
     public const string ContentKeyRepeated = "Two content keys have the same identifier.";
+    public const string PersonalKeyRequired = "Send exactly one personal content key: every other key is a project's.";
     public const string VaultUnavailable = "The vault cannot be created right now. Try again later.";
+
+    // UC-10: unlocking the vault on a device (FR-VK-07, FR-VK-15).
+    public const string VaultRead = "Here are the vault's envelopes.";
+    public const string VaultNotFound = "This account has no vault yet. Create it in the Mosaic app.";
+    public const string AgentDeviceCannotReadVault =
+        "An agent device cannot read the vault's envelopes. It receives only its projects' keys, through pairing.";
+    public const string ContentKeysRead = "Here are the vault's content keys.";
 }

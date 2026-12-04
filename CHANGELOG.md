@@ -75,15 +75,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   429 (counted per account), and Heimdall or the subscription's cancellation unavailable 503: in each case nothing is
   deleted.
 - Creating the vault's keys (UC-09): `POST /api/vault` stores the calling device's account's passphrase and recovery
-  envelopes (`{ wrappedKey, salt, opsLimit, memLimit }`) and its first content keys (`{ id, wrappedKey }`), every key
-  wrapped on the device, and answers 201. The server checks only their shape and bounds (a wrapped key up to 1024
+  envelopes (`{ wrappedKey, salt, opsLimit, memLimit }`) and its first content keys (`{ id, kind, wrappedKey }`), every
+  key wrapped on the device, and answers 201. The server checks only their shape and bounds (a wrapped key up to 1024
   bytes, a salt of 8 to 64 bytes, Argon2id limits from libsodium's minimums, 1 to 1000 content keys with distinct
-  UUIDs), stores them in one transaction, and never logs them. A second vault for the same account is 409, two
+  UUIDs, each of kind `Personal` or `Project` and exactly one `Personal`), stores them in one transaction, and never
+  logs them. A second vault for the same account is 409, two
   devices racing included: the envelopes' one-of-each-kind-per-account index lets one of them win and stores nothing
   of the others. An agent device is 403, a key that is not one Mosaic makes 400, a body over 256 KiB 413. The keys do
   not count against the account's quota. The migration `AddVaultKeys` adds the `vault_envelope` and `content_key`
   tables, which cascade from the account, so closing it deletes them.
 - The sign-in answers' `hasVault` (registration, password, two-factor and Google) is now true once the account's
   envelopes exist, so a device goes on to unlock the vault rather than create one.
+- Unlocking the vault on a device (UC-10): `GET /api/vault` answers the calling device's account's passphrase and
+  recovery envelopes (`{ passphraseEnvelope, recoveryEnvelope }`, each `{ wrappedKey, salt, opsLimit, memLimit }`)
+  exactly as the vault's creation stored them, and `GET /api/keys` its current content keys (`{ contentKeys }`, each
+  `{ id, kind, wrappedKey }`, sorted by identifier), still wrapped: the device opens them with the passphrase itself,
+  and keeps the one of kind `Personal` as its personal key. An account without a vault is 404 on `GET /api/vault` and
+  has no keys. An agent device is 403 on the envelopes and receives no key wrapped by the vault key. Neither answer is
+  logged or cached.
+- A content key's kind (UC-10): `Personal` for the vault's one personal key, `Project` for a project's. A vault's
+  creation without exactly one personal key is 400, and a unique filtered index keeps an account to one personal key
+  that is not retired, writers racing included. The migration `AddContentKeyKind` adds the `kind` column and marks the
+  keys stored before it: an account's only current key is `Personal`, and an account with several (which no client
+  made) has none marked, so a joining device says it cannot tell its personal key rather than guess.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

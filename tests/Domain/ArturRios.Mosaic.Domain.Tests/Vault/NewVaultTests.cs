@@ -14,7 +14,10 @@ public class NewVaultTests
     private static WrappedVaultKey Envelope(int wrapped = 73, int salt = 16, int opsLimit = 3,
         long memLimit = 256L * 1024 * 1024) => new(Bytes(wrapped), Bytes(salt), opsLimit, memLimit);
 
-    private static WrappedContentKey ContentKey(Guid? id = null, int wrapped = 73) => new(id ?? Guid.NewGuid(), Bytes(wrapped));
+    private static WrappedContentKey ContentKey(Guid? id = null, int wrapped = 73,
+        ContentKeyKind kind = ContentKeyKind.Personal) => new(id ?? Guid.NewGuid(), Bytes(wrapped), kind);
+
+    private static WrappedContentKey ProjectKey(Guid? id = null) => ContentKey(id, kind: ContentKeyKind.Project);
 
     [UnitFact]
     public void GivenTwoEnvelopesAndAPersonalKey_WhenChecked_ThenTheVaultIsWithinBounds()
@@ -82,25 +85,42 @@ public class NewVaultTests
         Assert.Equal(id, key.PublicId);
         Assert.Equal(42, key.AccountId);
         Assert.Equal(73, key.WrappedKey.Length);
+        Assert.Equal(ContentKeyKind.Personal, key.Kind);
         Assert.Null(key.RetiredAt);
+    }
+
+    [UnitFact]
+    public void GivenAProjectsContentKey_WhenStored_ThenItKeepsItsKind()
+    {
+        // Act
+        var key = global::ArturRios.Mosaic.Domain.Entities.ContentKey.Of(42, ProjectKey());
+
+        // Assert
+        Assert.Equal(ContentKeyKind.Project, key.Kind);
     }
 
     public static TheoryData<WrappedContentKey> OutOfBoundsContentKeys() =>
     [
         ContentKey(Guid.Empty),
         ContentKey(wrapped: 0),
-        ContentKey(wrapped: WrappedContentKey.MaximumWrappedKeyLength + 1)
+        ContentKey(wrapped: WrappedContentKey.MaximumWrappedKeyLength + 1),
+        ContentKey(kind: 0),
+        ContentKey(kind: (ContentKeyKind)3)
     ];
 
     [UnitTheory]
     [MemberData(nameof(OutOfBoundsContentKeys))]
     public void GivenAContentKeyOutOfBounds_WhenAVaultIsCheckedOrStored_ThenItIsRefused(WrappedContentKey key)
     {
+        // Arrange: beside the personal key, as a project's key unless its kind is the problem.
+        var other = key.Kind == ContentKeyKind.Personal ? key with { Kind = ContentKeyKind.Project } : key;
+
         // Act
         var store = () => global::ArturRios.Mosaic.Domain.Entities.ContentKey.Of(1, key);
 
         // Assert
-        Assert.False(new NewVault(Envelope(), Envelope(), [ContentKey(), key]).IsWithinBounds);
+        Assert.False(key.IsWithinBounds);
+        Assert.False(new NewVault(Envelope(), Envelope(), [ContentKey(), other]).IsWithinBounds);
         Assert.Throws<ArgumentException>(store);
     }
 
@@ -113,15 +133,44 @@ public class NewVaultTests
         // Act
         var none = new NewVault(Envelope(), Envelope(), []);
         var tooMany = new NewVault(Envelope(), Envelope(),
-            [.. Enumerable.Range(0, NewVault.MaximumContentKeys + 1).Select(_ => ContentKey())]);
-        var repeated = new NewVault(Envelope(), Envelope(), [ContentKey(id), ContentKey(id)]);
+            [ContentKey(), .. Enumerable.Range(0, NewVault.MaximumContentKeys).Select(_ => ProjectKey())]);
+        var repeated = new NewVault(Envelope(), Envelope(), [ContentKey(id), ProjectKey(id)]);
         var most = new NewVault(Envelope(), Envelope(),
-            [.. Enumerable.Range(0, NewVault.MaximumContentKeys).Select(_ => ContentKey())]);
+            [ContentKey(), .. Enumerable.Range(0, NewVault.MaximumContentKeys - 1).Select(_ => ProjectKey())]);
 
         // Assert
         Assert.False(none.IsWithinBounds);
         Assert.False(tooMany.IsWithinBounds);
         Assert.False(repeated.IsWithinBounds);
         Assert.True(most.IsWithinBounds);
+    }
+
+    public static TheoryData<ContentKeyKind[]> KindsWithoutOnePersonalKey() =>
+    [
+        new([ContentKeyKind.Project]),
+        new([ContentKeyKind.Project, ContentKeyKind.Project]),
+        new([ContentKeyKind.Personal, ContentKeyKind.Personal]),
+        new([ContentKeyKind.Personal, ContentKeyKind.Project, ContentKeyKind.Personal])
+    ];
+
+    [UnitTheory]
+    [MemberData(nameof(KindsWithoutOnePersonalKey))]
+    public void GivenNoPersonalKeyOrMoreThanOne_WhenChecked_ThenTheVaultIsOutOfBounds(ContentKeyKind[] kinds)
+    {
+        // Act
+        var vault = new NewVault(Envelope(), Envelope(), [.. kinds.Select(kind => ContentKey(kind: kind))]);
+
+        // Assert
+        Assert.False(vault.IsWithinBounds);
+    }
+
+    [UnitFact]
+    public void GivenOnePersonalKeyAndProjectsKeys_WhenChecked_ThenTheVaultIsWithinBounds()
+    {
+        // Act
+        var vault = new NewVault(Envelope(), Envelope(), [ProjectKey(), ContentKey(), ProjectKey()]);
+
+        // Assert
+        Assert.True(vault.IsWithinBounds);
     }
 }

@@ -1,4 +1,5 @@
 using ArturRios.Data.Relational.Core.Entities;
+using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Domain.Vault;
 
 namespace ArturRios.Mosaic.Domain.Entities;
@@ -21,6 +22,12 @@ public class ContentKey : Entity<long>
     /// <summary>The content key, wrapped by the vault key on the device.</summary>
     public byte[] WrappedKey { get; set; } = [];
 
+    /// <summary>
+    ///     Whether it encrypts the personal items or a project's: an account has at most one personal key that is not
+    ///     retired, which a device joining the vault keeps as its personal one (UC-10).
+    /// </summary>
+    public ContentKeyKind Kind { get; set; }
+
     /// <summary>When a key replacement retired it (UC-59); a retired key encrypts no item and is deleted.</summary>
     public DateTimeOffset? RetiredAt { get; set; }
 
@@ -35,6 +42,12 @@ public class ContentKey : Entity<long>
             throw new ArgumentException("The content key is not one the server keeps.", nameof(key));
         }
 
-        return new ContentKey { PublicId = key.PublicId, AccountId = accountId, WrappedKey = key.WrappedKey };
+        return new ContentKey
+        {
+            PublicId = key.PublicId,
+            AccountId = accountId,
+            WrappedKey = key.WrappedKey,
+            Kind = key.Kind
+        };
     }
 }

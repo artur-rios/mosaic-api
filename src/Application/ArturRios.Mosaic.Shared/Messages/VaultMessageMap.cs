@@ -16,7 +16,12 @@ public static class VaultMessageMap
         [VaultMessages.TooManyContentKeys] = HttpStatusCodes.BadRequest,
         [VaultMessages.ContentKeyInvalid] = HttpStatusCodes.BadRequest,
         [VaultMessages.ContentKeyRepeated] = HttpStatusCodes.BadRequest,
+        [VaultMessages.PersonalKeyRequired] = HttpStatusCodes.BadRequest,
         [VaultMessages.VaultUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [VaultMessages.VaultRead] = HttpStatusCodes.Ok,
+        [VaultMessages.VaultNotFound] = HttpStatusCodes.NotFound,
+        [VaultMessages.AgentDeviceCannotReadVault] = HttpStatusCodes.Forbidden,
+        [VaultMessages.ContentKeysRead] = HttpStatusCodes.Ok,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
     };
 }

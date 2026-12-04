@@ -94,6 +94,12 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("account_id");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid")
                         .HasColumnName("public_id");
@@ -114,6 +120,11 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.HasIndex("AccountId", "PublicId")
                         .IsUnique()
                         .HasDatabaseName("ix_content_key_account_id_public_id");
+
+                    b.HasIndex(new[] { "AccountId" }, "ix_content_key_account_id_personal")
+                        .IsUnique()
+                        .HasDatabaseName("ix_content_key_account_id_personal")
+                        .HasFilter("kind = 'Personal' AND retired_at IS NULL");
 
                     b.ToTable("content_key", (string)null);
                 });
