@@ -4,6 +4,7 @@ using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.RateLimiting;
 using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
+using ArturRios.Mosaic.Shared.Accounts;
 
 namespace ArturRios.Mosaic.Infrastructure.Configuration;
 
@@ -29,6 +30,12 @@ public sealed class ServerSettings
     /// </summary>
     public const string TrustedProxiesVariable = "MOSAIC_TRUSTED_PROXIES";
 
+    /// <summary>
+    ///     Every account's storage quota on a server without payments, in bytes; unset for no limit. Ignored with
+    ///     payments, where the plan's quota applies (Operations &amp; Infrastructure Document §3).
+    /// </summary>
+    public const string AccountQuotaVariable = "MOSAIC_QUOTA_ACCOUNT_BYTES";
+
     public const int DefaultMetricsPort = 9464;
     public const int DefaultLogRetentionDays = 30;
 
@@ -38,6 +45,9 @@ public sealed class ServerSettings
     public required DeviceSessionOptions DeviceSessions { get; init; }
     public required PaymentsOptions Payments { get; init; }
     public required RateLimitOptions RateLimits { get; init; }
+
+    /// <summary>Whether accounts have plans and, without payments, their configured quota.</summary>
+    public AccountLimits AccountLimits { get; init; } = AccountLimits.Unlimited;
 
     public string LogPath { get; init; } = "logs";
     public TimeSpan LogRetention { get; init; } = TimeSpan.FromDays(DefaultLogRetentionDays);
@@ -66,6 +76,9 @@ public sealed class ServerSettings
         var sessions = DeviceSessionOptions.Read(settings);
         var payments = PaymentsOptions.Read(settings);
         var rateLimits = RateLimitOptions.Read(settings);
+        var quota = settings.Optional(AccountQuotaVariable) is null
+            ? (long?)null
+            : settings.Number(AccountQuotaVariable, 0, 1, long.MaxValue);
         var logPath = settings.Optional(LogPathVariable) ?? "logs";
         var logRetention = TimeSpan.FromDays(settings.Number(LogRetentionDaysVariable, DefaultLogRetentionDays, 1, 3650));
         var metricsPort = (int)settings.Number(MetricsPortVariable, DefaultMetricsPort, 0, 65535);
@@ -80,6 +93,7 @@ public sealed class ServerSettings
             DeviceSessions = sessions,
             Payments = payments,
             RateLimits = rateLimits,
+            AccountLimits = new AccountLimits(payments.Enabled, payments.Enabled ? null : quota),
             LogPath = logPath,
             LogRetention = logRetention,
             MetricsPort = metricsPort,

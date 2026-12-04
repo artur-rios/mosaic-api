@@ -3,6 +3,7 @@ using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
+using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
@@ -80,6 +81,7 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.IsType<UnrelayedGoogleSignOut>(provider.GetRequiredService<IGoogleSignOutRelay>());
         Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
         Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
+        Assert.Equal(AccountLimits.Unlimited, provider.GetRequiredService<AccountLimits>());
         Assert.Null(scope.ServiceProvider.GetService<IPaddleClient>());
         Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
         Assert.Equal(["storage", "heimdall"],

@@ -3,6 +3,7 @@ using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
+using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Mosaic.Infrastructure.Tests.Configuration;
@@ -37,6 +38,54 @@ public class ServerSettingsTests
         Assert.Equal(TestSettings.HeimdallAudience, settings.Heimdall.TokenAudience);
         Assert.Null(settings.Heimdall.CallerKey);
         Assert.Equal(Path.GetFullPath(values["MOSAIC_STORAGE_PATH"]!), settings.Storage.RootPath);
+        Assert.Equal(new AccountLimits(false, null), settings.AccountLimits);
+    }
+
+    [UnitFact]
+    public void GivenAnAccountQuotaWithoutPayments_WhenRead_ThenEveryAccountIsHeldToIt()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_QUOTA_ACCOUNT_BYTES"] = "5368709120";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(new AccountLimits(false, 5_368_709_120), settings.AccountLimits);
+    }
+
+    [UnitFact]
+    public void GivenAnAccountQuotaWithPayments_WhenRead_ThenItIsLeftToThePlans()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["MOSAIC_QUOTA_ACCOUNT_BYTES"] = "1024";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(new AccountLimits(true, null), settings.AccountLimits);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("five gigabytes")]
+    public void GivenAnAccountQuotaThatIsNotAPositiveWholeNumber_WhenRead_ThenItIsAProblem(string quota)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_QUOTA_ACCOUNT_BYTES"] = quota;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.StartsWith("MOSAIC_QUOTA_ACCOUNT_BYTES is not a whole number", Assert.Single(settings.Problems));
     }
 
     [UnitFact]
