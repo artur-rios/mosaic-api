@@ -40,5 +40,11 @@ public sealed record HeimdallSignIn(
 /// </summary>
 public sealed record HeimdallTwoFactorRequest(string ChallengeToken, string? Code, string? RecoveryCode);
 
+/// <summary>
+///     A Google sign-in relayed to Heimdall in Mosaic's scope (FR-AC-05): the Google ID token, the nonce the app asked
+///     Google for it with, and the invitation code for an identity's first sign-in. Never logged.
+/// </summary>
+public sealed record HeimdallGoogleSignInRequest(string IdToken, string? Nonce, string? InvitationCode);
+
 /// <summary>A registration relayed to Heimdall in Mosaic's scope (FR-AC-01). Never logged.</summary>
 public sealed record HeimdallRegistrationRequest(string Name, string Email, string Password, string InvitationCode);

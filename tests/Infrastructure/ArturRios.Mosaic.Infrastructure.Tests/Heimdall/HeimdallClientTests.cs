@@ -354,6 +354,46 @@ public class HeimdallClientTests
     }
 
     [UnitFact]
+    public async Task GivenAGoogleSignIn_WhenRelayed_ThenTheTokenNonceAndCodeAreSentInMosaicsScopeAndTheTokenIsRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"token":"a.b.c","expiresAt":"2026-12-04T13:00:00Z","emailVerified":true,"processingRestricted":false},"messages":["Google sign-in successful."]}""");
+        var request = new HeimdallGoogleSignInRequest("google.id.token", "the-nonce", "MOSA-ICIN-VITE");
+
+        // Act
+        var result = await Client(handler).GoogleSignInAsync(request, Token);
+
+        // Assert
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal(new HeimdallSignIn("a.b.c", false, false), result.Body!.Data);
+        Assert.Equal(HttpMethod.Post, handler.Requests[0].Method);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/google"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal(s_scope, body.GetProperty("scopeId").GetGuid());
+        Assert.Equal("google.id.token", body.GetProperty("idToken").GetString());
+        Assert.Equal("the-nonce", body.GetProperty("nonce").GetString());
+        Assert.Equal("MOSA-ICIN-VITE", body.GetProperty("invitationCode").GetString());
+    }
+
+    [UnitFact]
+    public async Task GivenAGoogleSignInWithoutACode_WhenRelayed_ThenTheCodeIsSentAsNull()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Forbidden,
+            """{"data":null,"errors":["This scope accepts registrations by invitation only."]}""");
+
+        // Act
+        var result = await Client(handler)
+            .GoogleSignInAsync(new HeimdallGoogleSignInRequest("google.id.token", "the-nonce", null), Token);
+
+        // Assert
+        Assert.Equal(403, result.StatusCode);
+        Assert.Equal(["This scope accepts registrations by invitation only."], result.Body!.ErrorList);
+        Assert.Equal(JsonValueKind.Null, BodyOf(handler).GetProperty("invitationCode").ValueKind);
+    }
+
+    [UnitFact]
     public async Task GivenAChallenge_WhenItsEmailCodeIsResent_ThenOnlyTheChallengeIsSent()
     {
         // Arrange
