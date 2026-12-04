@@ -30,5 +30,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Heimdall does not accept is 401, a new Google account without a valid invitation 403 (invite-only), an address
   that already has a password identity 409, and one Google has not verified 403; Google sign-in turned off for the
   scope is 503. Google sign-ins are limited per Google account and per address.
+- Resetting a forgotten password (UC-04): `POST /api/auth/password-recovery` asks Heimdall to email a link to the
+  web version's reset page and answers the same whether or not the address has an account, and
+  `POST /api/auth/password-reset` sets the new password with the link's token, answering that the vault passphrase
+  did not change. A link Heimdall no longer accepts (unknown, used or expired) is 400 "This link no longer works", a
+  new password below Heimdall's rules names the field, and Heimdall unavailable is 503. Requests are limited per
+  email address and per address.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

@@ -18,8 +18,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
 /// <summary>
-///     UC-01, UC-02 and UC-03, end to end on the server: the app's side is played by the tests' requests, Heimdall's by
-///     <see cref="FakeHeimdall" />, and the account, the device and its session land in the real database.
+///     UC-01, UC-02, UC-03 and UC-04, end to end on the server: the app's side is played by the tests' requests,
+///     Heimdall's by <see cref="FakeHeimdall" />, and the account, the device and its session land in the real database.
 /// </summary>
 public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
@@ -1099,6 +1099,233 @@ public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fix
         // Assert
         Assert.Equal(HttpStatusCode.TooManyRequests, status);
         Assert.Equal(TimeSpan.FromSeconds(17), response.Headers.RetryAfter!.Delta);
+    }
+
+    private const string RecoveryRoute = "/api/auth/password-recovery";
+    private const string ResetRoute = "/api/auth/password-reset";
+    private const string NewPassword = "a brand new password";
+
+    private static Dictionary<string, object?> Reset(string? token, string? newPassword = NewPassword) => new()
+    {
+        ["token"] = token,
+        ["newPassword"] = newPassword
+    };
+
+    /// <summary>Asks for a reset of <paramref name="email" />'s password, and reads the token its email's link carries.</summary>
+    private async Task<string> MailedResetTokenAsync(WebApiHost<Program> server, string email)
+    {
+        var (status, _, _) = await PostAsync(server, RecoveryRoute, new { email });
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        return Heimdall.MailedResetToken(email) ?? throw new InvalidOperationException("No reset link was mailed.");
+    }
+
+    /// <summary>An answer's body as sent, but for the time it was made at.</summary>
+    private static async Task<string> WithoutTimestampAsync(HttpResponseMessage response)
+    {
+        var body = System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync(Token))!.AsObject();
+        Assert.True(body.Remove("timestamp"));
+
+        return body.ToJsonString();
+    }
+
+    [FunctionalFact]
+    public async Task GivenARegisteredEmail_WhenAResetIsAskedFor_ThenItIs200AndHeimdallMailsALinkForMosaicsScope()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, RecoveryRoute, new { email = $" {email} " });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(IdentityMessages.PasswordResetRequested, body.GetProperty("messages")[0].GetString());
+        Assert.Empty(Errors(body));
+        var sent = Heimdall.Requests.Single(x => x.Path == RecoveryRoute);
+        Assert.Equal(email, sent.Body.GetProperty("email").GetString());
+        Assert.Equal(FakeHeimdall.ScopeId.ToString(), sent.Body.GetProperty("scopeId").GetString());
+        Assert.NotNull(Heimdall.MailedResetToken(email));
+        Assert.Equal(accounts, await AccountsAsync(server));
+        NothingSecretWasLogged(email);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnEmailNoOneRegistered_WhenAResetIsAskedFor_ThenTheAnswerIsTheSameAsForARegisteredOne()
+    {
+        // Arrange
+        var server = Start();
+        var registered = NewEmail();
+        var unknown = NewEmail();
+        Heimdall.AddPerson(registered, Password);
+
+        // Act
+        var forRegistered = await server.Client.PostAsJsonAsync(RecoveryRoute, new { email = registered }, Token);
+        var forUnknown = await server.Client.PostAsJsonAsync(RecoveryRoute, new { email = unknown }, Token);
+
+        // Assert
+        Assert.Equal(forRegistered.StatusCode, forUnknown.StatusCode);
+        Assert.Equal(await WithoutTimestampAsync(forRegistered), await WithoutTimestampAsync(forUnknown));
+        Assert.Equal(forRegistered.Content.Headers.ContentType, forUnknown.Content.Headers.ContentType);
+        Assert.False(forUnknown.Headers.Contains("Retry-After"));
+        Assert.NotNull(Heimdall.MailedResetToken(registered));
+        Assert.Null(Heimdall.MailedResetToken(unknown));
+        NothingSecretWasLogged(registered, unknown);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheMailedToken_WhenANewPasswordIsSet_ThenItIs200SayingThePassphraseDidNotChangeAndItSignsIn()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var token = await MailedResetTokenAsync(server, email);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, ResetRoute, Reset(token));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(IdentityMessages.PasswordChanged, body.GetProperty("messages")[0].GetString());
+        Assert.Contains("passphrase", IdentityMessages.PasswordChanged);
+        var sent = Heimdall.Requests.Single(x => x.Path == ResetRoute);
+        Assert.Equal(token, sent.Body.GetProperty("token").GetString());
+        Assert.Equal(NewPassword, sent.Body.GetProperty("newPassword").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(server, SignInRoute, SignIn(email))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(server, SignInRoute, SignIn(email, NewPassword))).Status);
+        NothingSecretWasLogged(email, token, NewPassword);
+    }
+
+    [FunctionalFact]
+    public async Task GivenATokenAlreadyUsed_WhenSentAgain_ThenItIs400TheLinkNoLongerWorks()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var token = await MailedResetTokenAsync(server, email);
+        await PostAsync(server, ResetRoute, Reset(token));
+
+        // Act
+        var (status, body, _) = await PostAsync(server, ResetRoute, Reset(token, "yet another password"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([IdentityMessages.ResetLinkUnusable], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnExpiredOrUnknownToken_WhenANewPasswordIsSent_ThenItIs400TheLinkNoLongerWorks()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var token = await MailedResetTokenAsync(server, email);
+        Heimdall.ExpireResetTokens();
+
+        // Act
+        var expired = await PostAsync(server, ResetRoute, Reset(token));
+        var unknown = await PostAsync(server, ResetRoute, Reset("a-token-heimdall-never-issued"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, expired.Status);
+        Assert.Equal([IdentityMessages.ResetLinkUnusable], Errors(expired.Body));
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.Status);
+        Assert.Equal([IdentityMessages.ResetLinkUnusable], Errors(unknown.Body));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(server, SignInRoute, SignIn(email, NewPassword))).Status);
+    }
+
+    [FunctionalFact]
+    public async Task GivenANewPasswordTooShort_WhenSent_ThenItIs400SayingWhyAndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, ResetRoute, Reset("a-token", "short"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([IdentityMessages.PasswordTooShort], Errors(body));
+        Assert.Empty(Heimdall.Requests);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAMalformedEmail_WhenAResetIsAskedFor_ThenItIs400NamingItAndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, RecoveryRoute, new { email = "not-an-address" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal([IdentityMessages.EmailInvalid], Errors(body));
+        Assert.Empty(Heimdall.Requests);
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallFailing_WhenAResetIsAskedForOrANewPasswordIsSent_ThenBothAre503()
+    {
+        // Arrange
+        Heimdall.RecoveryAnswer = () => Results.StatusCode(StatusCodes.Status500InternalServerError);
+        Heimdall.ResetAnswer = () => Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        var server = Start();
+
+        // Act
+        var recovery = await PostAsync(server, RecoveryRoute, new { email = NewEmail() });
+        var reset = await PostAsync(server, ResetRoute, Reset("a-token"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, recovery.Status);
+        Assert.Equal([IdentityMessages.PasswordResetUnavailable], Errors(recovery.Body));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, reset.Status);
+        Assert.Equal([IdentityMessages.PasswordResetUnavailable], Errors(reset.Body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTooManyResetRequestsForOneEmail_WhenAskedAgain_ThenItIs429WithAWaitAndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await PostAsync(server, RecoveryRoute, new { email });
+        }
+
+        // Act
+        var (status, body, response) = await PostAsync(server, RecoveryRoute, new { email = email.ToUpperInvariant() });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal([IdentityMessages.TooManyAttempts], Errors(body));
+        Assert.Equal(TimeSpan.FromSeconds(300), response.Headers.RetryAfter!.Delta);
+        Assert.Equal(5, Heimdall.RequestsTo(RecoveryRoute));
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallRefusingForTooManyAttempts_WhenANewPasswordIsSent_ThenItIs429WithHeimdallsWait()
+    {
+        // Arrange
+        Heimdall.ResetAnswer = () => new RetryAfterResult(
+            FakeHeimdall.Errors(StatusCodes.Status429TooManyRequests, "Too many requests."), 23);
+        var server = Start();
+
+        // Act
+        var (status, body, response) = await PostAsync(server, ResetRoute, Reset("a-token"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal([IdentityMessages.TooManyAttempts], Errors(body));
+        Assert.Equal(TimeSpan.FromSeconds(23), response.Headers.RetryAfter!.Delta);
     }
 
     /// <summary>An answer with a <c>Retry-After</c> header, as Heimdall's 429s carry.</summary>

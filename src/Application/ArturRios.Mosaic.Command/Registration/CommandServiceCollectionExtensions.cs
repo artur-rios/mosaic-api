@@ -31,6 +31,10 @@ public static class CommandServiceCollectionExtensions
             VerifyTwoFactorCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<ResendTwoFactorCodeCommand, ResendTwoFactorCodeCommandOutput>,
             ResendTwoFactorCodeCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<PasswordRecoveryCommand, PasswordRecoveryCommandOutput>,
+            PasswordRecoveryCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ResetPasswordCommand, ResetPasswordCommandOutput>,
+            ResetPasswordCommandHandler>();
 
         return services;
     }
