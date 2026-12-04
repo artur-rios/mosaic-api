@@ -20,7 +20,8 @@ public sealed record HeimdallRegistration(Guid? PersonId);
 /// <summary>
 ///     Heimdall's answer to a sign-in, or to a two-factor challenge completed: its token, or a two-factor challenge
 ///     (UC-02 AF-01) with the methods the identity can answer it by, and whether processing of the identity is
-///     restricted, which makes the token one Mosaic does not accept.
+///     restricted, which makes the token a subject-rights-only one: never accepted to sign in, only to close the account
+///     (UC-08).
 /// </summary>
 /// <param name="Token">The full token; <see langword="null" /> when a challenge was issued instead.</param>
 /// <param name="RequiresTwoFactor">Whether the answer is a challenge.</param>

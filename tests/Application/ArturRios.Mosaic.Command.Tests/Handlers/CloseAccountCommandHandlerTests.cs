@@ -394,11 +394,12 @@ public class CloseAccountCommandHandlerTests
     }
 
     [UnitTheory]
-    [InlineData(true, SignInTestBed.HeimdallToken)]
+    [InlineData(true, null)]
+    [InlineData(true, "")]
     [InlineData(false, null)]
     [InlineData(false, "")]
-    public async Task GivenARestrictedIdentityOrAnAnswerWithoutAToken_WhenTheAccountIsClosed_ThenTheClosureIsUnavailable(
-        bool restricted, string? token)
+    public async Task GivenAnAnswerWithoutAToken_WhenTheAccountIsClosed_ThenTheClosureIsUnavailable(bool restricted,
+        string? token)
     {
         // Arrange
         _bed.HeimdallSignsIn(SignInTestBed.SignedIn(token, restricted));
@@ -408,6 +409,111 @@ public class CloseAccountCommandHandlerTests
 
         // Assert
         IsRefused(output, AccountMessages.CloseUnavailable);
+    }
+
+    /// <summary>What the subject-rights-only token Heimdall answered a restricted identity with reads as.</summary>
+    private void SubjectRightsTokenReads(HeimdallTokenReading reading) =>
+        _bed.Tokens.Setup(x => x.ReadSubjectRightsAsync(SignInTestBed.HeimdallToken, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reading);
+
+    private static HeimdallTokenReading SubjectRightsOf(Guid identityId) =>
+        HeimdallTokenReading.Trusted(new HeimdallIdentity(identityId, HeimdallRole.User));
+
+    [UnitFact]
+    public async Task GivenARestrictedIdentityWithItsSubjectRightsToken_WhenThePasswordIsGiven_ThenTheAccountIsClosed()
+    {
+        // Arrange
+        _bed.HeimdallSignsIn(SignInTestBed.SignedIn(SignInTestBed.HeimdallToken, restricted: true));
+        SubjectRightsTokenReads(SubjectRightsOf(SignInTestBed.Person));
+
+        // Act
+        var output = await Handler().HandleAsync(WithPassword());
+
+        // Assert
+        IsClosed(output);
+        OnlyTheAccountIsGone();
+        Assert.Equal(["cancel", "delete", "erase", "close-connections"], _steps);
+        _bed.Tokens.Verify(x => x.ReadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _bed.NothingSecretWasLogged();
+    }
+
+    [UnitFact]
+    public async Task GivenARestrictedIdentityWithItsSubjectRightsToken_WhenTheChallengeIsAnswered_ThenTheAccountIsClosed()
+    {
+        // Arrange
+        _bed.HeimdallVerifies(SignInTestBed.SignedIn(SignInTestBed.HeimdallToken, restricted: true));
+        SubjectRightsTokenReads(SubjectRightsOf(SignInTestBed.Person));
+
+        // Act
+        var output = await Handler().HandleAsync(WithCode());
+
+        // Assert
+        IsClosed(output);
+        OnlyTheAccountIsGone();
+    }
+
+    [UnitFact]
+    public async Task GivenARestrictedGoogleIdentityWithItsSubjectRightsToken_WhenGoogleConfirms_ThenTheAccountIsClosed()
+    {
+        // Arrange
+        _bed.HeimdallSignsInWithGoogle(SignInTestBed.SignedIn(SignInTestBed.HeimdallToken, restricted: true));
+        SubjectRightsTokenReads(SubjectRightsOf(SignInTestBed.Person));
+
+        // Act
+        var output = await Handler().HandleAsync(WithGoogle());
+
+        // Assert
+        IsClosed(output);
+        OnlyTheAccountIsGone();
+    }
+
+    [UnitTheory]
+    [InlineData(HeimdallTokenTrust.Trusted)]
+    [InlineData(HeimdallTokenTrust.OutsideScope)]
+    public async Task GivenARestrictedIdentitysTokenOfAnotherIdentity_WhenTheAccountIsClosed_ThenItIsRefusedAsWrongIdentity(
+        HeimdallTokenTrust trust)
+    {
+        // Arrange
+        _bed.HeimdallSignsIn(SignInTestBed.SignedIn(SignInTestBed.HeimdallToken, restricted: true));
+        SubjectRightsTokenReads(trust == HeimdallTokenTrust.Trusted
+            ? SubjectRightsOf(s_otherPerson)
+            : HeimdallTokenReading.OutsideScope);
+
+        // Act
+        var output = await Handler().HandleAsync(WithPassword());
+
+        // Assert
+        IsRefused(output, AccountMessages.CloseWrongIdentity);
+    }
+
+    [UnitFact]
+    public async Task GivenARestrictedAnswerWhoseTokenIsNoSubjectRightsToken_WhenTheAccountIsClosed_ThenTheClosureIsUnavailable()
+    {
+        // Arrange: a full token, say, read where a subject-rights-only one was promised.
+        _bed.HeimdallSignsIn(SignInTestBed.SignedIn(SignInTestBed.HeimdallToken, restricted: true));
+        SubjectRightsTokenReads(HeimdallTokenReading.Untrusted);
+
+        // Act
+        var output = await Handler().HandleAsync(WithPassword());
+
+        // Assert
+        IsRefused(output, AccountMessages.CloseUnavailable);
+        _bed.Tokens.Verify(x => x.ReadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [UnitFact]
+    public async Task GivenAnUnrestrictedAnswer_WhenTheAccountIsClosed_ThenTheTokenIsNeverReadAsASubjectRightsToken()
+    {
+        // Arrange: the full token's reading refuses a subject-rights-only token, so one passed off as full fails here.
+        _bed.TokenReads(HeimdallTokenReading.Untrusted);
+
+        // Act
+        var output = await Handler().HandleAsync(WithPassword());
+
+        // Assert
+        IsRefused(output, AccountMessages.CloseUnavailable);
+        _bed.Tokens.Verify(x => x.ReadSubjectRightsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [UnitTheory]

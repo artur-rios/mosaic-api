@@ -276,6 +276,105 @@ public class AccountsControllerCloseTests(FunctionalFixture fixture) : Functiona
     }
 
     [FunctionalFact]
+    public async Task GivenAnIdentityWhoseProcessingIsRestricted_WhenItClosesTheAccountWithItsPassword_ThenEveryRecordOfItIsGone()
+    {
+        // Arrange: Heimdall answers a restricted identity with a subject-rights-only token, which exists so the person
+        // can still erase their data.
+        var server = Start();
+        var graceEmail = NewEmail();
+        Heimdall.AddPerson(graceEmail, Password, name: "Grace Hopper");
+        var grace = await SignInAsync(server, graceEmail);
+        var beforeAda = await QueryDatabaseAsync(server, AccountOwnedTables.CountRowsAsync);
+        var email = NewEmail();
+        var identity = Heimdall.AddPerson(email, Password, name: "Ada Lovelace");
+        var closing = await SignInAsync(server, email);
+        var other = await SignInAsync(server, email);
+        Heimdall.Restrict(identity);
+
+        // Act
+        var answer = await CloseAsync(server, closing.AccessToken, new { password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, answer.Status);
+        Assert.Equal(AccountMessages.AccountClosed, answer.Body.GetProperty("messages")[0].GetString());
+        Assert.Equal((0, 0, 0), await RowsOfAsync(server, closing.AccountId));
+        Assert.Equal(beforeAda, await QueryDatabaseAsync(server, AccountOwnedTables.CountRowsAsync));
+        Assert.Equal((1, 1, 1), await RowsOfAsync(server, grace.AccountId));
+        Assert.Equal([closing.AccountId], _canceller.Cancelled);
+        Assert.Equal(HttpStatusCode.Unauthorized, await ReadAccountAsync(server, other.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await RenewAsync(server, other.RenewalToken));
+        NothingSecretWasLogged(Password, email, "Ada Lovelace", closing.AccessToken, other.RenewalToken);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAGoogleUserWhoseProcessingIsRestricted_WhenItClosesTheAccountWithGoogle_ThenTheAccountIsGone()
+    {
+        // Arrange: a Google User's subject-rights-only token carries no security stamp.
+        var server = Start();
+        var email = NewEmail();
+        var subject = $"google-{Guid.NewGuid():N}";
+        var device = await SignInWithGoogleAsync(server, subject, email);
+        Heimdall.Restrict(Heimdall.GoogleUserOf(subject)!.Value);
+        var idToken = Heimdall.GoogleIdToken(subject, email, nonce: "close-nonce");
+
+        // Act
+        var answer = await CloseAsync(server, device.AccessToken, new { idToken, nonce = "close-nonce" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, answer.Status);
+        Assert.Equal((0, 0, 0), await RowsOfAsync(server, device.AccountId));
+        Assert.Equal([device.AccountId], _canceller.Cancelled);
+        NothingSecretWasLogged(idToken, subject, email);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnIdentityWhoseProcessingIsRestricted_WhenItSignsInWithThatToken_ThenSignInIsStill503AndNothingIsCreated()
+    {
+        // Arrange: the same subject-rights-only token that closes an account, by password, by code and by Google.
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.Restrict(Heimdall.AddPerson(email, Password));
+        var twoFactorEmail = NewEmail();
+        Heimdall.Restrict(Heimdall.AddPerson(twoFactorEmail, Password, twoFactor: true));
+        var subject = $"google-{Guid.NewGuid():N}";
+        var googleEmail = NewEmail();
+        Heimdall.Restrict(Heimdall.AddGoogleUser(subject, googleEmail));
+        var accounts = await QueryDatabaseAsync(server, database => database.Accounts.CountAsync(Token));
+
+        // Act
+        var byPassword = await server.Client.PostAsJsonAsync(SignInRoute,
+            new Dictionary<string, object?> { ["email"] = email, ["password"] = Password, ["device"] = Device() }, Token);
+        var challenge = await server.Client.PostAsJsonAsync(SignInRoute,
+            new Dictionary<string, object?> { ["email"] = twoFactorEmail, ["password"] = Password, ["device"] = Device() },
+            Token);
+        var challengeToken = JsonDocument.Parse(await challenge.Content.ReadAsStringAsync(Token)).RootElement
+            .GetProperty("data").GetProperty("challengeToken").GetString();
+        var byCode = await server.Client.PostAsJsonAsync("/api/auth/2fa/verify", new Dictionary<string, object?>
+        {
+            ["challengeToken"] = challengeToken,
+            ["code"] = FakeHeimdall.TwoFactorCode,
+            ["device"] = Device()
+        }, Token);
+        var byGoogle = await server.Client.PostAsJsonAsync(GoogleRoute, new Dictionary<string, object?>
+        {
+            ["idToken"] = Heimdall.GoogleIdToken(subject, googleEmail, nonce: "sign-in-nonce"),
+            ["nonce"] = "sign-in-nonce",
+            ["device"] = Device()
+        }, Token);
+
+        // Assert
+        foreach (var answer in new[] { byPassword, byCode, byGoogle })
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, answer.StatusCode);
+            var body = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(Token)).RootElement;
+            Assert.Equal(IdentityMessages.SignInUnavailable, body.GetProperty("errors")[0].GetString());
+        }
+
+        Assert.Equal(accounts, await QueryDatabaseAsync(server, database => database.Accounts.CountAsync(Token)));
+        NothingSecretWasLogged(Password, email, twoFactorEmail, googleEmail, FakeHeimdall.TwoFactorCode);
+    }
+
+    [FunctionalFact]
     public async Task GivenAnotherIdentitysGoogleAccount_WhenTheAccountIsClosed_ThenItIsRefusedAndNothingIsDeleted()
     {
         // Arrange

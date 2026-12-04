@@ -61,6 +61,11 @@ public sealed class FakeHeimdall : IAsyncDisposable
     public const string TokenExpiredMessage = "Token expired.";
     public const string TokenAlreadyUsedMessage = "Token already used.";
     public const string TokenRequiredMessage = "Token is required.";
+    public const string SubjectRightsOnlySignInMessage =
+        "Signed in with access limited to your data-protection rights, because processing of your identity is restricted.";
+
+    /// <summary>The audience of the subject-rights-only token Heimdall answers a restricted identity's sign-in with.</summary>
+    public const string SubjectRightsAudience = Audience + ".subject-rights";
 
     /// <summary>The code an identity with two-factor authentication answers its challenges with.</summary>
     public const string TwoFactorCode = "246810";
@@ -84,6 +89,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<Guid, (string Name, string Email)> _profiles = new();
     private readonly ConcurrentDictionary<Guid, bool> _googleUserIds = new();
+    private readonly ConcurrentDictionary<Guid, bool> _restricted = new();
     private readonly ConcurrentDictionary<string, Guid> _challenges = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, bool> _spentRecoveryCodes = new();
     private readonly ConcurrentDictionary<string, bool> _usedCodes = new(StringComparer.Ordinal);
@@ -154,6 +160,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
 
         return id;
     }
+
+    /// <summary>
+    ///     Restricts the processing of <paramref name="identityId" /> (NFR-24 there): its sign-ins, by password, code or
+    ///     Google, are answered with a subject-rights-only token and <c>processingRestricted: true</c>.
+    /// </summary>
+    public void Restrict(Guid identityId) => _restricted[identityId] = true;
 
     /// <summary>Changes the name and email Heimdall holds for <paramref name="identityId" />, as an edit of the profile there would.</summary>
     public void ChangeProfile(Guid identityId, string name, string email) => _profiles[identityId] = (name, email);
@@ -234,6 +246,7 @@ public sealed class FakeHeimdall : IAsyncDisposable
         _people.Clear();
         _profiles.Clear();
         _googleUserIds.Clear();
+        _restricted.Clear();
         _challenges.Clear();
         _spentRecoveryCodes.Clear();
         _usedCodes.Clear();
@@ -599,16 +612,48 @@ public sealed class FakeHeimdall : IAsyncDisposable
         return Data(new { }, StatusCodes.Status200OK, PasswordResetSuccessfulMessage);
     }
 
-    private IResult SignedIn(Guid personId) => Data(new
+    private IResult SignedIn(Guid personId) => _restricted.ContainsKey(personId)
+        ? SignedInForSubjectRightsOnly(personId)
+        : Data(new
+        {
+            token = SignToken(UserClaims(personId)),
+            expiresAt = DateTimeOffset.UtcNow.AddHours(1),
+            emailVerified = false,
+            requiresTwoFactor = false,
+            challengeToken = (string?)null,
+            availableMethods = Array.Empty<string>(),
+            processingRestricted = false
+        });
+
+    /// <summary>
+    ///     Heimdall's answer to a restricted identity: a token of the subject-rights audience claiming no scope, with a
+    ///     security stamp for a person and none for a Google User, as Heimdall issues it.
+    /// </summary>
+    private IResult SignedInForSubjectRightsOnly(Guid personId)
     {
-        token = SignToken(UserClaims(personId)),
-        expiresAt = DateTimeOffset.UtcNow.AddHours(1),
-        emailVerified = false,
-        requiresTwoFactor = false,
-        challengeToken = (string?)null,
-        availableMethods = Array.Empty<string>(),
-        processingRestricted = false
-    });
+        var claims = new Dictionary<string, string>
+        {
+            ["id"] = personId.ToString(),
+            ["role"] = "3",
+            ["subjectRightsOnly"] = "true"
+        };
+
+        if (!_googleUserIds.ContainsKey(personId))
+        {
+            claims["sst"] = Guid.NewGuid().ToString();
+        }
+
+        return Data(new
+        {
+            token = SignToken(claims, SubjectRightsAudience),
+            expiresAt = DateTimeOffset.UtcNow.AddHours(1),
+            emailVerified = true,
+            requiresTwoFactor = false,
+            challengeToken = (string?)null,
+            availableMethods = Array.Empty<string>(),
+            processingRestricted = true
+        }, StatusCodes.Status200OK, SubjectRightsOnlySignInMessage);
+    }
 
     private sealed record GoogleClaims(string Subject, string Email, bool EmailVerified, string? Nonce, string? Name);
 

@@ -223,23 +223,27 @@ public class CloseAccountCommandHandler(
     }
 
     /// <summary>
-    ///     Reads the token Heimdall answered the re-authentication with, as a sign-in reads it, and checks that it names
-    ///     the account's identity. <see langword="null" /> when it does.
+    ///     Reads the token Heimdall answered the re-authentication with and checks that it names the account's identity.
+    ///     <see langword="null" /> when it does.
     /// </summary>
+    /// <remarks>
+    ///     An identity whose processing is restricted is answered with a subject-rights-only token, which Heimdall
+    ///     issues so the person can still exercise their data-protection rights; erasing their Mosaic data is one of
+    ///     them, so it is read here under its own audience and accepted for this closure alone. A sign-in still
+    ///     refuses it. Every other answer's token is read as a sign-in reads it, which refuses a subject-rights-only
+    ///     token.
+    /// </remarks>
     private async Task<DataOutput<CloseAccountCommandOutput?>?> VerifyIdentityAsync(HeimdallSignIn answer,
         Account account, CancellationToken cancellationToken)
     {
-        if (answer.ProcessingRestricted)
-        {
-            return Unavailable("the identity's processing is restricted");
-        }
-
         if (answer.Token is not { Length: > 0 } token)
         {
             return Unavailable("Heimdall answered without a token");
         }
 
-        var reading = await heimdallTokens.ReadAsync(token, cancellationToken);
+        var reading = answer.ProcessingRestricted
+            ? await heimdallTokens.ReadSubjectRightsAsync(token, cancellationToken)
+            : await heimdallTokens.ReadAsync(token, cancellationToken);
 
         switch (reading.Trust)
         {
