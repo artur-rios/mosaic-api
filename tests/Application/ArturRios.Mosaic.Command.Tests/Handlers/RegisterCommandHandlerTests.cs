@@ -55,7 +55,8 @@ public class RegisterCommandHandlerTests
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Account, long>? accounts = null,
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Device, long>? devices = null) =>
         new(_heimdall.Object, _tokens.Object,
-            new DeviceSignIn(_tokens.Object, _heimdall.Object, accounts ?? _accounts, devices ?? _devices, _renewalTokens.Object,
+            new DeviceSignIn(_tokens.Object, _heimdall.Object, accounts ?? _accounts, devices ?? _devices,
+                new AsyncFakeRepository<VaultEnvelope, long>(), _renewalTokens.Object,
                 _accessTokens.Object, new FakeTimeProvider(s_now), new LoggerFactory([_logs]).CreateLogger<DeviceSignIn>()),
             _limiter.Object, new LoggerFactory([_logs]).CreateLogger<RegisterCommandHandler>());
 

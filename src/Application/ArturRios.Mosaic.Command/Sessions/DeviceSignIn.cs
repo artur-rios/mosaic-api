@@ -46,6 +46,10 @@ public sealed record DeviceSignInResult(DeviceSignInOutcome Outcome, SignedInDev
 ///         made, the account keeps the name and email it had, none for a new one, and the failure's kind is logged.
 ///     </para>
 ///     <para>
+///         It answers whether the account has a vault: whether its envelopes exist (UC-09), so the device goes on to
+///         unlock the vault (UC-10) rather than create one. A new account has none.
+///     </para>
+///     <para>
 ///         Nothing secret or personal is logged (NFR-10): the log names the device's platform and client, never the
 ///         identity, its name or email, a token or a key.
 ///     </para>
@@ -55,6 +59,7 @@ public class DeviceSignIn(
     IHeimdallClient heimdall,
     IAsyncRepository<Account, long> accounts,
     IAsyncRepository<Device, long> devices,
+    IAsyncReadOnlyRepository<VaultEnvelope, long> envelopes,
     IRenewalTokenIssuer renewalTokens,
     IAccessTokenIssuer accessTokens,
     TimeProvider clock,
@@ -159,6 +164,9 @@ public class DeviceSignIn(
             account.RefreshIdentity(profile.Name, profile.Email);
         }
 
+        // A new account has no vault; an existing one has once a device stored its envelopes (UC-09).
+        var hasVault = !opened && await envelopes.Query().AnyAsync(x => x.AccountId == account.Id, cancellationToken);
+
         if (opened)
         {
             device = account.SignInDevice(registration, grant, now);
@@ -183,7 +191,7 @@ public class DeviceSignIn(
         logger.LogInformation("Signed in a {Platform} {Client} device to {Which} account", platform, client,
             opened ? "a new" : "an existing");
 
-        // UC-09 stores the vault's envelopes; until then no account has a vault, and every device goes on to create it.
-        return new SignedInDevice(account.PublicId, device.PublicId, access, renewal, HasVault: false);
+        // With a vault the device goes on to unlock it (UC-10); without one, to create it (UC-09).
+        return new SignedInDevice(account.PublicId, device.PublicId, access, renewal, hasVault);
     }
 }

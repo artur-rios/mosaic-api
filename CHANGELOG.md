@@ -74,5 +74,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   re-authentication is 403 (never 401), an agent device 403, an account without a copied email 409, too many attempts
   429 (counted per account), and Heimdall or the subscription's cancellation unavailable 503: in each case nothing is
   deleted.
+- Creating the vault's keys (UC-09): `POST /api/vault` stores the calling device's account's passphrase and recovery
+  envelopes (`{ wrappedKey, salt, opsLimit, memLimit }`) and its first content keys (`{ id, wrappedKey }`), every key
+  wrapped on the device, and answers 201. The server checks only their shape and bounds (a wrapped key up to 1024
+  bytes, a salt of 8 to 64 bytes, Argon2id limits from libsodium's minimums, 1 to 1000 content keys with distinct
+  UUIDs), stores them in one transaction, and never logs them. A second vault for the same account is 409, two
+  devices racing included: the envelopes' one-of-each-kind-per-account index lets one of them win and stores nothing
+  of the others. An agent device is 403, a key that is not one Mosaic makes 400, a body over 256 KiB 413. The keys do
+  not count against the account's quota. The migration `AddVaultKeys` adds the `vault_envelope` and `content_key`
+  tables, which cascade from the account, so closing it deletes them.
+- The sign-in answers' `hasVault` (registration, password, two-factor and Google) is now true once the account's
+  envelopes exist, so a device goes on to unlock the vault rather than create one.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

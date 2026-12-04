@@ -45,6 +45,12 @@ public class Account : Entity<long>
 
     public List<Device> Devices { get; set; } = [];
 
+    /// <summary>The vault's two envelopes, once a device has created the vault (UC-09); none before.</summary>
+    public List<VaultEnvelope> VaultEnvelopes { get; set; } = [];
+
+    /// <summary>The vault's content keys, each wrapped by the vault key (FR-VK-15).</summary>
+    public List<ContentKey> ContentKeys { get; set; } = [];
+
     /// <summary>A new account for the Heimdall identity <paramref name="heimdallIdentityId" /> (FR-AC-08).</summary>
     public static Account Open(Guid heimdallIdentityId, DateTimeOffset now) => new()
     {
