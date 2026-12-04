@@ -1,0 +1,25 @@
+using ArturRios.Data.Relational.Core.Configuration;
+using ArturRios.Mosaic.Data.EntityMaps;
+using ArturRios.Mosaic.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace ArturRios.Mosaic.Data.Configuration;
+
+/// <summary>
+///     The server's database (System Requirements Document §4): PostgreSQL, with snake_case names
+///     (Technology Stack Document §5). Each use case adds the entities it needs and their migration.
+/// </summary>
+/// <remarks>
+///     Sensitive data logging and detailed errors are never turned on: the rows hold what NFR-10 forbids
+///     logging, and a parameter value in a log line is a logged value.
+/// </remarks>
+public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
+{
+    public DbSet<PaddleNotification> PaddleNotifications { get; init; }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.UseSnakeCaseNamingConvention();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PaddleNotification>().Configure();
+}

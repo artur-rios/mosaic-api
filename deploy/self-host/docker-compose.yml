@@ -1,0 +1,125 @@
+# Self-hosting Mosaic: the sync server, the Heimdall identity server it relays accounts to, and one PostgreSQL holding
+# both their databases. Payments are off: a self-hosted server has no plans, only the limits configured below.
+#
+#   cp .env.example .env        # then fill it in: every value marked "Set" is required
+#   docker compose up -d
+#
+# The order on a first start: PostgreSQL, then Heimdall (which creates its schema and its first administrator), then
+# Mosaic, which applies its own migrations (`--migrate`) before it starts. Mosaic refuses to start until
+# MOSAIC_HEIMDALL_SCOPE_ID names the Mosaic scope in Heimdall, which the administrator creates after Heimdall's first
+# start (the README's "Heimdall's Mosaic scope"). Until then, `docker compose up -d postgres heimdall`.
+#
+# Only Mosaic's API port is published. Heimdall is published on the host's loopback alone, for its administration;
+# the apps never reach it, since the server relays every account request. The metrics port (9464) is never published.
+# Put a reverse proxy with TLS in front of Mosaic's port before anything outside the machine uses it, and set
+# MOSAIC_TRUSTED_PROXIES to its address.
+
+name: mosaic
+
+services:
+  postgres:
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mosaic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: mosaic
+    configs:
+      # Run once, when the data volume is empty: Mosaic's database is POSTGRES_DB, Heimdall's is made here.
+      - source: create-heimdall-database
+        target: /docker-entrypoint-initdb.d/10-heimdall.sql
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username \"$${POSTGRES_USER}\" --dbname mosaic"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  heimdall:
+    # Heimdall publishes no image: it is built from its repository, as the owner's servers build it. HEIMDALL_SOURCE
+    # picks the repository and the branch or tag (`#v7.0.0`); the default is the latest release, on main.
+    build:
+      context: ${HEIMDALL_SOURCE:-https://git.techcraftsmen.net/artur-rios/heimdall-api.git#main}
+    image: heimdall-api:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      HEIMDALL_DATA_CONNECTIONSTRING: "Host=postgres;Port=5432;Database=heimdall;Username=${POSTGRES_USER:-mosaic};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+      HEIMDALL_DATA_DATABASETYPE: PostgreSql
+      HEIMDALL_AUTH_SIGNING_KEY: ${HEIMDALL_AUTH_SIGNING_KEY:?set HEIMDALL_AUTH_SIGNING_KEY in .env}
+      HEIMDALL_AUTH_TOKEN_ISSUER: heimdall
+      HEIMDALL_AUTH_TOKEN_AUDIENCE: heimdall
+      HEIMDALL_APPLICATION_TOKEN_AUDIENCE: heimdall-applications
+      HEIMDALL_MASTER_USER_NAME: ${HEIMDALL_MASTER_USER_NAME:?set HEIMDALL_MASTER_USER_NAME in .env}
+      HEIMDALL_MASTER_USER_EMAIL: ${HEIMDALL_MASTER_USER_EMAIL:?set HEIMDALL_MASTER_USER_EMAIL in .env}
+      HEIMDALL_MASTER_USER_PASSWORD: ${HEIMDALL_MASTER_USER_PASSWORD:?set HEIMDALL_MASTER_USER_PASSWORD in .env}
+      HEIMDALL_GOOGLE_CLIENT_IDS: ${HEIMDALL_GOOGLE_CLIENT_IDS:-}
+      HEIMDALL_PASSWORD_RESET_URL: ${HEIMDALL_PASSWORD_RESET_URL:-}
+      HEIMDALL_REGISTRATION_INVITATION_URL: ${HEIMDALL_REGISTRATION_INVITATION_URL:-}
+    volumes:
+      - heimdall-logs:/app/logs
+    ports:
+      - "127.0.0.1:${HEIMDALL_PORT:-8081}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8080/healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  mosaic-api:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    # Built from this checkout: check out a release's tag first (`git checkout v0.1.0`) to run that release.
+    image: mosaic-api:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      heimdall:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      MOSAIC_DATA_CONNECTIONSTRING: "Host=postgres;Port=5432;Database=mosaic;Username=${POSTGRES_USER:-mosaic};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+      MOSAIC_DATA_DATABASETYPE: PostgreSql
+      MOSAIC_STORAGE_PATH: /data/storage
+      MOSAIC_HEIMDALL_BASE_URL: http://heimdall:8080/
+      MOSAIC_HEIMDALL_SCOPE_ID: ${MOSAIC_HEIMDALL_SCOPE_ID:?set MOSAIC_HEIMDALL_SCOPE_ID in .env to the Mosaic scope's id in Heimdall}
+      MOSAIC_AUTH_SIGNING_KEY: ${MOSAIC_AUTH_SIGNING_KEY:?set MOSAIC_AUTH_SIGNING_KEY in .env}
+      MOSAIC_AUTH_SIGNING_KEY_PREVIOUS: ${MOSAIC_AUTH_SIGNING_KEY_PREVIOUS:-}
+      MOSAIC_AUTH_ISSUER: ${MOSAIC_AUTH_ISSUER:-mosaic}
+      MOSAIC_AUTH_AUDIENCE: ${MOSAIC_AUTH_AUDIENCE:-mosaic}
+      MOSAIC_PAYMENTS_ENABLED: "false"
+      MOSAIC_QUOTA_ACCOUNT_BYTES: ${MOSAIC_QUOTA_ACCOUNT_BYTES:-}
+      MOSAIC_QUOTA_ITEM_BYTES: ${MOSAIC_QUOTA_ITEM_BYTES:-}
+      MOSAIC_CORS_ORIGINS: ${MOSAIC_CORS_ORIGINS:-}
+      MOSAIC_TRUSTED_PROXIES: ${MOSAIC_TRUSTED_PROXIES:-}
+      MOSAIC_LOG_PATH: /app/logs
+      MOSAIC_LOG_RETENTION_DAYS: ${MOSAIC_LOG_RETENTION_DAYS:-30}
+    volumes:
+      - mosaic-storage:/data/storage
+      - mosaic-logs:/app/logs
+    ports:
+      - "${MOSAIC_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8080/healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+configs:
+  create-heimdall-database:
+    content: |
+      CREATE DATABASE heimdall;
+
+volumes:
+  postgres-data:
+  heimdall-logs:
+  mosaic-storage:
+  mosaic-logs:

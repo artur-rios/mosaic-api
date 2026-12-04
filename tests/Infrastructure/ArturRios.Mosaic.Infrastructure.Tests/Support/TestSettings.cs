@@ -1,0 +1,49 @@
+using ArturRios.Mosaic.Infrastructure.Configuration;
+
+namespace ArturRios.Mosaic.Infrastructure.Tests.Support;
+
+/// <summary>A complete, valid set of settings, with obvious test values, to take away from or add to.</summary>
+public static class TestSettings
+{
+    public const string SigningKey = "unit-tests-device-session-signing-key-0001";
+    public const string PreviousSigningKey = "unit-tests-device-session-signing-key-0000";
+    public const string NotificationSecret = "pdl_ntfset_unit_tests_notification_secret";
+    public const string ApiKey = "pdl_sdbx_apikey_unit_tests_api_key_value";
+
+    public static Dictionary<string, string?> Valid() => new()
+    {
+        ["MOSAIC_DATA_CONNECTIONSTRING"] = "Host=localhost;Database=mosaic;Username=mosaic;Password=unit-tests",
+        ["MOSAIC_DATA_DATABASETYPE"] = "PostgreSql",
+        ["MOSAIC_STORAGE_PATH"] = Path.Combine(Path.GetTempPath(), "mosaic-unit-tests-storage"),
+        ["MOSAIC_HEIMDALL_BASE_URL"] = "http://heimdall.test/base",
+        ["MOSAIC_HEIMDALL_SCOPE_ID"] = "8d4a6f3e-1c2b-4f5a-9e7d-0a1b2c3d4e5f",
+        ["MOSAIC_AUTH_SIGNING_KEY"] = SigningKey,
+        ["MOSAIC_AUTH_ISSUER"] = "mosaic-unit-tests",
+        ["MOSAIC_AUTH_AUDIENCE"] = "mosaic-unit-tests-devices"
+    };
+
+    public static Dictionary<string, string?> WithPayments()
+    {
+        var settings = Valid();
+        settings["MOSAIC_PAYMENTS_ENABLED"] = "true";
+        settings["MOSAIC_PADDLE_ENVIRONMENT"] = "sandbox";
+        settings["MOSAIC_PADDLE_API_KEY"] = ApiKey;
+        settings["MOSAIC_PADDLE_NOTIFICATION_SECRET"] = NotificationSecret;
+        settings["MOSAIC_PADDLE_CLIENT_TOKEN"] = "test_unit_tests_client_token";
+
+        foreach (var plan in new[] { "SYNC", "SYNCPLUS", "SYNCPRO" })
+        {
+            foreach (var period in new[] { "MONTHLY", "YEARLY" })
+            {
+                settings[$"MOSAIC_PADDLE_PRICE_{plan}_{period}"] = $"pri_unit_{plan.ToLowerInvariant()}_{period.ToLowerInvariant()}";
+            }
+        }
+
+        return settings;
+    }
+
+    public static SettingsReader Reader(IReadOnlyDictionary<string, string?> values) =>
+        new(name => values.GetValueOrDefault(name));
+
+    public static ServerSettings Read(IReadOnlyDictionary<string, string?> values) => ServerSettings.Read(Reader(values));
+}

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <PackageReference Include="ArturRios.Jwt" />
+    <PackageReference Include="ArturRios.Mediator" />
+    <PackageReference Include="ArturRios.Util.WebApi" />
+    <!-- Declared although ArturRios.Data.Relational.Core also brings it: the migrate mode applies the
+         migrations through EF Core directly. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\ArturRios.Mosaic.Command\ArturRios.Mosaic.Command.csproj" />
+    <ProjectReference Include="..\..\Application\ArturRios.Mosaic.Query\ArturRios.Mosaic.Query.csproj" />
+    <ProjectReference Include="..\..\Application\ArturRios.Mosaic.Shared\ArturRios.Mosaic.Shared.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\ArturRios.Mosaic.Data\ArturRios.Mosaic.Data.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\ArturRios.Mosaic.Infrastructure\ArturRios.Mosaic.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The configuration loader resolves Environments/.env.<environment> relative to the application
+         base path, so the folder must sit next to the built assembly. .env files have no extension
+         for the Web SDK's content globs to match, so they need an explicit item. -->
+    <Content Include="Environments\.env*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

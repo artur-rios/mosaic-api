@@ -1,0 +1,29 @@
+using ArturRios.Mediator.Command;
+using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Mosaic.Command.Handlers;
+using ArturRios.Mosaic.Command.Input;
+using ArturRios.Mosaic.Command.Output;
+using ArturRios.Mosaic.Command.Registration;
+using ArturRios.Util.Test.Attributes;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ArturRios.Mosaic.Command.Tests.Registration;
+
+public class CommandServiceCollectionExtensionsTests
+{
+    [UnitFact]
+    public void GivenAnEmptyContainer_WhenTheCommandHandlersAreAdded_ThenTheMediatorAndTheHandlerAreRegistered()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+
+        // Act
+        services.AddCommandHandlers();
+
+        // Assert
+        Assert.Contains(services, d => d.ServiceType == typeof(CommandMediator));
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<RecordPaddleNotificationCommand, RecordPaddleNotificationCommandOutput>)
+            && d.ImplementationType == typeof(RecordPaddleNotificationCommandHandler));
+    }
+}

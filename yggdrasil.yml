@@ -1,0 +1,25 @@
+# What Jenkins checks and deploys for this repository, read by the pipeline of the yggdrasil installation that deploys
+# it (yggdrasil's docs/catalog.md, "Repository pipeline file", has every field). It is data, never code: images
+# (pinned by version and digest, which Renovate keeps up to date: the owner merges those changes), commands, globs and
+# the names of Jenkins credentials. The commands are scripts under ci/ that run from the repository's root, so you can
+# run them on your own machine too.
+#
+# One catalog entry, the server (`mosaic-api`: checks test and docker).
+#
+# Check it where the catalog is, in the yggdrasil checkout:
+#   python3 scripts/pipeline_config.py describe mosaic-api <this repository's checkout>
+
+checks:
+  test:                                  # helper tests, restore, vulnerability scan, format, build, migrations, tests, coverage (ci/test.sh)
+    image: mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
+    run: ci/test.sh
+    docker: true                         # the functional suite starts PostgreSQL through Testcontainers
+    credentials:
+      # ReportGenerator's PRO license. Not bound on renovate/* builds, nor when missing: the free report is made.
+      REPORTGENERATOR_LICENSE: reportgenerator-license
+    # The coverage report and the .trx results of every test project.
+    archive: "docs/coverage-report/**,**/TestResults/*.trx"
+  docker:                                # the server's container image can still be built (ci/docker.sh)
+    image: docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
+    run: ci/docker.sh
+    docker: true                         # the CI engine's socket: the image is built by it

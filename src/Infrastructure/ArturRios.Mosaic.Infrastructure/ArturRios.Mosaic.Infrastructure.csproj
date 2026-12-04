@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- The HTTP client factory, hosted services and the rest of the server-side abstractions the
+         clients, the storage and the scheduler are built on. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ArturRios.Jwt" />
+    <PackageReference Include="ArturRios.Util" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Domain\ArturRios.Mosaic.Domain\ArturRios.Mosaic.Domain.csproj" />
+    <ProjectReference Include="..\..\Application\ArturRios.Mosaic.Shared\ArturRios.Mosaic.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

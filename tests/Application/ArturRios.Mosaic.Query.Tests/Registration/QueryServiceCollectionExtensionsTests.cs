@@ -1,0 +1,30 @@
+using ArturRios.Mediator.Query;
+using ArturRios.Mediator.Query.Interfaces;
+using ArturRios.Mosaic.Query.HealthChecks;
+using ArturRios.Mosaic.Query.Input;
+using ArturRios.Mosaic.Query.Output;
+using ArturRios.Mosaic.Query.Registration;
+using ArturRios.Mosaic.Shared.Health;
+using ArturRios.Util.Test.Attributes;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ArturRios.Mosaic.Query.Tests.Registration;
+
+public class QueryServiceCollectionExtensionsTests
+{
+    [UnitFact]
+    public void GivenAnEmptyContainer_WhenTheQueryHandlersAreAdded_ThenTheMediatorHandlerAndDatabaseCheckAreRegistered()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+
+        // Act
+        services.AddQueryHandlers();
+
+        // Assert
+        Assert.Contains(services, d => d.ServiceType == typeof(QueryMediator));
+        Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<GetHealthReportQuery, HealthReportQueryOutput>));
+        Assert.Contains(services, d => d.ServiceType == typeof(IServiceHealthCheck)
+                                       && d.ImplementationType == typeof(DatabaseHealthCheck));
+    }
+}
