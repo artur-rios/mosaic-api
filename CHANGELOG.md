@@ -24,5 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `POST /api/auth/2fa/verify` completes the challenge with a code or a recovery code, and
   `POST /api/auth/2fa/challenge/resend` asks for a new email code. Wrong credentials, a locked identity and an
   identity of another scope are all answered 401 alike; sign-ins are limited per email address and per address.
+- Signing in with Google (UC-03): `POST /api/auth/google` relays the app's Google ID token and its nonce to
+  Heimdall in Mosaic's scope, with the invitation code on a Google account's first sign-in, creates the account the
+  first time and signs the device in, answering with a device session and whether the account has a vault. A token
+  Heimdall does not accept is 401, a new Google account without a valid invitation 403 (invite-only), an address
+  that already has a password identity 409, and one Google has not verified 403; Google sign-in turned off for the
+  scope is 503. Google sign-ins are limited per Google account and per address.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

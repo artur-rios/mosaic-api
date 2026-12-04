@@ -94,6 +94,11 @@ Heimdall (the hosted one, or a self-hoster's own), with these settings:
 The installed apps open the same links themselves (deep links), so both bases point at the web version. Its id
 goes into `MOSAIC_HEIMDALL_SCOPE_ID`.
 
+Heimdall accepts a Google ID token only when it was issued to one of the client ids in its
+`HEIMDALL_GOOGLE_CLIENT_IDS`: list there the Google OAuth clients the apps are built with, the web client
+(`VITE_GOOGLE_CLIENT_ID`, which the Android app also uses) and the desktop client (`VITE_GOOGLE_DESKTOP_CLIENT_ID`,
+for the Windows and Linux apps and the CLI), beside the ids of the other apps that Heimdall serves.
+
 ## Build and test
 
 Requires the .NET 10 SDK (`global.json`) and, for the functional tests, Docker: they start PostgreSQL through
