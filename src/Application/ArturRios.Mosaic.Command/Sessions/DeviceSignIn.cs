@@ -55,6 +55,7 @@ public class DeviceSignIn(
     IHeimdallClient heimdall,
     IAsyncRepository<Account, long> accounts,
     IAsyncRepository<Device, long> devices,
+    IAsyncReadOnlyRepository<VaultEnvelope, long> envelopes,
     IRenewalTokenIssuer renewalTokens,
     IAccessTokenIssuer accessTokens,
     TimeProvider clock,
@@ -159,6 +160,9 @@ public class DeviceSignIn(
             account.RefreshIdentity(profile.Name, profile.Email);
         }
 
+        // A new account has no vault; an existing one has once a device stored its envelopes (UC-09).
+        var hasVault = !opened && await envelopes.Query().AnyAsync(x => x.AccountId == account.Id, cancellationToken);
+
         if (opened)
         {
             device = account.SignInDevice(registration, grant, now);
@@ -183,7 +187,7 @@ public class DeviceSignIn(
         logger.LogInformation("Signed in a {Platform} {Client} device to {Which} account", platform, client,
             opened ? "a new" : "an existing");
 
-        // UC-09 stores the vault's envelopes; until then no account has a vault, and every device goes on to create it.
-        return new SignedInDevice(account.PublicId, device.PublicId, access, renewal, HasVault: false);
+        // With a vault the device goes on to unlock it (UC-10); without one, to create it (UC-09).
+        return new SignedInDevice(account.PublicId, device.PublicId, access, renewal, hasVault);
     }
 }

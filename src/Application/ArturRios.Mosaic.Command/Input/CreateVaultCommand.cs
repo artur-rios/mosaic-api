@@ -1,0 +1,58 @@
+using ArturRios.Mediator.Command;
+using ArturRios.Mosaic.Domain.Enums;
+
+namespace ArturRios.Mosaic.Command.Input;
+
+/// <summary>
+///     Creating the calling device's vault (UC-09 step 4, FR-VK-01 to FR-VK-04, FR-VK-15): <c>POST /api/vault</c>, with
+///     the passphrase and recovery envelopes and the first content keys, every key wrapped on the device. Nothing in it
+///     can be read without the passphrase or the recovery key, which never leave the device (FR-VK-14); none of it is
+///     ever logged (NFR-10).
+/// </summary>
+/// <remarks>
+///     The account and the device kind come from the device's access token, which the controller sets and never binds
+///     from the request, so a device only ever creates its own account's vault.
+/// </remarks>
+public class CreateVaultCommand : BaseCommand
+{
+    /// <summary>The calling device's account, from its access token.</summary>
+    public Guid AccountId { get; set; }
+
+    /// <summary>The calling device's kind, from its access token: an agent device may not create the vault.</summary>
+    public DeviceKind DeviceKind { get; set; } = DeviceKind.Full;
+
+    /// <summary>The vault key wrapped by a key derived from the vault passphrase.</summary>
+    public VaultEnvelopeInput? PassphraseEnvelope { get; set; }
+
+    /// <summary>The vault key wrapped by a key derived from the recovery key.</summary>
+    public VaultEnvelopeInput? RecoveryEnvelope { get; set; }
+
+    /// <summary>The personal content key and one per project, each wrapped by the vault key.</summary>
+    public List<ContentKeyInput>? ContentKeys { get; set; }
+}
+
+/// <summary>An envelope as the device sends it: the wrapped vault key and the Argon2id derivation's salt and limits.</summary>
+public class VaultEnvelopeInput
+{
+    /// <summary>The vault key, encrypted on the device, in base64.</summary>
+    public string? WrappedKey { get; set; }
+
+    /// <summary>The Argon2id salt, in base64.</summary>
+    public string? Salt { get; set; }
+
+    /// <summary>The Argon2id operations limit.</summary>
+    public int? OpsLimit { get; set; }
+
+    /// <summary>The Argon2id memory limit, in bytes.</summary>
+    public long? MemLimit { get; set; }
+}
+
+/// <summary>A content key as the device sends it: its identifier and the key wrapped by the vault key.</summary>
+public class ContentKeyInput
+{
+    /// <summary>The key's identifier, a UUID made on the device.</summary>
+    public string? Id { get; set; }
+
+    /// <summary>The content key, wrapped by the vault key on the device, in base64.</summary>
+    public string? WrappedKey { get; set; }
+}

@@ -49,6 +49,7 @@ public sealed class SignInTestBed
     public Mock<ITargetRateLimiter> Limiter { get; } = new();
     public AsyncFakeRepository<Account, long> Accounts { get; } = new();
     public AsyncFakeRepository<Device, long> Devices { get; } = new();
+    public AsyncFakeRepository<VaultEnvelope, long> Envelopes { get; } = new();
     public RecordingLoggerProvider Logs { get; } = new();
     public FakeTimeProvider Clock { get; } = new(Now);
 
@@ -57,7 +58,8 @@ public sealed class SignInTestBed
     public DeviceSignIn DeviceSignIn(
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Account, long>? accounts = null,
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Device, long>? devices = null) =>
-        new(Tokens.Object, Heimdall.Object, accounts ?? Accounts, devices ?? Devices, RenewalTokens.Object, AccessTokens.Object, Clock,
+        new(Tokens.Object, Heimdall.Object, accounts ?? Accounts, devices ?? Devices, Envelopes,
+            RenewalTokens.Object, AccessTokens.Object, Clock,
             Logger<DeviceSignIn>());
 
     public void HeimdallSignsIn(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>

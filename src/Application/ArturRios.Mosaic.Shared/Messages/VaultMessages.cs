@@ -1,0 +1,17 @@
+namespace ArturRios.Mosaic.Shared.Messages;
+
+/// <summary>The messages of the vault and key endpoints (System Requirements Document §5.3), in Mosaic's words.</summary>
+public static class VaultMessages
+{
+    // UC-09: creating the vault's keys (FR-VK-01 to FR-VK-04, FR-VK-15).
+    public const string VaultCreated = "The vault's keys are stored.";
+    public const string AgentDeviceCannotCreate = "An agent device cannot create the vault. Use a full device.";
+    public const string VaultExists = "This account already has a vault. Unlock it with its passphrase.";
+    public const string EnvelopesRequired = "Send the passphrase envelope and the recovery envelope.";
+    public const string EnvelopeInvalid = "An envelope is not one Mosaic makes.";
+    public const string ContentKeysRequired = "Send the vault's content keys: at least the personal one.";
+    public const string TooManyContentKeys = "A vault is created with at most 1000 content keys.";
+    public const string ContentKeyInvalid = "A content key is not one Mosaic makes.";
+    public const string ContentKeyRepeated = "Two content keys have the same identifier.";
+    public const string VaultUnavailable = "The vault cannot be created right now. Try again later.";
+}

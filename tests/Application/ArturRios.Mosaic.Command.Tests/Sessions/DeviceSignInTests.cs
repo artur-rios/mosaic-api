@@ -1,6 +1,8 @@
 using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Command.Tests.Support;
 using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Domain.Vault;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Util.Test.Attributes;
 using Moq;
@@ -44,6 +46,45 @@ public class DeviceSignInTests
         Assert.NotEqual(first.DeviceId, second.DeviceId);
         Assert.Equal(2, Assert.Single(_bed.Accounts.Query()).Devices.Count);
     }
+
+    [UnitFact]
+    public async Task GivenAnAccountWhoseVaultWasCreated_WhenAnotherDeviceSignsIn_ThenItIsToldTheAccountHasAVault()
+    {
+        // Arrange
+        var signIn = _bed.DeviceSignIn();
+        var first = await signIn.SignInAsync(SignInTestBed.Person, SignInCommands.Device(), Token);
+        var account = Assert.Single(_bed.Accounts.Query());
+        await _bed.Envelopes.CreateRangeAsync(
+        [
+            VaultEnvelope.Of(account.Id, VaultEnvelopeKind.Passphrase, Envelope(), SignInTestBed.Now),
+            VaultEnvelope.Of(account.Id, VaultEnvelopeKind.Recovery, Envelope(), SignInTestBed.Now)
+        ], Token);
+
+        // Act
+        var second = await signIn.SignInAsync(SignInTestBed.Person, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.False(first!.HasVault);
+        Assert.True(second!.HasVault);
+    }
+
+    [UnitFact]
+    public async Task GivenAnotherAccountsVault_WhenANewIdentitySignsIn_ThenItsAccountHasNoVault()
+    {
+        // Arrange
+        await _bed.Envelopes.CreateAsync(
+            VaultEnvelope.Of(99, VaultEnvelopeKind.Passphrase, Envelope(), SignInTestBed.Now), Token);
+        var signIn = _bed.DeviceSignIn();
+        await signIn.SignInAsync(Guid.NewGuid(), SignInCommands.Device(), Token);
+
+        // Act
+        var device = await signIn.SignInAsync(SignInTestBed.Person, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.False(device!.HasVault);
+    }
+
+    private static WrappedVaultKey Envelope() => new(new byte[73], new byte[16], 3, 256L * 1024 * 1024);
 
     public static TheoryData<HeimdallTokenReading, DeviceSignInOutcome> Readings() => new()
     {

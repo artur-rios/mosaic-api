@@ -40,6 +40,8 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<ICommandHandlerAsync<SignOutCommand, SignOutCommandOutput>, SignOutCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<CloseAccountCommand, CloseAccountCommandOutput>,
             CloseAccountCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<CreateVaultCommand, CreateVaultCommandOutput>,
+            CreateVaultCommandHandler>();
 
         return services;
     }
