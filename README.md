@@ -60,6 +60,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_PADDLE_CLIENT_TOKEN` | With payments | | Public; passed to the app for the checkout |
 | `MOSAIC_PADDLE_PRICE_<PLAN>_<PERIOD>` | With payments | | Six prices: `SYNC`, `SYNCPLUS`, `SYNCPRO` × `MONTHLY`, `YEARLY` |
 | `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS` | No | `5` | How old a notification's signed timestamp may be, 1 to 300 |
+| `MOSAIC_QUOTA_ACCOUNT_BYTES` | No | | Every account's storage quota in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's quota applies |
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
 | `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code) |
 | `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
@@ -71,9 +72,8 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
-Read by the use cases that need them, not yet by the server: `MOSAIC_QUOTA_ACCOUNT_BYTES`,
-`MOSAIC_QUOTA_ITEM_BYTES`, `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`,
-`MOSAIC_PAIRING_LIFETIME_SECONDS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
+Read by the use cases that need them, not yet by the server: `MOSAIC_QUOTA_ITEM_BYTES`,
+`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`, `MOSAIC_PAIRING_LIFETIME_SECONDS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
 `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
 
 Never logged: tokens, passwords, codes, keys, signatures, encrypted contents, request and response bodies of the
@@ -107,6 +107,14 @@ whether the identity is still an active User or Scope Admin of the scope (FR-AC-
 after its identity is deleted, leaves the scope, changes role or has its processing restricted, until its renewal
 token expires (`MOSAIC_AUTH_RENEWAL_TOKEN_DAYS`) or the session ends in Mosaic. The check sits behind one interface
 (`IIdentityStatusChecker`), whose registered implementation, `UncheckedIdentityStatusChecker`, answers "not checked".
+
+Each sign-in (registration, password, two-factor and Google alike) copies the identity's name and email to its
+Mosaic account, so `GET /api/accounts/me` can show them (UC-07) while Mosaic keeps no Heimdall token. With the token
+the sign-in just returned, the server reads the identity's own record, which Heimdall lets anyone read: a person's at
+`GET /api/persons/{id}`, a Google User's at `GET /api/scopes/{scopeId}/google-users/{id}`. A copy changes only at the
+next sign-in, and goes with the account. A read that fails or exceeds the Heimdall client's timeout does not hold up
+the sign-in: the account keeps the name and email it had (none, for an account opened before this and not signed in
+since), and the log says only how the read failed.
 
 Signing out (`DELETE /api/sessions/current`) ends the device's session in Mosaic, which is what stops its tokens
 working; it does not relay a Google identity's sign-out to Heimdall yet (FR-AC-13). Heimdall's Google sign-out

@@ -38,6 +38,9 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
     public const string PasswordRecoveryPath = "api/auth/password-recovery";
     public const string PasswordResetPath = "api/auth/password-reset";
 
+    /// <summary>A person's own record: <c>api/persons/{id}</c>.</summary>
+    public const string PersonPath = "api/persons/";
+
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
     public async Task<string> CheckReadinessAsync(CancellationToken cancellationToken)
@@ -133,6 +136,19 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordResetPath, new { token, newPassword },
             "password reset", cancellationToken);
 
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallProfile>>> ReadOwnProfileAsync(string token,
+        HeimdallIdentityKind kind, Guid identityId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+
+        var path = kind == HeimdallIdentityKind.GoogleUser
+            ? $"api/scopes/{options.ScopeId}/google-users/{identityId}"
+            : PersonPath + identityId;
+
+        return SendAsync<HeimdallAnswer<HeimdallProfile>>(HttpMethod.Get, path, null, "profile read", cancellationToken,
+            bearerToken: token);
+    }
+
     /// <summary>
     ///     Sends one request to Heimdall and reads its answer, for the calls the identity use cases add.
     /// </summary>
@@ -141,14 +157,21 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
     /// <param name="payload">The JSON body, or <see langword="null" /> for none. Never logged.</param>
     /// <param name="operation">What the call is, for the log: a fixed name, never a value.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
+    /// <param name="bearerToken">An identity's token to call with, for the calls made as that identity. Never logged.</param>
     /// <returns>
     ///     Heimdall's status and body for a 2xx or 4xx answer, which Heimdall's contract defines; a
     ///     <see cref="HeimdallFailure" /> for anything else.
     /// </returns>
     public async Task<HeimdallResult<TResponse>> SendAsync<TResponse>(
-        HttpMethod method, string path, object? payload, string operation, CancellationToken cancellationToken)
+        HttpMethod method, string path, object? payload, string operation, CancellationToken cancellationToken,
+        string? bearerToken = null)
     {
         using var request = new HttpRequestMessage(method, path);
+
+        if (bearerToken is not null)
+        {
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearerToken);
+        }
 
         if (payload is not null)
         {

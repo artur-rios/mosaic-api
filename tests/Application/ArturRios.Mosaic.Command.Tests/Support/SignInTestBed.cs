@@ -25,6 +25,9 @@ public sealed class SignInTestBed
     public static readonly RenewalToken Renewal = new("renewal-token-value", [9, 9, 9], Now.AddDays(30));
     public static readonly AccessToken Access = new("access-token-value", Now.AddMinutes(15));
 
+    /// <summary>The name and email Heimdall holds for Ada: personal data, which no log may hold.</summary>
+    public static readonly HeimdallProfile Profile = new("Ada Lovelace", "ada.lovelace@example.org");
+
     public SignInTestBed()
     {
         Limiter.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
@@ -36,6 +39,7 @@ public sealed class SignInTestBed
         HeimdallVerifies(SignedIn(HeimdallToken));
         HeimdallSignsInWithGoogle(SignedIn(HeimdallToken));
         TokenReads(HeimdallTokenReading.Trusted(new HeimdallIdentity(Person, HeimdallRole.User)));
+        HeimdallReadsProfile(ProfileRead(Profile));
     }
 
     public Mock<IHeimdallClient> Heimdall { get; } = new(MockBehavior.Strict);
@@ -53,7 +57,7 @@ public sealed class SignInTestBed
     public DeviceSignIn DeviceSignIn(
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Account, long>? accounts = null,
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Device, long>? devices = null) =>
-        new(Tokens.Object, accounts ?? Accounts, devices ?? Devices, RenewalTokens.Object, AccessTokens.Object, Clock,
+        new(Tokens.Object, Heimdall.Object, accounts ?? Accounts, devices ?? Devices, RenewalTokens.Object, AccessTokens.Object, Clock,
             Logger<DeviceSignIn>());
 
     public void HeimdallSignsIn(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>
@@ -67,6 +71,14 @@ public sealed class SignInTestBed
     public void HeimdallSignsInWithGoogle(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>
         Heimdall.Setup(x => x.GoogleSignInAsync(It.IsAny<HeimdallGoogleSignInRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
+
+    public void HeimdallReadsProfile(HeimdallResult<HeimdallAnswer<HeimdallProfile>> result) =>
+        Heimdall.Setup(x => x.ReadOwnProfileAsync(It.IsAny<string>(), It.IsAny<HeimdallIdentityKind>(), It.IsAny<Guid>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+
+    public static HeimdallResult<HeimdallAnswer<HeimdallProfile>> ProfileRead(HeimdallProfile? profile, int status = 200) =>
+        HeimdallResult<HeimdallAnswer<HeimdallProfile>>.Answer(status, new HeimdallAnswer<HeimdallProfile>(profile));
 
     public void TokenReads(HeimdallTokenReading reading) =>
         Tokens.Setup(x => x.ReadAsync(HeimdallToken, It.IsAny<CancellationToken>())).ReturnsAsync(reading);
@@ -105,7 +117,7 @@ public sealed class SignInTestBed
                          SignInCommands.Code, SignInCommands.RecoveryCode, SignInCommands.GoogleIdToken(),
                          SignInCommands.GoogleSubject, SignInCommands.Nonce, SignInCommands.InvitationCode,
                          HeimdallToken, Renewal.Token, Access.Token,
-                         RegisterCommands.EncryptionKey, Person.ToString()
+                         RegisterCommands.EncryptionKey, Person.ToString(), Profile.Name!, Profile.Email!
                      })
             {
                 Assert.DoesNotContain(secret, text);

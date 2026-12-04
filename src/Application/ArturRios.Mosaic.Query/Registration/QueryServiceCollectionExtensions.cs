@@ -19,6 +19,7 @@ public static class QueryServiceCollectionExtensions
         services.AddScoped<IServiceHealthCheck, DatabaseHealthCheck>();
         services.AddScoped<IQueryHandlerAsync<GetHealthReportQuery, HealthReportQueryOutput>, GetHealthReportQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<CheckInvitationQuery, CheckInvitationQueryOutput>, CheckInvitationQueryHandler>();
+        services.AddScoped<IQueryHandlerAsync<GetAccountQuery, AccountQueryOutput>, GetAccountQueryHandler>();
 
         return services;
     }

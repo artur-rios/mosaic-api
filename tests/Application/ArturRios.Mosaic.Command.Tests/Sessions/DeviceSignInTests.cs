@@ -1,7 +1,9 @@
 using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Command.Tests.Support;
+using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Util.Test.Attributes;
+using Moq;
 
 namespace ArturRios.Mosaic.Command.Tests.Sessions;
 
@@ -65,5 +67,117 @@ public class DeviceSignInTests
         Assert.Equal(expected, result.Outcome);
         Assert.Null(result.Device);
         _bed.NothingWasCreated();
+    }
+
+    [UnitFact]
+    public async Task GivenAPersonsToken_WhenTheDeviceSignsIn_ThenTheAccountKeepsTheNameAndEmailHeimdallHolds()
+    {
+        // Act
+        var result = await _bed.DeviceSignIn().SignInUserAsync(SignInTestBed.HeimdallToken, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.Equal(DeviceSignInOutcome.SignedIn, result.Outcome);
+        var account = Assert.Single(_bed.Accounts.Query());
+        Assert.Equal(SignInTestBed.Profile.Name, account.Name);
+        Assert.Equal(SignInTestBed.Profile.Email, account.Email);
+        _bed.Heimdall.Verify(x => x.ReadOwnProfileAsync(SignInTestBed.HeimdallToken, HeimdallIdentityKind.Person,
+            SignInTestBed.Person, It.IsAny<CancellationToken>()));
+        _bed.NothingSecretWasLogged();
+    }
+
+    [UnitFact]
+    public async Task GivenAGoogleUsersToken_WhenTheDeviceSignsIn_ThenTheGoogleUsersOwnRecordIsRead()
+    {
+        // Act
+        await _bed.DeviceSignIn().SignInUserAsync(SignInTestBed.HeimdallToken, SignInCommands.Device(), Token,
+            HeimdallIdentityKind.GoogleUser);
+
+        // Assert
+        _bed.Heimdall.Verify(x => x.ReadOwnProfileAsync(SignInTestBed.HeimdallToken, HeimdallIdentityKind.GoogleUser,
+            SignInTestBed.Person, It.IsAny<CancellationToken>()));
+        Assert.Equal(SignInTestBed.Profile.Email, Assert.Single(_bed.Accounts.Query()).Email);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccountWithAnOldNameAndEmail_WhenTheIdentitySignsInAgain_ThenTheyAreReplacedWithHeimdallsNewOnes()
+    {
+        // Arrange
+        var account = await ExistingAccountAsync("Ada", "ada@example.com");
+
+        // Act
+        await _bed.DeviceSignIn().SignInUserAsync(SignInTestBed.HeimdallToken, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.Equal(SignInTestBed.Profile.Name, account.Name);
+        Assert.Equal(SignInTestBed.Profile.Email, account.Email);
+        Assert.Equal(2, account.Devices.Count);
+    }
+
+    public static TheoryData<string, HeimdallResult<HeimdallAnswer<HeimdallProfile>>> FailedReads() => new()
+    {
+        { "unavailable", HeimdallResult<HeimdallAnswer<HeimdallProfile>>.Failed(HeimdallFailure.Unavailable) },
+        { "unexpected", HeimdallResult<HeimdallAnswer<HeimdallProfile>>.Failed(HeimdallFailure.UnexpectedResponse) },
+        { "refused", SignInTestBed.ProfileRead(null, 403) },
+        { "empty", SignInTestBed.ProfileRead(null) },
+        { "too long", SignInTestBed.ProfileRead(new HeimdallProfile(new string('a', Account.MaximumNameLength + 1), "x@y.z")) }
+    };
+
+    [UnitTheory]
+    [MemberData(nameof(FailedReads))]
+    public async Task GivenHeimdallsRecordCannotBeRead_WhenAnIdentityWithAnAccountSignsIn_ThenItIsSignedInAndTheAccountKeepsWhatItHad(
+        string failure, HeimdallResult<HeimdallAnswer<HeimdallProfile>> read)
+    {
+        // Arrange
+        var account = await ExistingAccountAsync("Ada", "ada@example.com");
+        _bed.HeimdallReadsProfile(read);
+
+        // Act
+        var result = await _bed.DeviceSignIn().SignInUserAsync(SignInTestBed.HeimdallToken, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.Equal(DeviceSignInOutcome.SignedIn, result.Outcome);
+        Assert.Equal("Ada", account.Name);
+        Assert.Equal("ada@example.com", account.Email);
+        Assert.Contains(_bed.Logs.Entries, entry => entry.Message.Contains("name and email", StringComparison.Ordinal));
+        Assert.NotEmpty(failure);
+        _bed.NothingSecretWasLogged();
+    }
+
+    [UnitFact]
+    public async Task GivenHeimdallsRecordCannotBeRead_WhenANewIdentitySignsIn_ThenItsAccountIsOpenedWithoutANameOrEmail()
+    {
+        // Arrange
+        _bed.HeimdallReadsProfile(HeimdallResult<HeimdallAnswer<HeimdallProfile>>.Failed(HeimdallFailure.Unavailable));
+
+        // Act
+        var result = await _bed.DeviceSignIn().SignInUserAsync(SignInTestBed.HeimdallToken, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.Equal(DeviceSignInOutcome.SignedIn, result.Outcome);
+        var account = Assert.Single(_bed.Accounts.Query());
+        Assert.Null(account.Name);
+        Assert.Null(account.Email);
+    }
+
+    [UnitFact]
+    public async Task GivenAnUntrustedToken_WhenTheDeviceSignsIn_ThenHeimdallIsNotAskedForTheRecord()
+    {
+        // Arrange
+        _bed.TokenReads(HeimdallTokenReading.Untrusted);
+
+        // Act
+        await _bed.DeviceSignIn().SignInUserAsync(SignInTestBed.HeimdallToken, SignInCommands.Device(), Token);
+
+        // Assert
+        _bed.Heimdall.Verify(x => x.ReadOwnProfileAsync(It.IsAny<string>(), It.IsAny<HeimdallIdentityKind>(),
+            It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private async Task<Account> ExistingAccountAsync(string name, string email)
+    {
+        var signIn = _bed.DeviceSignIn();
+        await signIn.SignInAsync(SignInTestBed.Person, SignInCommands.Device(), Token, new HeimdallProfile(name, email));
+
+        return Assert.Single(_bed.Accounts.Query());
     }
 }

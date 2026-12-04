@@ -1,0 +1,48 @@
+using ArturRios.Mediator.Query;
+
+namespace ArturRios.Mosaic.Query.Output;
+
+/// <summary>
+///     An account's details (UC-07 step 2, FR-AC-14). <see cref="Name" /> and <see cref="Email" /> are personal data,
+///     returned only to the account's own full devices and never logged.
+/// </summary>
+public class AccountQueryOutput : QueryOutput
+{
+    /// <summary>The identity's name as Heimdall held it at the last sign-in; none before the first sign-in since UC-07.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The identity's email as Heimdall held it at the last sign-in; none before the first sign-in since UC-07.</summary>
+    public string? Email { get; init; }
+
+    /// <summary>When the account was created.</summary>
+    public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>The plan, on a server that takes payments; <see langword="null" /> on one without, which has no plans (FR-BL-14).</summary>
+    public AccountPlanOutput? Plan { get; init; }
+
+    /// <summary>What the account stores against its quota.</summary>
+    public AccountStorageOutput Storage { get; init; } = new();
+}
+
+/// <summary>
+///     The account's plan on a server that takes payments. Until subscriptions exist (UC-72 onwards) every account has
+///     none.
+/// </summary>
+public class AccountPlanOutput
+{
+    /// <summary><c>Sync</c>, <c>SyncPlus</c> or <c>SyncPro</c>; <see langword="null" /> without a plan.</summary>
+    public string? Plan { get; init; }
+
+    /// <summary>When the plan renews or ends; <see langword="null" /> without a plan or for a grant with no end.</summary>
+    public DateTimeOffset? RenewsAt { get; init; }
+}
+
+/// <summary>The account's stored bytes and its quota.</summary>
+public class AccountStorageOutput
+{
+    /// <summary>The total size of the account's current revisions.</summary>
+    public long StoredBytes { get; init; }
+
+    /// <summary>The most the account may store; <see langword="null" /> for no limit, or no plan yet.</summary>
+    public long? QuotaBytes { get; init; }
+}

@@ -10,11 +10,27 @@ namespace ArturRios.Mosaic.Domain.Entities;
 /// </summary>
 public class Account : Entity<long>
 {
+    /// <summary>The longest name kept: Heimdall's own limit for a person's name.</summary>
+    public const int MaximumNameLength = 200;
+
+    /// <summary>The longest email kept: Heimdall's own limit for an address.</summary>
+    public const int MaximumEmailLength = 256;
+
     /// <summary>The account's public identifier; the only account data ever passed to Paddle.</summary>
     public Guid PublicId { get; set; }
 
     /// <summary>Heimdall's public identifier of the identity the account belongs to. Unique.</summary>
     public Guid HeimdallIdentityId { get; set; }
+
+    /// <summary>
+    ///     The identity's name, copied from Heimdall at each sign-in (FR-AC-14), so the account screen can show it while
+    ///     Mosaic holds no Heimdall token. Personal data: never logged, returned only to the account's own full devices,
+    ///     deleted with the account. <see langword="null" /> until a sign-in has read it.
+    /// </summary>
+    public string? Name { get; set; }
+
+    /// <summary>The identity's email, copied from Heimdall at each sign-in, as <see cref="Name" /> is.</summary>
+    public string? Email { get; set; }
 
     /// <summary>The next revision number of the account's items.</summary>
     public long NextRevision { get; set; } = 1;
@@ -36,6 +52,33 @@ public class Account : Entity<long>
         HeimdallIdentityId = heimdallIdentityId,
         CreatedAt = now
     };
+
+    /// <summary>
+    ///     Replaces the copy of the identity's name and email with the ones Heimdall holds now (UC-07, FR-AC-14), trimmed;
+    ///     a blank value is kept as none.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    ///     The name is longer than <see cref="MaximumNameLength" /> or the email than <see cref="MaximumEmailLength" />;
+    ///     the account is left as it was.
+    /// </exception>
+    public void RefreshIdentity(string? name, string? email)
+    {
+        var trimmedName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        var trimmedEmail = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+
+        if (trimmedName?.Length > MaximumNameLength)
+        {
+            throw new ArgumentException($"A name has at most {MaximumNameLength} characters.", nameof(name));
+        }
+
+        if (trimmedEmail?.Length > MaximumEmailLength)
+        {
+            throw new ArgumentException($"An email has at most {MaximumEmailLength} characters.", nameof(email));
+        }
+
+        Name = trimmedName;
+        Email = trimmedEmail;
+    }
 
     /// <summary>
     ///     Registers a device of the account with its name, platform and public keys, and opens its device session

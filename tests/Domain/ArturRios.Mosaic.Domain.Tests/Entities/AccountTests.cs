@@ -164,4 +164,97 @@ public class AccountTests
         // Assert
         Assert.Equal(DeviceKind.Agent, device.Kind);
     }
+
+    [UnitFact]
+    public void GivenANewAccount_WhenOpened_ThenItHoldsNoNameOrEmailYet()
+    {
+        // Act
+        var account = Account.Open(s_identity, s_now);
+
+        // Assert
+        Assert.Null(account.Name);
+        Assert.Null(account.Email);
+    }
+
+    [UnitFact]
+    public void GivenTheIdentitysNameAndEmail_WhenRefreshed_ThenTheAccountKeepsThemTrimmed()
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+
+        // Act
+        account.RefreshIdentity("  Ada Lovelace ", " ada@example.com ");
+
+        // Assert
+        Assert.Equal("Ada Lovelace", account.Name);
+        Assert.Equal("ada@example.com", account.Email);
+    }
+
+    [UnitFact]
+    public void GivenAnAccountWithANameAndEmail_WhenRefreshedWithNewOnes_ThenTheNewOnesReplaceThem()
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+        account.RefreshIdentity("Ada", "ada@example.com");
+
+        // Act
+        account.RefreshIdentity("Ada Lovelace", "ada.lovelace@example.com");
+
+        // Assert
+        Assert.Equal("Ada Lovelace", account.Name);
+        Assert.Equal("ada.lovelace@example.com", account.Email);
+    }
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void GivenABlankNameOrEmail_WhenRefreshed_ThenTheAccountHoldsNoneOfIt(string? blank)
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+        account.RefreshIdentity("Ada", "ada@example.com");
+
+        // Act
+        account.RefreshIdentity(blank, blank);
+
+        // Assert
+        Assert.Null(account.Name);
+        Assert.Null(account.Email);
+    }
+
+    [UnitFact]
+    public void GivenTheLongestNameAndEmail_WhenRefreshed_ThenTheyAreKept()
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+        var name = new string('a', Account.MaximumNameLength);
+        var email = new string('e', Account.MaximumEmailLength - "@x.io".Length) + "@x.io";
+
+        // Act
+        account.RefreshIdentity(name, email);
+
+        // Assert
+        Assert.Equal(name, account.Name);
+        Assert.Equal(email, account.Email);
+    }
+
+    [UnitTheory]
+    [InlineData(Account.MaximumNameLength + 1, 10)]
+    [InlineData(10, Account.MaximumEmailLength + 1)]
+    public void GivenANameOrEmailTooLong_WhenRefreshed_ThenItIsRefusedAndTheAccountIsUnchanged(int nameLength,
+        int emailLength)
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+        account.RefreshIdentity("Ada", "ada@example.com");
+
+        // Act
+        var refresh = () => account.RefreshIdentity(new string('a', nameLength), new string('e', emailLength));
+
+        // Assert
+        Assert.Throws<ArgumentException>(refresh);
+        Assert.Equal("Ada", account.Name);
+        Assert.Equal("ada@example.com", account.Email);
+    }
 }

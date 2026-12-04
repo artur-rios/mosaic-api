@@ -45,13 +45,17 @@ public class RegisterCommandHandlerTests
         HeimdallSignsIn(SignedIn(HeimdallToken));
         _tokens.Setup(x => x.ReadAsync(HeimdallToken, It.IsAny<CancellationToken>()))
             .ReturnsAsync(HeimdallTokenReading.Trusted(new HeimdallIdentity(s_person, HeimdallRole.User)));
+        _heimdall.Setup(x => x.ReadOwnProfileAsync(HeimdallToken, HeimdallIdentityKind.Person, s_person,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(HeimdallResult<HeimdallAnswer<HeimdallProfile>>.Answer(200,
+                new HeimdallAnswer<HeimdallProfile>(new HeimdallProfile("Ada Lovelace", "ada@example.com"))));
     }
 
     private RegisterCommandHandler Handler(
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Account, long>? accounts = null,
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Device, long>? devices = null) =>
         new(_heimdall.Object, _tokens.Object,
-            new DeviceSignIn(_tokens.Object, accounts ?? _accounts, devices ?? _devices, _renewalTokens.Object,
+            new DeviceSignIn(_tokens.Object, _heimdall.Object, accounts ?? _accounts, devices ?? _devices, _renewalTokens.Object,
                 _accessTokens.Object, new FakeTimeProvider(s_now), new LoggerFactory([_logs]).CreateLogger<DeviceSignIn>()),
             _limiter.Object, new LoggerFactory([_logs]).CreateLogger<RegisterCommandHandler>());
 
@@ -90,11 +94,26 @@ public class RegisterCommandHandlerTests
             Assert.DoesNotContain(RegisterCommands.Password, text);
             Assert.DoesNotContain(RegisterCommands.Code, text);
             Assert.DoesNotContain("ada@example.com", text);
+            Assert.DoesNotContain("Ada Lovelace", text);
             Assert.DoesNotContain(HeimdallToken, text);
             Assert.DoesNotContain(s_renewal.Token, text);
             Assert.DoesNotContain(s_access.Token, text);
             Assert.DoesNotContain(RegisterCommands.EncryptionKey, text);
         }
+    }
+
+    [UnitFact]
+    public async Task GivenAValidRegistration_WhenHandled_ThenTheAccountKeepsTheNameAndEmailHeimdallHolds()
+    {
+        // Act
+        var output = await Handler().HandleAsync(RegisterCommands.Valid());
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        var account = Assert.Single(_accounts.Query());
+        Assert.Equal("Ada Lovelace", account.Name);
+        Assert.Equal("ada@example.com", account.Email);
+        NothingSecretWasLogged();
     }
 
     [UnitFact]

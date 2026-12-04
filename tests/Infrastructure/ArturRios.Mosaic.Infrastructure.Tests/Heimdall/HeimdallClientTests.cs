@@ -449,6 +449,61 @@ public class HeimdallClientTests
         Assert.Equal(2, body.EnumerateObject().Count());
     }
 
+    private static readonly Guid s_identity = Guid.Parse("0c8f5a2e-7b1d-4e3a-9f6c-2d4b8a1e5c7f");
+
+    [UnitFact]
+    public async Task GivenAPersonsToken_WhenItsOwnProfileIsRead_ThenTheirRecordIsAskedForWithTheTokenAndItsNameAndEmailRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"id":"0c8f5a2e-7b1d-4e3a-9f6c-2d4b8a1e5c7f","name":"Ada Lovelace","email":"ada@example.com","role":3}}""");
+
+        // Act
+        var result = await Client(handler).ReadOwnProfileAsync(SecretInBody, HeimdallIdentityKind.Person, s_identity, Token);
+
+        // Assert
+        Assert.Equal(new HeimdallProfile("Ada Lovelace", "ada@example.com"), result.Body!.Data);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(new Uri($"http://heimdall.test/api/persons/{s_identity}"), request.RequestUri);
+        Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
+        Assert.Equal(SecretInBody, request.Headers.Authorization.Parameter);
+        Assert.Null(handler.RequestBodies.Single());
+    }
+
+    [UnitFact]
+    public async Task GivenAGoogleUsersToken_WhenItsOwnProfileIsRead_ThenTheirRecordInMosaicsScopeIsAskedFor()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"id":"0c8f5a2e-7b1d-4e3a-9f6c-2d4b8a1e5c7f","googleId":"g-1","name":"Grace Hopper","email":"grace@example.com"}}""");
+
+        // Act
+        var result = await Client(handler).ReadOwnProfileAsync(SecretInBody, HeimdallIdentityKind.GoogleUser, s_identity,
+            Token);
+
+        // Assert
+        Assert.Equal(new HeimdallProfile("Grace Hopper", "grace@example.com"), result.Body!.Data);
+        Assert.Equal(new Uri($"http://heimdall.test/api/scopes/{s_scope}/google-users/{s_identity}"),
+            Assert.Single(handler.Requests).RequestUri);
+    }
+
+    [UnitFact]
+    public async Task GivenHeimdallFailing_WhenAProfileIsRead_ThenItIsUnavailableAndTheLogHasNoToken()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.InternalServerError);
+
+        // Act
+        var result = await Client(handler).ReadOwnProfileAsync(SecretInBody, HeimdallIdentityKind.Person, s_identity, Token);
+
+        // Assert
+        Assert.Equal(HeimdallFailure.Unavailable, result.Failure);
+        var entry = Assert.Single(_logs.Entries);
+        Assert.DoesNotContain(SecretInBody, entry.ToString());
+        Assert.DoesNotContain(s_identity.ToString(), entry.ToString());
+    }
+
     [UnitFact]
     public async Task GivenAnErrorEnvelope_WhenRelayed_ThenItsErrorsAreRead()
     {

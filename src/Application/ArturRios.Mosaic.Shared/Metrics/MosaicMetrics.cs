@@ -30,6 +30,10 @@ public static class MosaicMetrics
         "mosaic.jobs.runs",
         description: "Runs of the daily jobs, by job and outcome: succeeded or failed.");
 
+    private static readonly Counter<long> s_agentDeviceRefusals = s_meter.CreateCounter<long>(
+        "mosaic.agent_devices.refusals",
+        description: "Requests refused to agent devices, by operation (System Requirements Document §7).");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -43,4 +47,8 @@ public static class MosaicMetrics
     public static void JobRun(string job, bool succeeded) =>
         s_jobRuns.Add(1, new KeyValuePair<string, object?>("job", job),
             new KeyValuePair<string, object?>("outcome", succeeded ? "succeeded" : "failed"));
+
+    /// <param name="operation">What the agent device asked for, as a fixed word such as <c>account</c>.</param>
+    public static void AgentDeviceRefused(string operation) =>
+        s_agentDeviceRefusals.Add(1, new KeyValuePair<string, object?>("operation", operation));
 }

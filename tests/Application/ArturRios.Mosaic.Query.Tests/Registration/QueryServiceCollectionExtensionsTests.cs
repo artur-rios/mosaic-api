@@ -27,6 +27,8 @@ public class QueryServiceCollectionExtensionsTests
         Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<GetHealthReportQuery, HealthReportQueryOutput>));
         Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<CheckInvitationQuery, CheckInvitationQueryOutput>)
                                        && d.ImplementationType == typeof(CheckInvitationQueryHandler));
+        Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<GetAccountQuery, AccountQueryOutput>)
+                                       && d.ImplementationType == typeof(GetAccountQueryHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(IServiceHealthCheck)
                                        && d.ImplementationType == typeof(DatabaseHealthCheck));
     }
