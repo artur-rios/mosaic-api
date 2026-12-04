@@ -18,10 +18,27 @@ public sealed record HeimdallInvitationCheck(bool Valid);
 public sealed record HeimdallRegistration(Guid? PersonId);
 
 /// <summary>
-///     Heimdall's answer to a sign-in: its token, or a two-factor challenge (UC-02), and whether processing of the
-///     identity is restricted, which makes the token one Mosaic does not accept.
+///     Heimdall's answer to a sign-in, or to a two-factor challenge completed: its token, or a two-factor challenge
+///     (UC-02 AF-01) with the methods the identity can answer it by, and whether processing of the identity is
+///     restricted, which makes the token one Mosaic does not accept.
 /// </summary>
-public sealed record HeimdallSignIn(string? Token, bool RequiresTwoFactor, bool ProcessingRestricted);
+/// <param name="Token">The full token; <see langword="null" /> when a challenge was issued instead.</param>
+/// <param name="RequiresTwoFactor">Whether the answer is a challenge.</param>
+/// <param name="ProcessingRestricted">Whether the token is a subject-rights-only one.</param>
+/// <param name="ChallengeToken">The challenge, redeemed at <c>api/auth/2fa/verify</c>. Never logged.</param>
+/// <param name="AvailableMethods">The second factors the identity has: <c>App</c>, <c>Email</c> or both.</param>
+public sealed record HeimdallSignIn(
+    string? Token,
+    bool RequiresTwoFactor,
+    bool ProcessingRestricted,
+    string? ChallengeToken = null,
+    IReadOnlyList<string>? AvailableMethods = null);
+
+/// <summary>
+///     A two-factor challenge's answer relayed to Heimdall (FR-AC-04): the challenge, and either the code from the
+///     authenticator app or the email, or a recovery code. Never logged.
+/// </summary>
+public sealed record HeimdallTwoFactorRequest(string ChallengeToken, string? Code, string? RecoveryCode);
 
 /// <summary>A registration relayed to Heimdall in Mosaic's scope (FR-AC-01). Never logged.</summary>
 public sealed record HeimdallRegistrationRequest(string Name, string Email, string Password, string InvitationCode);

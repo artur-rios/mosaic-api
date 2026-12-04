@@ -295,6 +295,83 @@ public class HeimdallClientTests
     }
 
     [UnitFact]
+    public async Task GivenASignInOfAnIdentityWithTwoFactor_WhenRelayed_ThenTheChallengeAndItsMethodsAreRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"token":null,"requiresTwoFactor":true,"challengeToken":"challenge.token","availableMethods":["App","Email"],"processingRestricted":false},"messages":["Two-factor verification required."]}""");
+
+        // Act
+        var result = await Client(handler).SignInAsync("ada@example.com", SecretInBody, Token);
+
+        // Assert
+        var answer = result.Body!.Data!;
+        Assert.True(answer.RequiresTwoFactor);
+        Assert.Null(answer.Token);
+        Assert.Equal("challenge.token", answer.ChallengeToken);
+        Assert.Equal(["App", "Email"], answer.AvailableMethods);
+    }
+
+    [UnitFact]
+    public async Task GivenAChallengeCode_WhenRelayed_ThenTheChallengeAndTheCodeAreSentAndTheTokenIsRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"token":"a.b.c","expiresAt":"2026-12-04T13:00:00Z","emailVerified":true,"processingRestricted":false},"messages":["Two-factor verification successful."]}""");
+        var request = new HeimdallTwoFactorRequest("challenge.token", "123456", null);
+
+        // Act
+        var result = await Client(handler).VerifyTwoFactorAsync(request, Token);
+
+        // Assert
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal(new HeimdallSignIn("a.b.c", false, false), result.Body!.Data);
+        Assert.Equal(HttpMethod.Post, handler.Requests[0].Method);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/2fa/verify"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("challenge.token", body.GetProperty("challengeToken").GetString());
+        Assert.Equal("123456", body.GetProperty("code").GetString());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("recoveryCode").ValueKind);
+    }
+
+    [UnitFact]
+    public async Task GivenARecoveryCode_WhenRelayed_ThenItIsSentInsteadOfACode()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Unauthorized,
+            """{"data":null,"errors":["The code or recovery code is missing, incorrect, or already used."]}""");
+        var request = new HeimdallTwoFactorRequest("challenge.token", null, "ABCD-EFGH-IJKL-MNOP");
+
+        // Act
+        var result = await Client(handler).VerifyTwoFactorAsync(request, Token);
+
+        // Assert
+        Assert.Equal(401, result.StatusCode);
+        Assert.Equal(["The code or recovery code is missing, incorrect, or already used."], result.Body!.ErrorList);
+        var body = BodyOf(handler);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("code").ValueKind);
+        Assert.Equal("ABCD-EFGH-IJKL-MNOP", body.GetProperty("recoveryCode").GetString());
+    }
+
+    [UnitFact]
+    public async Task GivenAChallenge_WhenItsEmailCodeIsResent_ThenOnlyTheChallengeIsSent()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":null,"messages":["If the challenge is still valid, a new code has been sent."]}""");
+
+        // Act
+        var result = await Client(handler).ResendTwoFactorCodeAsync("challenge.token", Token);
+
+        // Assert
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/2fa/challenge/resend"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("challenge.token", body.GetProperty("challengeToken").GetString());
+        Assert.Single(body.EnumerateObject());
+    }
+
+    [UnitFact]
     public async Task GivenAnErrorEnvelope_WhenRelayed_ThenItsErrorsAreRead()
     {
         // Arrange
