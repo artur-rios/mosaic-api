@@ -45,6 +45,9 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_STORAGE_PATH` | Yes | | The volume holding encrypted contents; created when missing |
 | `MOSAIC_HEIMDALL_BASE_URL` | Yes | | Heimdall's base URL, `http` or `https` |
 | `MOSAIC_HEIMDALL_SCOPE_ID` | Yes | | The Mosaic scope's id in Heimdall (a GUID) |
+| `MOSAIC_HEIMDALL_JWKS_URL` | Yes | | Heimdall's `/.well-known/jwks.json`: its ES256 public keys, the only keys that verify the tokens the server relays |
+| `MOSAIC_HEIMDALL_TOKEN_ISSUER` / `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` | Yes | | Heimdall's `HEIMDALL_AUTH_TOKEN_ISSUER` and `HEIMDALL_AUTH_TOKEN_AUDIENCE` |
+| `MOSAIC_HEIMDALL_CALLER_KEY` | No | | One of Heimdall's `HEIMDALL_TRUSTED_CALLER_KEYS`, at least 32 characters, so Heimdall counts attempts per end user rather than per server (secret) |
 | `MOSAIC_AUTH_SIGNING_KEY` | Yes | | Signs device session tokens: at least 32 printable characters, no spaces (secret) |
 | `MOSAIC_AUTH_SIGNING_KEY_PREVIOUS` | No | | The retired key during a rotation, still accepted (secret) |
 | `MOSAIC_AUTH_ISSUER` / `MOSAIC_AUTH_AUDIENCE` | Yes | | The tokens' `iss` and `aud` |
@@ -66,10 +69,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
-Read by the use cases that need them, not yet by the server: `MOSAIC_HEIMDALL_JWKS_URL` (Heimdall's
-`/.well-known/jwks.json`: its ES256 public keys, the only keys that verify the tokens the server relays),
-`MOSAIC_HEIMDALL_TOKEN_ISSUER`, `MOSAIC_HEIMDALL_TOKEN_AUDIENCE`, `MOSAIC_HEIMDALL_CALLER_KEY` (secret, optional: one
-of Heimdall's `HEIMDALL_TRUSTED_CALLER_KEYS`, so Heimdall counts attempts per end user), `MOSAIC_QUOTA_ACCOUNT_BYTES`,
+Read by the use cases that need them, not yet by the server: `MOSAIC_QUOTA_ACCOUNT_BYTES`,
 `MOSAIC_QUOTA_ITEM_BYTES`, `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`,
 `MOSAIC_PAIRING_LIFETIME_SECONDS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
 `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
