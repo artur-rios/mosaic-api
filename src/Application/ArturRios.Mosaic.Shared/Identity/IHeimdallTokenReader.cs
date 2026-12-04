@@ -10,6 +10,17 @@ public interface IHeimdallTokenReader
 {
     /// <summary>Whom <paramref name="token" /> speaks for, or why it speaks for no one Mosaic serves.</summary>
     Task<HeimdallTokenReading> ReadAsync(string token, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Whom the subject-rights-only token <paramref name="token" /> speaks for: the token Heimdall answers a sign-in
+    ///     of an identity whose processing is restricted with, which admits only that identity's own data-protection
+    ///     rights. It is genuine as a full token is (signature, lifetime, issuer), under Heimdall's subject-rights
+    ///     audience, the configured audience plus <c>.subject-rights</c>, carrying the mark that goes with it and no
+    ///     other token's. It claims no scope, so a User's or a Scope Admin's is trusted on its role alone: only for
+    ///     erasing what the identity already holds (UC-08), never to sign in. Any other token, a full one included, is
+    ///     <see cref="HeimdallTokenTrust.Untrusted" />.
+    /// </summary>
+    Task<HeimdallTokenReading> ReadSubjectRightsAsync(string token, CancellationToken cancellationToken);
 }
 
 /// <summary>How far a Heimdall token can be trusted.</summary>

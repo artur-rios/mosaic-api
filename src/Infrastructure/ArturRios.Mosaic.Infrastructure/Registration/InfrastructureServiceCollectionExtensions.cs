@@ -8,6 +8,7 @@ using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.RateLimiting;
 using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
@@ -63,6 +64,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(storage);
         services.AddSingleton<IContentStorage>(storage);
         services.AddScoped<IServiceHealthCheck, StorageHealthCheck>();
+
+        // No revision stores a content until sync (UC-15): a closed account has none to erase. See NoStoredContentEraser.
+        services.AddSingleton<IAccountContentEraser, NoStoredContentEraser>();
     }
 
     private static void AddHeimdall(this IServiceCollection services, HeimdallOptions options)
@@ -102,6 +106,9 @@ public static class InfrastructureServiceCollectionExtensions
     {
         services.AddSingleton(payments);
         services.AddSingleton<IPaddleSignatureVerifier, PaddleSignatureVerifier>();
+
+        // No account has a subscription until billing (M-09): a closure has none to cancel. See NoSubscriptionCanceller.
+        services.AddSingleton<ISubscriptionCanceller, NoSubscriptionCanceller>();
 
         if (payments.Paddle is not { } paddle)
         {

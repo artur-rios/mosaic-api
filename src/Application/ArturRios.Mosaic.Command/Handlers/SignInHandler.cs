@@ -19,7 +19,7 @@ public abstract class SignInHandler(DeviceSignIn deviceSignIn, ILogger logger)
 {
     /// <summary>
     ///     Signs the device in with the full token Heimdall answered with. A restricted identity's token is
-    ///     subject-rights-only, which Mosaic does not accept: sign-in is unavailable to it (AF-06). A token of someone
+    ///     subject-rights-only, which no sign-in accepts: sign-in is unavailable to it (AF-06). A token of someone
     ///     who is not a User of Mosaic's scope is answered with <paramref name="outsideScope" />, wrong credentials by
     ///     default. <paramref name="kind" /> says which kind of identity signed in, for reading its name and email.
     /// </summary>

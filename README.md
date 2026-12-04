@@ -125,6 +125,24 @@ nothing anyway: it confirms the caller is a live Google User and answers that th
 sits behind one interface (`IGoogleSignOutRelay`), whose registered implementation, `UnrelayedGoogleSignOut`, sends
 nothing.
 
+Closing an account (`DELETE /api/accounts/me`, UC-08) re-authenticates through Heimdall's own sign-in, since
+Heimdall offers applications no other way to confirm a person: its re-authentication of sensitive actions (FR-AU-13
+there) checks a password under the person's bearer token, which Mosaic does not keep. The password goes to
+`POST /api/auth/login` under the email the account last copied (an account without one asks to sign in again first),
+and its two-factor challenge comes back to the same endpoint with its code; a Google identity sends a new Google ID
+token. The token Heimdall answers must name the account's identity. An identity whose processing is restricted is
+answered with a subject-rights-only token, which Heimdall issues so the person can still exercise their
+data-protection rights; erasing their Mosaic data is one of them, so the closure, and only the closure, reads it
+(`IHeimdallTokenReader.ReadSubjectRightsAsync`): genuine as a full token is (signature, lifetime, issuer), under the
+audience `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` plus `.subject-rights` exactly, with Heimdall's `subjectRightsOnly` mark and
+no other token's. It claims no scope, so its identity having this account is what admits it. Two steps of the closure wait on later use cases,
+each behind an interface whose registered implementation does nothing yet: cancelling the Paddle subscription
+(`ISubscriptionCanceller`, `NoSubscriptionCanceller`, until billing) and erasing the stored contents
+(`IAccountContentEraser`, `NoStoredContentEraser`, until sync stores items). The records go in one statement: every
+table that belongs to an account cascades from its row, which a test of the model enforces for each table added.
+The live connections are closed from this server's memory (`SyncHubConnections`), which holds them all while the
+server runs as one instance.
+
 ## Build and test
 
 Requires the .NET 10 SDK (`global.json`) and, for the functional tests, Docker: they start PostgreSQL through

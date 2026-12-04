@@ -177,6 +177,195 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         Assert.True(reading == HeimdallTokenReading.Untrusted, why);
     }
 
+    private const string SubjectRightsAudience = TestSettings.HeimdallAudience + ".subject-rights";
+
+    /// <summary>The claims of the subject-rights-only token Heimdall issues a restricted identity: no scope.</summary>
+    private static Dictionary<string, string> SubjectRights(Guid id, string role = "3", bool stamp = true)
+    {
+        var claims = new Dictionary<string, string>
+        {
+            ["id"] = id.ToString(),
+            ["role"] = role,
+            ["subjectRightsOnly"] = "true"
+        };
+
+        if (stamp)
+        {
+            claims["sst"] = Guid.NewGuid().ToString();
+        }
+
+        return claims;
+    }
+
+    [UnitFact]
+    public async Task GivenAGenuineSubjectRightsOnlyToken_WhenReadAsAFullToken_ThenItIsNotTrusted()
+    {
+        // Arrange
+        var token = Sign(SubjectRights(Guid.NewGuid()), audience: SubjectRightsAudience);
+
+        // Act
+        var reading = await Reader().ReadAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
+    }
+
+    [UnitTheory]
+    [InlineData("3", true, HeimdallRole.User)]
+    [InlineData("2", true, HeimdallRole.ScopeAdmin)]
+    [InlineData("3", false, HeimdallRole.User)]
+    public async Task GivenAGenuineSubjectRightsOnlyToken_WhenReadAsOne_ThenItSpeaksForThatIdentity(string role,
+        bool stamp, HeimdallRole expected)
+    {
+        // Arrange: a Google User's token carries no security stamp.
+        var id = Guid.NewGuid();
+        var token = Sign(SubjectRights(id, role, stamp), audience: SubjectRightsAudience);
+
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.Trusted(new HeimdallIdentity(id, expected)), reading);
+    }
+
+    public static TheoryData<string, Dictionary<string, string>, string?> NotSubjectRightsTokens()
+    {
+        var id = Guid.NewGuid();
+        var full = new Dictionary<string, string>
+        {
+            ["id"] = id.ToString(),
+            ["role"] = "3",
+            ["scopeId"] = s_scope.ToString()
+        };
+
+        return new TheoryData<string, Dictionary<string, string>, string?>
+        {
+            { "a full token", full, null },
+            { "a full token under the subject-rights audience", full, SubjectRightsAudience },
+            { "the claim under the full audience", SubjectRights(id), null },
+            { "the claim under another audience", SubjectRights(id), "another.subject-rights" },
+            {
+                "the claim not true",
+                new() { ["id"] = id.ToString(), ["role"] = "3", ["subjectRightsOnly"] = "false" },
+                SubjectRightsAudience
+            },
+            {
+                "a two-factor challenge's mark too",
+                new() { ["id"] = id.ToString(), ["role"] = "3", ["subjectRightsOnly"] = "true", ["mfaPending"] = "true" },
+                SubjectRightsAudience
+            },
+            {
+                "a challenge under the challenge audience",
+                new() { ["id"] = id.ToString(), ["role"] = "3", ["mfaPending"] = "true" },
+                TestSettings.HeimdallAudience + ".2fa-challenge"
+            },
+            { "no identity", new() { ["role"] = "3", ["subjectRightsOnly"] = "true" }, SubjectRightsAudience },
+            {
+                "an identity that is not one",
+                new() { ["id"] = "ada", ["role"] = "3", ["subjectRightsOnly"] = "true" },
+                SubjectRightsAudience
+            },
+            {
+                "a stamp that is not one",
+                new() { ["id"] = id.ToString(), ["role"] = "3", ["subjectRightsOnly"] = "true", ["sst"] = "stale" },
+                SubjectRightsAudience
+            },
+            {
+                "an application's token",
+                new() { ["id"] = id.ToString(), ["role"] = "3", ["subjectRightsOnly"] = "true", ["tokenKind"] = "application" },
+                SubjectRightsAudience
+            }
+        };
+    }
+
+    [UnitTheory]
+    [MemberData(nameof(NotSubjectRightsTokens))]
+    public async Task GivenATokenThatIsNotASubjectRightsOnlyOne_WhenReadAsOne_ThenItIsNotTrusted(string why,
+        Dictionary<string, string> claims, string? audience)
+    {
+        // Arrange
+        var token = Sign(claims, audience: audience);
+
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.True(reading == HeimdallTokenReading.Untrusted, why);
+    }
+
+    [UnitTheory]
+    [InlineData("1")]
+    [InlineData("4")]
+    [InlineData("")]
+    public async Task GivenASubjectRightsOnlyTokenOfARoleMosaicDoesNotServe_WhenReadAsOne_ThenItIsOutsideTheScope(
+        string role)
+    {
+        // Arrange
+        var token = Sign(SubjectRights(Guid.NewGuid(), role), audience: SubjectRightsAudience);
+
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.OutsideScope, reading);
+    }
+
+    [UnitFact]
+    public async Task GivenASubjectRightsOnlyTokenOfAnotherIssuer_WhenReadAsOne_ThenItIsNotTrusted()
+    {
+        // Arrange
+        var token = Sign(SubjectRights(Guid.NewGuid()), issuer: "https://someone-else.example.com",
+            audience: SubjectRightsAudience);
+
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
+    }
+
+    [UnitFact]
+    public async Task GivenAnExpiredSubjectRightsOnlyToken_WhenReadAsOne_ThenItIsNotTrusted()
+    {
+        // Arrange
+        var token = Sign(SubjectRights(Guid.NewGuid()), audience: SubjectRightsAudience, seconds: 60);
+        _clock.Advance(TimeSpan.FromMinutes(10));
+
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
+    }
+
+    [UnitFact]
+    public async Task GivenASubjectRightsOnlyTokenSignedByAKeyHeimdallDoesNotPublish_WhenReadAsOne_ThenItIsNotTrusted()
+    {
+        // Arrange
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var token = Sign(SubjectRights(Guid.NewGuid()), audience: SubjectRightsAudience,
+            key: JwtKey.FromEcPrivateKeyPem(other.ExportPkcs8PrivateKeyPem()));
+
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
+    }
+
+    [UnitTheory]
+    [InlineData("")]
+    [InlineData("not-a-token")]
+    public async Task GivenSomethingThatIsNotAToken_WhenReadAsASubjectRightsOnlyOne_ThenItIsNotTrusted(string token)
+    {
+        // Act
+        var reading = await Reader().ReadSubjectRightsAsync(token, Token);
+
+        // Assert
+        Assert.Equal(HeimdallTokenReading.Untrusted, reading);
+        Assert.Equal(0, _jwksRequests);
+    }
+
     [UnitFact]
     public async Task GivenAnotherIssuer_WhenRead_ThenItIsNotTrusted()
     {

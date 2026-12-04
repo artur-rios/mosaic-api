@@ -1,9 +1,12 @@
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
+using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.Registration;
+using ArturRios.Mosaic.Infrastructure.Storage;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
 using ArturRios.Mosaic.Shared.Accounts;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
@@ -79,6 +82,8 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.NotNull(provider.GetRequiredService<IHeimdallTokenReader>());
         Assert.IsType<UncheckedIdentityStatusChecker>(provider.GetRequiredService<IIdentityStatusChecker>());
         Assert.IsType<UnrelayedGoogleSignOut>(provider.GetRequiredService<IGoogleSignOutRelay>());
+        Assert.IsType<NoSubscriptionCanceller>(provider.GetRequiredService<ISubscriptionCanceller>());
+        Assert.IsType<NoStoredContentEraser>(provider.GetRequiredService<IAccountContentEraser>());
         Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
         Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
         Assert.Equal(AccountLimits.Unlimited, provider.GetRequiredService<AccountLimits>());

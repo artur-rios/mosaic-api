@@ -26,9 +26,9 @@ public class VerifyTwoFactorCommandHandler(
     : SignInHandler(deviceSignIn, logger), ICommandHandlerAsync<VerifyTwoFactorCommand, SignInCommandOutput>
 {
     // Heimdall's TwoFactorMessages, as its 2fa/verify answers them with a 401.
-    private const string FactorInvalid = "The code or recovery code is missing, incorrect, or already used.";
-    private const string ChallengeTokenInvalid = "The two-factor challenge is invalid or has expired. Log in again.";
-    private const string ScopeNoLongerEligible = "This account is no longer eligible to sign in. Log in again.";
+    public const string FactorInvalid = "The code or recovery code is missing, incorrect, or already used.";
+    public const string ChallengeTokenInvalid = "The two-factor challenge is invalid or has expired. Log in again.";
+    public const string ScopeNoLongerEligible = "This account is no longer eligible to sign in. Log in again.";
 
     private static readonly VerifyTwoFactorCommandValidator s_validator = new();
 
