@@ -49,4 +49,19 @@ public interface IHeimdallClient
     /// </summary>
     Task<HeimdallResult<HeimdallAnswer<object>>> ResendTwoFactorCodeAsync(string challengeToken,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Asks Heimdall to email a password-reset link to a User of Mosaic's scope (FR-AC-06):
+    ///     <c>POST api/auth/password-recovery</c>. Heimdall answers alike, and in the same time, whether or not the
+    ///     address belongs to anyone; the link's base is the scope's (IR-19).
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<object>>> RequestPasswordResetAsync(string email,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Sets a new password with the token the reset link carries (FR-AC-06): <c>POST api/auth/password-reset</c>.
+    ///     The token names the identity on its own, so nothing else is sent.
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<object>>> ResetPasswordAsync(string token, string newPassword,
+        CancellationToken cancellationToken);
 }

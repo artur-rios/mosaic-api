@@ -412,6 +412,44 @@ public class HeimdallClientTests
     }
 
     [UnitFact]
+    public async Task GivenAPasswordRecovery_WhenRelayed_ThenTheEmailIsSentInMosaicsScope()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{},"messages":["If the email exists, a reset link has been sent."]}""");
+
+        // Act
+        var result = await Client(handler).RequestPasswordResetAsync("ada@example.com", Token);
+
+        // Assert
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/password-recovery"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("ada@example.com", body.GetProperty("email").GetString());
+        Assert.Equal(s_scope, body.GetProperty("scopeId").GetGuid());
+        Assert.Equal(2, body.EnumerateObject().Count());
+    }
+
+    [UnitFact]
+    public async Task GivenAPasswordReset_WhenRelayed_ThenOnlyTheTokenAndTheNewPasswordAreSent()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{},"messages":["Password reset successfully."]}""");
+
+        // Act
+        var result = await Client(handler).ResetPasswordAsync("reset-token", SecretInBody, Token);
+
+        // Assert
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/password-reset"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("reset-token", body.GetProperty("token").GetString());
+        Assert.Equal(SecretInBody, body.GetProperty("newPassword").GetString());
+        Assert.Equal(2, body.EnumerateObject().Count());
+    }
+
+    [UnitFact]
     public async Task GivenAnErrorEnvelope_WhenRelayed_ThenItsErrorsAreRead()
     {
         // Arrange

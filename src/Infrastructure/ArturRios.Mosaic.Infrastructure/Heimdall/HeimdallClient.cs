@@ -35,6 +35,8 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
     public const string VerifyTwoFactorPath = "api/auth/2fa/verify";
     public const string ResendTwoFactorCodePath = "api/auth/2fa/challenge/resend";
     public const string GoogleSignInPath = "api/auth/google";
+    public const string PasswordRecoveryPath = "api/auth/password-recovery";
+    public const string PasswordResetPath = "api/auth/password-reset";
 
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -120,6 +122,16 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         CancellationToken cancellationToken) =>
         SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, ResendTwoFactorCodePath, new { challengeToken },
             "two-factor code resend", cancellationToken);
+
+    public Task<HeimdallResult<HeimdallAnswer<object>>> RequestPasswordResetAsync(string email,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordRecoveryPath, new { email, scopeId = options.ScopeId },
+            "password recovery", cancellationToken);
+
+    public Task<HeimdallResult<HeimdallAnswer<object>>> ResetPasswordAsync(string token, string newPassword,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordResetPath, new { token, newPassword },
+            "password reset", cancellationToken);
 
     /// <summary>
     ///     Sends one request to Heimdall and reads its answer, for the calls the identity use cases add.
