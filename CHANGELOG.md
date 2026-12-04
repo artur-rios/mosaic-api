@@ -51,5 +51,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   out gets 401. A renewal that read the session before it ended can no longer bring it back. Google sign-out is not
   relayed to Heimdall yet: Heimdall's endpoint needs the person token Mosaic does not keep past sign-in, and
   revokes nothing under its stateless tokens (README).
+- Viewing the account (UC-07): `GET /api/accounts/me` answers the calling device with its account's name and email,
+  creation date, plan and stored bytes against its quota. Only the account's own full devices read it: an agent
+  device gets 403, and the answer is never cached. A server without payments has no plan section and takes its quota
+  from the new optional setting `MOSAIC_QUOTA_ACCOUNT_BYTES` (unset is no limit); with payments, every account has no
+  plan until subscriptions arrive. Stored bytes stay 0 until sync stores items.
+- Every sign-in now copies the identity's name and email from Heimdall to the Mosaic account, reading the identity's
+  own record with the token the sign-in returned (`GET /api/persons/{id}`, or `GET /api/scopes/{scopeId}/google-users/{id}`
+  for a Google User). A read that fails keeps the copy the account had and does not fail the sign-in. The migration
+  `AddAccountNameAndEmail` adds the two columns, empty for existing accounts until they next sign in. Neither is ever
+  logged.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).
