@@ -86,6 +86,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<HeimdallJwks>();
         services.AddSingleton<IHeimdallTokenReader, HeimdallTokenReader>();
 
+        // Until Heimdall offers an identity-status endpoint for applications, renewal does not re-check the
+        // identity (UC-05 step 2): see UncheckedIdentityStatusChecker.
+        services.AddSingleton<IIdentityStatusChecker, UncheckedIdentityStatusChecker>();
+
         services.AddScoped<IServiceHealthCheck, HeimdallHealthCheck>();
     }
 

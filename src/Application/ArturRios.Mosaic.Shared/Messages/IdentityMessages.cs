@@ -57,6 +57,13 @@ public static class IdentityMessages
     public const string ResetLinkUnusable = "This link no longer works. Ask for a new one.";
     public const string PasswordResetUnavailable = "Password reset is unavailable right now. Try again later.";
 
+    // UC-05: renewing a device session (FR-AC-10, FR-AC-11). A renewal token that is unknown, already used or expired,
+    // and an identity Heimdall no longer reports active, all end the session alike (AF-01, AF-02); Heimdall unavailable
+    // keeps it (AF-03).
+    public const string SessionRenewed = "This device's session was renewed.";
+    public const string SessionEnded = "This device's session has ended. Sign in again.";
+    public const string RenewalUnavailable = "The session cannot be renewed right now. Try again later.";
+
     // The device signing in with the registration or the sign-in (FR-AC-09).
     public const string DeviceRequired = "The device signing in is missing.";
     public const string DeviceNameTooLong = "The device's name can have at most 100 characters.";

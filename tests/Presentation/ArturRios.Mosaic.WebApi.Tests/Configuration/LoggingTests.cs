@@ -13,7 +13,7 @@ public class LoggingTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         // Arrange
         var logs = new RecordingLoggerProvider();
         var server = StartServer(options => options.LoggerProviders.Add(logs));
-        var token = IssueToken(server);
+        var token = await IssueTokenAsync(server);
 
         // Act
         await server.Client.PostAsync($"/hubs/sync/negotiate?negotiateVersion=1&access_token={token}", null, Token);

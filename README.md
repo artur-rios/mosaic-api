@@ -63,6 +63,8 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
 | `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code) |
 | `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
+| `MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Session renewals, per address (IPv6 per /56), apart from the sign-ins' budget |
+| `MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `10` / `60` | Session renewals, per device session, from any address |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
 | `MOSAIC_LOG_PATH` | No | `logs` | Rolling JSON log files, one per day |
@@ -98,6 +100,13 @@ Heimdall accepts a Google ID token only when it was issued to one of the client 
 `HEIMDALL_GOOGLE_CLIENT_IDS`: list there the Google OAuth clients the apps are built with, the web client
 (`VITE_GOOGLE_CLIENT_ID`, which the Android app also uses) and the desktop client (`VITE_GOOGLE_DESKTOP_CLIENT_ID`,
 for the Windows and Linux apps and the CLI), beside the ids of the other apps that Heimdall serves.
+
+Until Heimdall offers an identity-status endpoint for applications, renewal does not re-check the identity; see
+UC-05. A device session is renewed with its renewal token (`POST /api/sessions/renew`) without asking Heimdall
+whether the identity is still an active User or Scope Admin of the scope (FR-AC-11), so a device stays signed in
+after its identity is deleted, leaves the scope, changes role or has its processing restricted, until its renewal
+token expires (`MOSAIC_AUTH_RENEWAL_TOKEN_DAYS`) or the session ends in Mosaic. The check sits behind one interface
+(`IIdentityStatusChecker`), whose registered implementation, `UncheckedIdentityStatusChecker`, answers "not checked".
 
 ## Build and test
 

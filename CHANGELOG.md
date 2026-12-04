@@ -36,5 +36,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   did not change. A link Heimdall no longer accepts (unknown, used or expired) is 400 "This link no longer works", a
   new password below Heimdall's rules names the field, and Heimdall unavailable is 503. Requests are limited per
   email address and per address.
+- Renewing a device session (UC-05): `POST /api/sessions/renew` exchanges a renewal token for a new access token
+  and a new renewal token, and records the device as active. Renewal tokens are single-use: an unknown token is
+  401, and an already used one, an expired one, or a second renewal racing the first with the same token is 401
+  and ends the session. Until Heimdall offers an identity-status endpoint for applications, renewal does not
+  re-check the identity with Heimdall (README). Renewals are rate-limited with budgets of their own, apart from
+  the sign-ins': per address (`MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS`, 120 a minute) and per
+  device session (`MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS`, 10 a minute), each answering 429
+  with `Retry-After` and keeping the session.
+- Every protected request and hub connection now refuses, with 401, an access token whose device session has
+  ended or whose device is gone, not only a missing or expired one.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

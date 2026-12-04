@@ -6,7 +6,8 @@ using ArturRios.Mosaic.Shared.RateLimiting;
 namespace ArturRios.Mosaic.Infrastructure.RateLimiting;
 
 /// <summary>
-///     <see cref="ITargetRateLimiter" /> as a fixed window per target, in memory, on the server's clock.
+///     <see cref="ITargetRateLimiter" /> as a fixed window per target, in memory, on the server's clock, each scope
+///     spending its budget (<see cref="RateLimitOptions.BudgetOf" />).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -28,6 +29,8 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
 
     public TimeSpan Window => options.Target.Window;
 
+    public TimeSpan WindowOf(string scope) => options.BudgetOf(scope).Window;
+
     /// <summary>How many targets are being tracked, for tests.</summary>
     public int TrackedTargets => _windows.Count;
 
@@ -37,14 +40,14 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
         ArgumentNullException.ThrowIfNull(target);
 
         var now = clock.GetUtcNow();
-        var budget = options.Target;
+        var budget = options.BudgetOf(scope);
 
         if (_windows.Count >= SweepThreshold)
         {
-            Sweep(now, budget.Window);
+            Sweep(now);
         }
 
-        var window = _windows.GetOrAdd(KeyOf(scope, target), _ => new OpenWindow(now));
+        var window = _windows.GetOrAdd(KeyOf(scope, target), _ => new OpenWindow(now, budget.Window));
 
         lock (window)
         {
@@ -65,11 +68,12 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
         }
     }
 
-    private void Sweep(DateTimeOffset now, TimeSpan length)
+    /// <summary>Removes the windows that have ended, each by the length of its own scope's window.</summary>
+    private void Sweep(DateTimeOffset now)
     {
         foreach (var (key, window) in _windows)
         {
-            if (now - window.StartedAt >= length)
+            if (now - window.StartedAt >= window.Length)
             {
                 _windows.TryRemove(key, out _);
             }
@@ -83,9 +87,11 @@ public sealed class TargetRateLimiter(RateLimitOptions options, TimeProvider clo
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
-    private sealed class OpenWindow(DateTimeOffset startedAt)
+    private sealed class OpenWindow(DateTimeOffset startedAt, TimeSpan length)
     {
         public DateTimeOffset StartedAt { get; set; } = startedAt;
+
+        public TimeSpan Length { get; } = length;
 
         public int Count { get; set; }
     }

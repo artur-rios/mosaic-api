@@ -58,7 +58,7 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         var server = StartServer();
 
         // Act
-        var response = await server.Client.SendAsync(NegotiateWith(IssueToken(server)), Token);
+        var response = await server.Client.SendAsync(NegotiateWith(await IssueTokenAsync(server)), Token);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -71,7 +71,8 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         var server = StartServer();
 
         // Act
-        var response = await server.Client.PostAsync($"{Negotiate}&access_token={IssueToken(server)}", null, Token);
+        var response = await server.Client.PostAsync($"{Negotiate}&access_token={await IssueTokenAsync(server)}", null,
+            Token);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -84,7 +85,8 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         var server = StartServer();
 
         // Act
-        var response = await server.Client.GetAsync($"/api/nothing-here?access_token={IssueToken(server)}", Token);
+        var response = await server.Client.GetAsync($"/api/nothing-here?access_token={await IssueTokenAsync(server)}",
+            Token);
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -96,7 +98,7 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         // Arrange
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var server = StartServer(options => options.TimeProvider = clock);
-        var token = IssueToken(server);
+        var token = await IssueTokenAsync(server);
         clock.Advance(TimeSpan.FromMinutes(16));
 
         // Act
@@ -111,11 +113,12 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
     {
         // Arrange
         var server = StartServer();
+        var device = await SignInDeviceAsync(server);
         var token = new JwtHandler().CreateToken(new JwtConfiguration(900, FunctionalFixture.Issuer,
             FunctionalFixture.Audience, FunctionalFixture.PreviousSigningKey, new Dictionary<string, string>
             {
-                ["sub"] = Guid.NewGuid().ToString(),
-                ["account"] = Guid.NewGuid().ToString(),
+                ["sub"] = device.DeviceId.ToString(),
+                ["account"] = device.AccountId.ToString(),
                 ["device_kind"] = "Full",
                 ["token_use"] = "access"
             }));
@@ -132,9 +135,10 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
     {
         // Arrange
         var server = StartServer();
-        var accountId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        await using var connection = Connect(server, IssueToken(server, accountId: accountId, deviceId: deviceId));
+        var device = await SignInDeviceAsync(server);
+        var accountId = device.AccountId;
+        var deviceId = device.DeviceId;
+        await using var connection = Connect(server, device.Access.Token);
         var received = new HashSet<string>();
         connection.On<string>("probe", message =>
         {

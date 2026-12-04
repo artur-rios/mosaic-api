@@ -18,4 +18,10 @@ public interface ITargetRateLimiter
 
     /// <summary>The length of a target's window: how long a refused caller is asked to wait, at most.</summary>
     TimeSpan Window { get; }
+
+    /// <summary>
+    ///     The length of the window of <paramref name="scope" />'s budget: <see cref="Window" />, except for the scopes
+    ///     of <see cref="RateLimitScopes" />, which have their own.
+    /// </summary>
+    TimeSpan WindowOf(string scope);
 }

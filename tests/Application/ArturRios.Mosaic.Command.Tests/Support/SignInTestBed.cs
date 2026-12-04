@@ -29,6 +29,7 @@ public sealed class SignInTestBed
     {
         Limiter.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
         Limiter.Setup(x => x.Window).Returns(TimeSpan.FromMinutes(5));
+        Limiter.Setup(x => x.WindowOf(It.IsAny<string>())).Returns(TimeSpan.FromMinutes(1));
         RenewalTokens.Setup(x => x.Issue()).Returns(Renewal);
         AccessTokens.Setup(x => x.Issue(It.IsAny<DeviceSessionIdentity>())).Returns(Access);
         HeimdallSignsIn(SignedIn(HeimdallToken));

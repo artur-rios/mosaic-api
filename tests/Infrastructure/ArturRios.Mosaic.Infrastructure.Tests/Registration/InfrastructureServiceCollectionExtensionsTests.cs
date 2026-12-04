@@ -76,6 +76,7 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.NotNull(provider.GetRequiredService<IAccessTokenIssuer>());
         Assert.NotNull(provider.GetRequiredService<IRenewalTokenIssuer>());
         Assert.NotNull(provider.GetRequiredService<IHeimdallTokenReader>());
+        Assert.IsType<UncheckedIdentityStatusChecker>(provider.GetRequiredService<IIdentityStatusChecker>());
         Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
         Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
         Assert.Null(scope.ServiceProvider.GetService<IPaddleClient>());
