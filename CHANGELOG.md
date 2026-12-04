@@ -61,5 +61,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   for a Google User). A read that fails keeps the copy the account had and does not fail the sign-in. The migration
   `AddAccountNameAndEmail` adds the two columns, empty for existing accounts until they next sign in. Neither is ever
   logged.
+- Closing the account (UC-08): `DELETE /api/accounts/me` closes the calling device's account after a fresh
+  re-authentication through Heimdall, sent in the body: the password (`{ password }`, signed in under the email the
+  account keeps), then the two-factor challenge it may be answered with (`{ challengeToken, code | recoveryCode }`,
+  to the same endpoint), or a new Google ID token (`{ idToken, nonce }`). The identity Heimdall signs in must be the
+  account's own. The server then cancels the account's subscription (nothing to cancel until billing), deletes every
+  record of the account in one operation (its row cascades to its devices and their sessions, and to every table
+  that belongs to an account), and tells its devices' live connections `DeviceSignedOut` (`{ reason: "AccountClosed" }`)
+  before closing them; its other devices get 401 on their next request. The Heimdall identity stays. A failed
+  re-authentication is 403 (never 401), an agent device 403, an account without a copied email 409, too many attempts
+  429 (counted per account), and Heimdall or the subscription's cancellation unavailable 503: in each case nothing is
+  deleted.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).
