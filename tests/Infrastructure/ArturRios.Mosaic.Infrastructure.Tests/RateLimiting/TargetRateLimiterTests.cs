@@ -99,4 +99,14 @@ public class TargetRateLimiterTests
         // Assert
         Assert.Throws<ArgumentException>(acquiring);
     }
+
+    [UnitFact]
+    public void GivenATargetBudget_WhenItsWindowIsAsked_ThenItIsTheConfiguredOne()
+    {
+        // Act
+        var window = Limiter(windowSeconds: 300).Window;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(300), window);
+    }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
 using ArturRios.Mosaic.Shared.Health;
@@ -17,9 +18,17 @@ public class HeimdallClientTests
 
     private readonly RecordingLoggerProvider _logs = new();
 
+    private static readonly Guid s_scope = Guid.Parse(TestSettings.ScopeId);
+
     private HeimdallClient Client(StubHandler handler) =>
         new(new HttpClient(handler) { BaseAddress = new Uri("http://heimdall.test/") },
+            new HeimdallOptions { ScopeId = s_scope },
             new LoggerFactory([_logs]).CreateLogger<HeimdallClient>());
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static JsonElement BodyOf(StubHandler handler) =>
+        JsonDocument.Parse(handler.RequestBodies.Single()!).RootElement;
 
     private Task<HeimdallResult<Answer>> Send(StubHandler handler) =>
         Client(handler).SendAsync<Answer>(HttpMethod.Post, "api/auth/login", new { password = SecretInBody }, "login",
@@ -220,6 +229,121 @@ public class HeimdallClientTests
 
         // Assert
         Assert.Throws<ArgumentException>(making);
+    }
+
+    [UnitFact]
+    public async Task GivenAnInvitationCode_WhenChecked_ThenItIsSentInMosaicsScopeAndTheAnswerIsRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"valid":true,"expiresAt":"2026-12-10T00:00:00Z"},"messages":[],"errors":[],"success":true}""");
+
+        // Act
+        var result = await Client(handler).CheckInvitationAsync("ABCD-EFGH-IJKL", Token);
+
+        // Assert
+        Assert.Equal(200, result.StatusCode);
+        Assert.True(result.Body!.Data!.Valid);
+        Assert.Equal(HttpMethod.Post, handler.Requests[0].Method);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/invitations/check"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("ABCD-EFGH-IJKL", body.GetProperty("code").GetString());
+        Assert.Equal(s_scope, body.GetProperty("scopeId").GetGuid());
+    }
+
+    [UnitFact]
+    public async Task GivenARegistration_WhenRelayed_ThenItIsSentInMosaicsScopeAndTheNewIdentityIsRead()
+    {
+        // Arrange
+        var person = Guid.NewGuid();
+        var handler = new StubHandler(HttpStatusCode.Created,
+            $$"""{"data":{"personId":"{{person}}"},"messages":["Your account is ready. You can sign in now."],"errors":[]}""");
+        var request = new HeimdallRegistrationRequest("Ada", "ada@example.com", SecretInBody, "ABCD-EFGH-IJKL");
+
+        // Act
+        var result = await Client(handler).RegisterAsync(request, Token);
+
+        // Assert
+        Assert.Equal(201, result.StatusCode);
+        Assert.Equal(person, result.Body!.Data!.PersonId);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/register"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("Ada", body.GetProperty("name").GetString());
+        Assert.Equal("ada@example.com", body.GetProperty("email").GetString());
+        Assert.Equal(SecretInBody, body.GetProperty("password").GetString());
+        Assert.Equal("ABCD-EFGH-IJKL", body.GetProperty("invitationCode").GetString());
+        Assert.Equal(s_scope, body.GetProperty("scopeId").GetGuid());
+    }
+
+    [UnitFact]
+    public async Task GivenASignIn_WhenRelayed_ThenItIsSentInMosaicsScopeAndTheTokenIsRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"data":{"token":"a.b.c","expiresAt":"2026-12-04T13:00:00Z","requiresTwoFactor":false,"processingRestricted":false}}""");
+
+        // Act
+        var result = await Client(handler).SignInAsync("ada@example.com", SecretInBody, Token);
+
+        // Assert
+        Assert.Equal(new HeimdallSignIn("a.b.c", false, false), result.Body!.Data);
+        Assert.Equal(new Uri("http://heimdall.test/api/auth/login"), handler.Requests[0].RequestUri);
+        var body = BodyOf(handler);
+        Assert.Equal("ada@example.com", body.GetProperty("email").GetString());
+        Assert.Equal(SecretInBody, body.GetProperty("password").GetString());
+        Assert.Equal(s_scope, body.GetProperty("scopeId").GetGuid());
+    }
+
+    [UnitFact]
+    public async Task GivenAnErrorEnvelope_WhenRelayed_ThenItsErrorsAreRead()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Conflict,
+            """{"data":null,"errors":["This address already has an account. Sign in instead."]}""");
+        var request = new HeimdallRegistrationRequest("Ada", "ada@example.com", SecretInBody, "ABCD-EFGH-IJKL");
+
+        // Act
+        var result = await Client(handler).RegisterAsync(request, Token);
+
+        // Assert
+        Assert.Equal(409, result.StatusCode);
+        Assert.Null(result.Body!.Data);
+        Assert.Equal(["This address already has an account. Sign in instead."], result.Body.ErrorList);
+    }
+
+    [UnitFact]
+    public void GivenAnEnvelopeWithoutErrors_WhenItsErrorsAreRead_ThenThereAreNone()
+    {
+        // Arrange
+        var answer = new HeimdallAnswer<HeimdallInvitationCheck>(new HeimdallInvitationCheck(true));
+
+        // Act
+        var errors = answer.ErrorList;
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    [UnitFact]
+    public async Task GivenHeimdallRefusesForTooManyAttempts_WhenSent_ThenItsRetryAfterIsKept()
+    {
+        // Arrange
+        var handler = new StubHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("""{"data":null,"errors":["Too many requests."]}""")
+            };
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(42));
+            return Task.FromResult(response);
+        });
+
+        // Act
+        var result = await Client(handler).CheckInvitationAsync("ABCD-EFGH-IJKL", Token);
+
+        // Assert
+        Assert.Equal(429, result.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(42), result.RetryAfter);
     }
 
     private sealed class BrokenStream : Stream

@@ -15,11 +15,22 @@ namespace ArturRios.Mosaic.Data.Configuration;
 /// </remarks>
 public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
 {
+    public DbSet<Account> Accounts { get; init; }
+
+    public DbSet<Device> Devices { get; init; }
+
+    public DbSet<DeviceSession> DeviceSessions { get; init; }
+
     public DbSet<PaddleNotification> PaddleNotifications { get; init; }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.UseSnakeCaseNamingConvention();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Account>().Configure();
+        modelBuilder.Entity<Device>().Configure();
+        modelBuilder.Entity<DeviceSession>().Configure();
         modelBuilder.Entity<PaddleNotification>().Configure();
+    }
 }

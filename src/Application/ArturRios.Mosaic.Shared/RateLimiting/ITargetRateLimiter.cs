@@ -15,4 +15,7 @@ public interface ITargetRateLimiter
     /// </summary>
     /// <remarks>Targets are compared ignoring case and surrounding white space, and are kept only in memory.</remarks>
     bool TryAcquire(string scope, string target);
+
+    /// <summary>The length of a target's window: how long a refused caller is asked to wait, at most.</summary>
+    TimeSpan Window { get; }
 }

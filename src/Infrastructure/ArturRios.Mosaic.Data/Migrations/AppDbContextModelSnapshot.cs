@@ -22,6 +22,168 @@ namespace ArturRios.Mosaic.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Account", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("HeimdallIdentityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("heimdall_identity_id");
+
+                    b.Property<long>("NextRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("next_revision");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_id");
+
+                    b.Property<long>("StoredBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stored_bytes");
+
+                    b.Property<DateTimeOffset?>("VaultDeletesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vault_deletes_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_account");
+
+                    b.HasIndex("HeimdallIdentityId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_account_heimdall_identity_id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_account_public_id");
+
+                    b.ToTable("account", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Client")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("client");
+
+                    b.Property<byte[]>("EncryptionPublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("encryption_public_key");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("LastActiveAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_active_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("platform");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_id");
+
+                    b.Property<DateTimeOffset>("SignedInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_in_at");
+
+                    b.Property<byte[]>("SigningPublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("signing_public_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_device");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_device_account_id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_device_public_id");
+
+                    b.ToTable("device", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.DeviceSession", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("DeviceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("RenewalExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("renewal_expires_at");
+
+                    b.Property<byte[]>("RenewalTokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("renewal_token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_device_session");
+
+                    b.HasIndex("DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_device_session_device_id");
+
+                    b.HasIndex("RenewalTokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_device_session_renewal_token_hash");
+
+                    b.ToTable("device_session", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PaddleNotification", b =>
                 {
                     b.Property<long>("Id")
@@ -58,6 +220,41 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasDatabaseName("ix_paddle_notification_notification_id");
 
                     b.ToTable("paddle_notification", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithMany("Devices")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_device_account_account_id");
+
+                    b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.DeviceSession", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Device", "Device")
+                        .WithOne("Session")
+                        .HasForeignKey("ArturRios.Mosaic.Domain.Entities.DeviceSession", "DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_device_session_device_device_id");
+
+                    b.Navigation("Device");
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Account", b =>
+                {
+                    b.Navigation("Devices");
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
+                {
+                    b.Navigation("Session")
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

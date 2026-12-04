@@ -60,6 +60,7 @@ services:
       HEIMDALL_GOOGLE_CLIENT_IDS: ${HEIMDALL_GOOGLE_CLIENT_IDS:-}
       HEIMDALL_PASSWORD_RESET_URL: ${HEIMDALL_PASSWORD_RESET_URL:-}
       HEIMDALL_REGISTRATION_INVITATION_URL: ${HEIMDALL_REGISTRATION_INVITATION_URL:-}
+      HEIMDALL_TRUSTED_CALLER_KEYS: ${MOSAIC_HEIMDALL_CALLER_KEY:-}
     volumes:
       - heimdall-logs:/app/logs
     ports:
@@ -90,6 +91,11 @@ services:
       MOSAIC_STORAGE_PATH: /data/storage
       MOSAIC_HEIMDALL_BASE_URL: http://heimdall:8080/
       MOSAIC_HEIMDALL_SCOPE_ID: ${MOSAIC_HEIMDALL_SCOPE_ID:?set MOSAIC_HEIMDALL_SCOPE_ID in .env to the Mosaic scope's id in Heimdall}
+      # Heimdall's tokens, checked against the keys it publishes; its issuer and audience are set above.
+      MOSAIC_HEIMDALL_JWKS_URL: http://heimdall:8080/.well-known/jwks.json
+      MOSAIC_HEIMDALL_TOKEN_ISSUER: heimdall
+      MOSAIC_HEIMDALL_TOKEN_AUDIENCE: heimdall
+      MOSAIC_HEIMDALL_CALLER_KEY: ${MOSAIC_HEIMDALL_CALLER_KEY:-}
       MOSAIC_AUTH_SIGNING_KEY: ${MOSAIC_AUTH_SIGNING_KEY:?set MOSAIC_AUTH_SIGNING_KEY in .env}
       MOSAIC_AUTH_SIGNING_KEY_PREVIOUS: ${MOSAIC_AUTH_SIGNING_KEY_PREVIOUS:-}
       MOSAIC_AUTH_ISSUER: ${MOSAIC_AUTH_ISSUER:-mosaic}

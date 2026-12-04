@@ -1,5 +1,6 @@
 using ArturRios.Mediator.Query;
 using ArturRios.Mediator.Query.Interfaces;
+using ArturRios.Mosaic.Query.Handlers;
 using ArturRios.Mosaic.Query.HealthChecks;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
@@ -24,6 +25,8 @@ public class QueryServiceCollectionExtensionsTests
         // Assert
         Assert.Contains(services, d => d.ServiceType == typeof(QueryMediator));
         Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<GetHealthReportQuery, HealthReportQueryOutput>));
+        Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<CheckInvitationQuery, CheckInvitationQueryOutput>)
+                                       && d.ImplementationType == typeof(CheckInvitationQueryHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(IServiceHealthCheck)
                                        && d.ImplementationType == typeof(DatabaseHealthCheck));
     }
