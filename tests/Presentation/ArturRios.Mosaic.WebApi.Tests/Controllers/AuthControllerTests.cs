@@ -18,7 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
 /// <summary>
-///     UC-01 and UC-02, end to end on the server: the app's side is played by the tests' requests, Heimdall's by
+///     UC-01, UC-02 and UC-03, end to end on the server: the app's side is played by the tests' requests, Heimdall's by
 ///     <see cref="FakeHeimdall" />, and the account, the device and its session land in the real database.
 /// </summary>
 public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fixture)
@@ -28,6 +28,7 @@ public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fix
     private const string SignInRoute = "/api/auth/login";
     private const string VerifyRoute = "/api/auth/2fa/verify";
     private const string ResendRoute = "/api/auth/2fa/challenge/resend";
+    private const string GoogleRoute = "/api/auth/google";
     private const string Password = "correct horse battery staple";
     private const string CallerKey = "functional-tests-heimdall-trusted-caller-key";
 
@@ -858,6 +859,246 @@ public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fix
         // Assert
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
         Assert.Empty(Heimdall.Requests);
+    }
+
+    private static string NewGoogleSubject() => Guid.NewGuid().ToString("N");
+
+    private static Dictionary<string, object?> GoogleSignIn(string idToken, string? nonce = null,
+        string? invitationCode = null) => new()
+        {
+            ["idToken"] = idToken,
+            ["nonce"] = nonce,
+            ["invitationCode"] = invitationCode,
+            ["device"] = Device()
+        };
+
+    [FunctionalFact]
+    public async Task GivenAGoogleAccountWithAnInvitation_WhenItSignsInForTheFirstTime_ThenTheAccountDeviceAndSessionAreCreated()
+    {
+        // Arrange
+        var server = Start();
+        var subject = NewGoogleSubject();
+        var email = NewEmail();
+        var token = Heimdall.GoogleIdToken(subject, email, nonce: "the-apps-nonce");
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(token, "the-apps-nonce", FakeHeimdall.ValidCode));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(IdentityMessages.SignedIn, body.GetProperty("messages")[0].GetString());
+        var data = body.GetProperty("data");
+        Assert.False(data.GetProperty("hasVault").GetBoolean());
+        var identity = Heimdall.GoogleUserOf(subject)!.Value;
+        var account = await QueryDatabaseAsync(server, database => database.Accounts
+            .Include(x => x.Devices).ThenInclude(x => x.Session)
+            .SingleAsync(x => x.HeimdallIdentityId == identity, Token));
+        var device = Assert.Single(account.Devices);
+        Assert.Equal(account.PublicId, data.GetProperty("accountId").GetGuid());
+        Assert.Equal(device.PublicId, data.GetProperty("deviceId").GetGuid());
+        Assert.Equal(DeviceKind.Full, device.Kind);
+        var renewal = data.GetProperty("renewalToken").GetString()!;
+        Assert.Equal(RenewalTokens.HashOf(renewal), device.Session.RenewalTokenHash);
+        var accessToken = data.GetProperty("accessToken").GetString()!;
+
+        var sent = Assert.Single(Heimdall.Requests);
+        Assert.Equal(GoogleRoute, sent.Path);
+        Assert.Equal(FakeHeimdall.ScopeId.ToString(), sent.Body.GetProperty("scopeId").GetString());
+        Assert.Equal(token, sent.Body.GetProperty("idToken").GetString());
+        Assert.Equal("the-apps-nonce", sent.Body.GetProperty("nonce").GetString());
+        Assert.Equal(FakeHeimdall.ValidCode, sent.Body.GetProperty("invitationCode").GetString());
+        NothingSecretWasLogged(token, subject, email, "the-apps-nonce", renewal, accessToken);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAGoogleAccountThatAlreadyHasAnAccount_WhenItSignsInAnotherDevice_ThenTheDeviceJoinsThatAccount()
+    {
+        // Arrange
+        var server = Start();
+        var subject = NewGoogleSubject();
+        var email = NewEmail();
+        await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(subject, email), invitationCode: FakeHeimdall.ValidCode));
+        var identity = Heimdall.GoogleUserOf(subject)!.Value;
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute, GoogleSignIn(Heimdall.GoogleIdToken(subject, email)));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(accounts, await AccountsAsync(server));
+        Assert.Equal(2, await DevicesOfAsync(server, identity));
+        var accountId = await QueryDatabaseAsync(server, database => database.Accounts
+            .Where(x => x.HeimdallIdentityId == identity).Select(x => x.PublicId).SingleAsync(Token));
+        Assert.Equal(accountId, body.GetProperty("data").GetProperty("accountId").GetGuid());
+    }
+
+    [FunctionalFact]
+    public async Task GivenANewGoogleAccountWithoutAnInvitation_WhenItSignsIn_ThenItIs403InviteOnlyAndNothingIsCreated()
+    {
+        // Arrange
+        var server = Start();
+        var accounts = await AccountsAsync(server);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(NewGoogleSubject(), NewEmail())));
+        var (badCodeStatus, badCodeBody, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(NewGoogleSubject(), NewEmail()), invitationCode: "WRONG-CODE"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal([IdentityMessages.InviteOnly], Errors(body));
+        Assert.Equal(HttpStatusCode.Forbidden, badCodeStatus);
+        Assert.Equal([IdentityMessages.InviteOnly], Errors(badCodeBody));
+        Assert.Equal(accounts, await AccountsAsync(server));
+        Assert.DoesNotContain(FakeHeimdall.InvitationOnlyMessage, body.ToString());
+    }
+
+    [FunctionalFact]
+    public async Task GivenAGoogleTokenAlreadyUsedOrForAnotherNonce_WhenSignedIn_ThenItIs401AndTheAppTriesAgain()
+    {
+        // Arrange
+        var server = Start();
+        var subject = NewGoogleSubject();
+        var email = NewEmail();
+        Heimdall.AddGoogleUser(subject);
+        var used = Heimdall.GoogleIdToken(subject, email);
+        await PostAsync(server, GoogleRoute, GoogleSignIn(used));
+
+        // Act
+        var (usedStatus, usedBody, _) = await PostAsync(server, GoogleRoute, GoogleSignIn(used));
+        var (nonceStatus, nonceBody, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(subject, email, nonce: "Google's"), nonce: "the app's"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, usedStatus);
+        Assert.Equal([IdentityMessages.GoogleSignInFailed], Errors(usedBody));
+        Assert.Equal(HttpStatusCode.Unauthorized, nonceStatus);
+        Assert.Equal([IdentityMessages.GoogleSignInFailed], Errors(nonceBody));
+    }
+
+    [FunctionalFact]
+    public async Task GivenATokenThatIsNotAGoogleIdToken_WhenSignedIn_ThenItIs401AndHeimdallIsNotAsked()
+    {
+        // Arrange
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute, GoogleSignIn("not-a-google-token"));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal([IdentityMessages.GoogleSignInFailed], Errors(body));
+        Assert.Empty(Heimdall.Requests);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheEmailOfAPasswordIdentity_WhenANewGoogleAccountSignsIn_ThenItIs409SignInWithThePassword()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(NewGoogleSubject(), email), invitationCode: FakeHeimdall.ValidCode));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal([IdentityMessages.GoogleEmailHasPassword], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAGoogleAccountWhoseEmailGoogleHasNotVerified_WhenItSignsUp_ThenItIs403VerifyItFirst()
+    {
+        // Arrange
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute, GoogleSignIn(
+            Heimdall.GoogleIdToken(NewGoogleSubject(), NewEmail(), emailVerified: false),
+            invitationCode: FakeHeimdall.ValidCode));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal([IdentityMessages.GoogleEmailUnverified], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenGoogleSignInTurnedOffForMosaicsScope_WhenSignedIn_ThenItIs503SignInUnavailable()
+    {
+        // Arrange
+        Heimdall.GoogleSignInEnabled = false;
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(NewGoogleSubject(), NewEmail())));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([IdentityMessages.SignInUnavailable], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallFailing_WhenSignedInWithGoogle_ThenItIs503SignInUnavailable()
+    {
+        // Arrange
+        Heimdall.GoogleAnswer = () => Results.StatusCode(StatusCodes.Status500InternalServerError);
+        var server = Start();
+
+        // Act
+        var (status, body, _) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(NewGoogleSubject(), NewEmail())));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal([IdentityMessages.SignInUnavailable], Errors(body));
+    }
+
+    [FunctionalFact]
+    public async Task GivenTooManyAttemptsForOneGoogleAccount_WhenItSignsInAgain_ThenItIs429WithAWait()
+    {
+        // Arrange
+        var server = Start();
+        var subject = NewGoogleSubject();
+        var email = NewEmail();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await PostAsync(server, GoogleRoute, GoogleSignIn(Heimdall.GoogleIdToken(subject, email)));
+        }
+
+        // Act
+        var (status, body, response) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(subject, email), invitationCode: FakeHeimdall.ValidCode));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal([IdentityMessages.TooManyAttempts], Errors(body));
+        Assert.Equal(TimeSpan.FromSeconds(300), response.Headers.RetryAfter!.Delta);
+        Assert.Equal(5, Heimdall.RequestsTo(GoogleRoute));
+    }
+
+    [FunctionalFact]
+    public async Task GivenHeimdallRefusingForTooManyAttempts_WhenSignedInWithGoogle_ThenItIs429WithHeimdallsWait()
+    {
+        // Arrange
+        Heimdall.GoogleAnswer = () => new RetryAfterResult(
+            FakeHeimdall.Errors(StatusCodes.Status429TooManyRequests, "Too many requests."), 17);
+        var server = Start();
+
+        // Act
+        var (status, _, response) = await PostAsync(server, GoogleRoute,
+            GoogleSignIn(Heimdall.GoogleIdToken(NewGoogleSubject(), NewEmail())));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, status);
+        Assert.Equal(TimeSpan.FromSeconds(17), response.Headers.RetryAfter!.Delta);
     }
 
     /// <summary>An answer with a <c>Retry-After</c> header, as Heimdall's 429s carry.</summary>

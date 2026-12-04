@@ -33,6 +33,9 @@ public class CommandServiceCollectionExtensionsTests
             d.ServiceType == typeof(ICommandHandlerAsync<SignInCommand, SignInCommandOutput>)
             && d.ImplementationType == typeof(SignInCommandHandler));
         Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<GoogleSignInCommand, SignInCommandOutput>)
+            && d.ImplementationType == typeof(GoogleSignInCommandHandler));
+        Assert.Contains(services, d =>
             d.ServiceType == typeof(ICommandHandlerAsync<VerifyTwoFactorCommand, SignInCommandOutput>)
             && d.ImplementationType == typeof(VerifyTwoFactorCommandHandler));
         Assert.Contains(services, d =>

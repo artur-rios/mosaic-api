@@ -36,6 +36,14 @@ public interface IHeimdallClient
         CancellationToken cancellationToken);
 
     /// <summary>
+    ///     Signs a Google account in to Mosaic's scope, creating its identity on first use with an invitation code
+    ///     (FR-AC-05): <c>POST api/auth/google</c>. Heimdall answers with a full token, as a sign-in does; a Google
+    ///     identity is never challenged for a second factor.
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> GoogleSignInAsync(HeimdallGoogleSignInRequest request,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     ///     Asks Heimdall to email a new code for a sign-in's challenge (FR-AC-04):
     ///     <c>POST api/auth/2fa/challenge/resend</c>. Heimdall answers alike whether or not a code went out.
     /// </summary>

@@ -33,6 +33,7 @@ public sealed class SignInTestBed
         AccessTokens.Setup(x => x.Issue(It.IsAny<DeviceSessionIdentity>())).Returns(Access);
         HeimdallSignsIn(SignedIn(HeimdallToken));
         HeimdallVerifies(SignedIn(HeimdallToken));
+        HeimdallSignsInWithGoogle(SignedIn(HeimdallToken));
         TokenReads(HeimdallTokenReading.Trusted(new HeimdallIdentity(Person, HeimdallRole.User)));
     }
 
@@ -60,6 +61,10 @@ public sealed class SignInTestBed
 
     public void HeimdallVerifies(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>
         Heimdall.Setup(x => x.VerifyTwoFactorAsync(It.IsAny<HeimdallTwoFactorRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+
+    public void HeimdallSignsInWithGoogle(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>
+        Heimdall.Setup(x => x.GoogleSignInAsync(It.IsAny<HeimdallGoogleSignInRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
     public void TokenReads(HeimdallTokenReading reading) =>
@@ -96,7 +101,9 @@ public sealed class SignInTestBed
             foreach (var secret in new[]
                      {
                          SignInCommands.Email, SignInCommands.Password, SignInCommands.ChallengeToken,
-                         SignInCommands.Code, SignInCommands.RecoveryCode, HeimdallToken, Renewal.Token, Access.Token,
+                         SignInCommands.Code, SignInCommands.RecoveryCode, SignInCommands.GoogleIdToken(),
+                         SignInCommands.GoogleSubject, SignInCommands.Nonce, SignInCommands.InvitationCode,
+                         HeimdallToken, Renewal.Token, Access.Token,
                          RegisterCommands.EncryptionKey, Person.ToString()
                      })
             {

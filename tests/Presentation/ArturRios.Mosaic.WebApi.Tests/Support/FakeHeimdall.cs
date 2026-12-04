@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using ArturRios.Jwt;
 using Microsoft.AspNetCore.Builder;
@@ -11,14 +12,17 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 
 /// <summary>
 ///     A stand-in for Heimdall on a real local port, since the server reaches Heimdall over HTTP. It answers the
-///     readiness probe, publishes an ES256 key set, and plays Heimdall's invitation check, registration, sign-in and
-///     two-factor challenges in one scope, with Heimdall's own messages, the way its contract describes them.
+///     readiness probe, publishes an ES256 key set, and plays Heimdall's invitation check, registration, sign-in,
+///     two-factor challenges and Google sign-in in one scope, with Heimdall's own messages, the way its contract
+///     describes them.
 /// </summary>
 /// <remarks>
 ///     A test can replace an endpoint's answer (<see cref="RegisterAnswer" />, <see cref="SignInAnswer" />,
 ///     <see cref="CheckAnswer" />, <see cref="VerifyAnswer" />, <see cref="ResendAnswer" />) to play Heimdall failing;
 ///     <see cref="Reset" /> puts everything back. An identity added with a two-factor code is answered with a
-///     challenge, which <see cref="TwoFactorCode" />, or <see cref="RecoveryCode" /> once, completes.
+///     challenge, which <see cref="TwoFactorCode" />, or <see cref="RecoveryCode" /> once, completes. Google plays no
+///     part: <see cref="GoogleIdToken" /> makes the ID tokens Google would issue, which the Google sign-in accepts
+///     once each, as Heimdall's does (FR-GO-21 there).
 /// </remarks>
 public sealed class FakeHeimdall : IAsyncDisposable
 {
@@ -40,6 +44,11 @@ public sealed class FakeHeimdall : IAsyncDisposable
     public const string ChallengeInvalidMessage = "The two-factor challenge is invalid or has expired. Log in again.";
     public const string FactorInvalidMessage = "The code or recovery code is missing, incorrect, or already used.";
     public const string ChallengeCodeResentMessage = "If the challenge is still valid, a new code has been sent.";
+    public const string GoogleAuthenticationFailedMessage = "Google authentication failed.";
+    public const string GoogleSignInUnavailableMessage = "Google sign-in is not available for this scope.";
+    public const string GoogleEmailNotVerifiedMessage = "Google sign-up requires a verified email address.";
+    public const string InvitationOnlyMessage = "This scope accepts registrations by invitation only.";
+    public const string EmailAlreadyExistsMessage = "A person with this email already exists.";
 
     /// <summary>The code an identity with two-factor authentication answers its challenges with.</summary>
     public const string TwoFactorCode = "246810";
@@ -58,6 +67,9 @@ public sealed class FakeHeimdall : IAsyncDisposable
     private readonly ConcurrentDictionary<string, Guid> _challenges = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, bool> _spentRecoveryCodes = new();
     private readonly ConcurrentDictionary<string, bool> _usedCodes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, GoogleClaims> _googleTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _spentGoogleTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Guid> _googleUsers = new(StringComparer.Ordinal);
     private WebApplication? _app;
 
     public FakeHeimdall() => _key = JwtKey.FromEcPrivateKeyPem(_ec.ExportPkcs8PrivateKeyPem());
@@ -81,6 +93,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
     /// <summary>Replaces the answer to a request for a new email code.</summary>
     public Func<IResult>? ResendAnswer { get; set; }
 
+    /// <summary>Replaces the Google sign-in's answer.</summary>
+    public Func<IResult>? GoogleAnswer { get; set; }
+
+    /// <summary>Whether Google Sign-In is turned on for Mosaic's scope (UC-24 there).</summary>
+    public bool GoogleSignInEnabled { get; set; } = true;
+
     /// <summary>The requests Heimdall received on its auth endpoints: path, headers and JSON body.</summary>
     public ConcurrentQueue<(string Path, IHeaderDictionary Headers, JsonElement Body)> Requests { get; } = new();
 
@@ -99,6 +117,36 @@ public sealed class FakeHeimdall : IAsyncDisposable
         _people[email] = (password, id, twoFactor);
 
         return id;
+    }
+
+    /// <summary>The Google User Heimdall holds for the Google account <paramref name="subject" />, if any.</summary>
+    public Guid? GoogleUserOf(string subject) => _googleUsers.TryGetValue(subject, out var id) ? id : null;
+
+    /// <summary>A Google User that signed up before, for the Google account <paramref name="subject" />.</summary>
+    public Guid AddGoogleUser(string subject)
+    {
+        var id = Guid.NewGuid();
+        _googleUsers[subject] = id;
+
+        return id;
+    }
+
+    /// <summary>
+    ///     An ID token Google would issue for the Google account <paramref name="subject" />, with the
+    ///     <paramref name="nonce" /> the app asked it for: a JWT's shape, whose claims mosaic-api can read but not trust.
+    /// </summary>
+    public string GoogleIdToken(string subject, string email, bool emailVerified = true, string? nonce = null)
+    {
+        static string Encode(object value) =>
+            Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value)).TrimEnd('=').Replace('+', '-')
+                .Replace('/', '_');
+
+        var token = string.Join('.', Encode(new { alg = "RS256", kid = "google-key" }),
+            Encode(new { sub = subject, email, email_verified = emailVerified, nonce, jti = Guid.NewGuid() }),
+            Convert.ToBase64String(Encoding.UTF8.GetBytes("google's signature")));
+        _googleTokens[token] = new GoogleClaims(subject, email, emailVerified, nonce);
+
+        return token;
     }
 
     /// <summary>Lets every outstanding challenge expire.</summary>
@@ -130,10 +178,15 @@ public sealed class FakeHeimdall : IAsyncDisposable
         SignInAnswer = null;
         VerifyAnswer = null;
         ResendAnswer = null;
+        GoogleAnswer = null;
+        GoogleSignInEnabled = true;
         _people.Clear();
         _challenges.Clear();
         _spentRecoveryCodes.Clear();
         _usedCodes.Clear();
+        _googleTokens.Clear();
+        _spentGoogleTokens.Clear();
+        _googleUsers.Clear();
         Requests.Clear();
     }
 
@@ -175,6 +228,13 @@ public sealed class FakeHeimdall : IAsyncDisposable
             await ReadAsync(context, "/api/auth/2fa/challenge/resend");
 
             return ResendAnswer?.Invoke() ?? Data(null, StatusCodes.Status200OK, ChallengeCodeResentMessage);
+        });
+
+        _app.MapPost("/api/auth/google", async (HttpContext context) =>
+        {
+            var body = await ReadAsync(context, "/api/auth/google");
+
+            return GoogleAnswer?.Invoke() ?? GoogleSignIn(body);
         });
 
         await _app.StartAsync();
@@ -300,6 +360,56 @@ public sealed class FakeHeimdall : IAsyncDisposable
         return SignedIn(personId);
     }
 
+    /// <summary>UC-25 there, in its order: the token, the scope, then a sign-up's verified address, code and address.</summary>
+    private IResult GoogleSignIn(JsonElement body)
+    {
+        var token = Text(body, "idToken") ?? string.Empty;
+        var nonce = Text(body, "nonce");
+
+        if (!_googleTokens.TryGetValue(token, out var claims)
+            || (!string.IsNullOrEmpty(nonce) && claims.Nonce != nonce)
+            || !_spentGoogleTokens.TryAdd(token, true))
+        {
+            return Errors(StatusCodes.Status401Unauthorized, GoogleAuthenticationFailedMessage);
+        }
+
+        if (!InScope(body) || !GoogleSignInEnabled)
+        {
+            return Errors(StatusCodes.Status403Forbidden, GoogleSignInUnavailableMessage);
+        }
+
+        if (_googleUsers.TryGetValue(claims.Subject, out var existing))
+        {
+            return SignedIn(existing);
+        }
+
+        if (!claims.EmailVerified)
+        {
+            return Errors(StatusCodes.Status403Forbidden, GoogleEmailNotVerifiedMessage);
+        }
+
+        var code = Text(body, "invitationCode");
+
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return Errors(StatusCodes.Status403Forbidden, InvitationOnlyMessage);
+        }
+
+        if (code != ValidCode || _usedCodes.ContainsKey(ValidCode))
+        {
+            return Errors(StatusCodes.Status400BadRequest, InvalidCodeMessage);
+        }
+
+        if (_people.ContainsKey(claims.Email))
+        {
+            return Errors(StatusCodes.Status409Conflict, EmailAlreadyExistsMessage);
+        }
+
+        _usedCodes[ValidCode] = true;
+
+        return SignedIn(AddGoogleUser(claims.Subject));
+    }
+
     private IResult SignedIn(Guid personId) => Data(new
     {
         token = SignToken(UserClaims(personId)),
@@ -310,6 +420,8 @@ public sealed class FakeHeimdall : IAsyncDisposable
         availableMethods = Array.Empty<string>(),
         processingRestricted = false
     });
+
+    private sealed record GoogleClaims(string Subject, string Email, bool EmailVerified, string? Nonce);
 
     public async ValueTask DisposeAsync()
     {

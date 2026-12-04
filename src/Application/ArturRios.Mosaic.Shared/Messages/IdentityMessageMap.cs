@@ -21,6 +21,10 @@ public static class IdentityMessageMap
         [IdentityMessages.CodeWrong] = HttpStatusCodes.Unauthorized,
         [IdentityMessages.ChallengeExpired] = HttpStatusCodes.Unauthorized,
         [IdentityMessages.CodeResent] = HttpStatusCodes.Ok,
+        [IdentityMessages.GoogleSignInFailed] = HttpStatusCodes.Unauthorized,
+        [IdentityMessages.InviteOnly] = HttpStatusCodes.Forbidden,
+        [IdentityMessages.GoogleEmailHasPassword] = HttpStatusCodes.Conflict,
+        [IdentityMessages.GoogleEmailUnverified] = HttpStatusCodes.Forbidden,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests
     };
 }

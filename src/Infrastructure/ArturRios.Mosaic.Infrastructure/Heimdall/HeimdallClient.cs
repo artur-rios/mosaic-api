@@ -34,6 +34,7 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
     public const string SignInPath = "api/auth/login";
     public const string VerifyTwoFactorPath = "api/auth/2fa/verify";
     public const string ResendTwoFactorCodePath = "api/auth/2fa/challenge/resend";
+    public const string GoogleSignInPath = "api/auth/google";
 
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -98,6 +99,21 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         return SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, VerifyTwoFactorPath,
             new { challengeToken = request.ChallengeToken, code = request.Code, recoveryCode = request.RecoveryCode },
             "two-factor verification", cancellationToken);
+    }
+
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> GoogleSignInAsync(HeimdallGoogleSignInRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, GoogleSignInPath,
+            new
+            {
+                scopeId = options.ScopeId,
+                idToken = request.IdToken,
+                nonce = request.Nonce,
+                invitationCode = request.InvitationCode
+            }, "Google sign-in", cancellationToken);
     }
 
     public Task<HeimdallResult<HeimdallAnswer<object>>> ResendTwoFactorCodeAsync(string challengeToken,

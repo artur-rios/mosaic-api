@@ -97,6 +97,27 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
         ExecuteAsync<SignInCommand, SignInCommandOutput>(command);
 
     /// <summary>
+    ///     <c>POST /api/auth/google</c> (UC-03 steps 2–4, FR-AC-05, FR-AC-08, FR-AC-09): signs the device in with a
+    ///     Google ID token, registering the identity on its first sign-in with the invitation code; 200 with its device
+    ///     session.
+    /// </summary>
+    [HttpPost]
+    [Route("google")]
+    [AllowAnonymous]
+    [RequestSizeLimit(MaximumBodyBytes)]
+    [EnableRateLimiting(RateLimitingConfiguration.AnonymousAddressPolicy)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<SignInCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    public Task<IActionResult> GoogleSignIn([FromBody] GoogleSignInCommand? command) =>
+        ExecuteAsync<GoogleSignInCommand, SignInCommandOutput>(command);
+
+    /// <summary>
     ///     <c>POST /api/auth/2fa/verify</c> (UC-02 AF-01, FR-AC-04, FR-AC-09): answers a sign-in's challenge with a
     ///     code or a recovery code; 200 with the device session.
     /// </summary>
