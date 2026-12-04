@@ -119,5 +119,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS`, default 60 / 60).
 - The migration `AddPairings` adds the `pairing`, `pairing_key` and `device_key_grant` tables, which cascade from
   the account (and from the device that opened a pairing or holds a grant), so closing the account deletes them.
+- Changing the vault passphrase (UC-12): `PUT /api/vault/passphrase-envelope` replaces the calling device's account's
+  passphrase envelope with `{ passphraseEnvelope, replacedWrappedKey }`: the new envelope (`{ wrappedKey, salt,
+  opsLimit, memLimit }`, checked as a vault's creation checks it) and the wrapped key of the envelope the device read
+  and opened with the current passphrase. It is replaced only while it still holds that key: an envelope replaced
+  meanwhile, by another device changing the passphrase at the same moment included, is 409 and nothing changes, so the
+  device asks for the passphrase now current. The recovery envelope, the content keys and the items are not touched.
+  An agent device is 403, an account without a vault 404, a body that is not one Mosaic makes 400, over 16 KiB 413,
+  and more than `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` changes per window of an account 429 with `Retry-After`. The
+  migration `VaultEnvelopeConcurrency` makes the envelope's wrapped key its concurrency token; it changes no table.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

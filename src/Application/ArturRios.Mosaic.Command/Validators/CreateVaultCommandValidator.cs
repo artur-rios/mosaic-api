@@ -83,7 +83,7 @@ public class CreateVaultCommandValidator : AbstractValidator<CreateVaultCommand>
     };
 
     /// <summary>Base64 of one to <paramref name="maximumLength" /> bytes.</summary>
-    private static bool TryDecode(string? text, int maximumLength, out byte[] bytes)
+    internal static bool TryDecode(string? text, int maximumLength, out byte[] bytes)
     {
         bytes = [];
 

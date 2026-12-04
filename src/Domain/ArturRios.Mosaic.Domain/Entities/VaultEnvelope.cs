@@ -54,4 +54,34 @@ public class VaultEnvelope : Entity<long>
             UpdatedAt = now
         };
     }
+
+    /// <summary>
+    ///     Whether this envelope still holds <paramref name="wrappedKey" />, byte for byte: the one a device read before it
+    ///     replaces it (UC-12). Every wrapping has a random nonce, so two envelopes never hold the same bytes.
+    /// </summary>
+    public bool Holds(byte[] wrappedKey) =>
+        wrappedKey is { Length: > 0 } && WrappedKey.AsSpan().SequenceEqual(wrappedKey);
+
+    /// <summary>
+    ///     Replaces the wrapped key, its salt and its limits with <paramref name="key" /> (UC-12 step 4, FR-VK-11), for the
+    ///     same account and kind.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    ///     A part of <paramref name="key" /> is outside the bounds the server keeps; nothing changes.
+    /// </exception>
+    public void Replace(WrappedVaultKey key, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (!key.IsWithinBounds)
+        {
+            throw new ArgumentException("The envelope is not one the server keeps.", nameof(key));
+        }
+
+        WrappedKey = key.WrappedKey;
+        Salt = key.Salt;
+        OpsLimit = key.OpsLimit;
+        MemLimit = key.MemLimit;
+        UpdatedAt = now;
+    }
 }

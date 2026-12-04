@@ -22,6 +22,13 @@ public static class VaultMessageMap
         [VaultMessages.VaultNotFound] = HttpStatusCodes.NotFound,
         [VaultMessages.AgentDeviceCannotReadVault] = HttpStatusCodes.Forbidden,
         [VaultMessages.ContentKeysRead] = HttpStatusCodes.Ok,
+        [VaultMessages.PassphraseEnvelopeReplaced] = HttpStatusCodes.Ok,
+        [VaultMessages.AgentDeviceCannotChangePassphrase] = HttpStatusCodes.Forbidden,
+        [VaultMessages.PassphraseEnvelopeRequired] = HttpStatusCodes.BadRequest,
+        [VaultMessages.ReplacedKeyInvalid] = HttpStatusCodes.BadRequest,
+        [VaultMessages.PassphraseEnvelopeChanged] = HttpStatusCodes.Conflict,
+        [VaultMessages.PassphraseChangeUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
     };
 }

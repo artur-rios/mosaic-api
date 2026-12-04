@@ -22,7 +22,10 @@ internal static class VaultEnvelopeDbMap
         // second one's insert fails here, and its whole creation with it (UC-09 AF-03, FR-VK-03).
         envelope.HasIndex(x => new { x.AccountId, x.Kind }).IsUnique();
 
-        envelope.Property(x => x.WrappedKey).IsRequired().HasMaxLength(WrappedVaultKey.MaximumWrappedKeyLength);
+        // A passphrase change replaces the envelope only while it still holds the wrapped key the device read (UC-12): of
+        // two changes saved at once, the second one's update finds no such row and fails, and is answered as a conflict.
+        envelope.Property(x => x.WrappedKey).IsRequired().HasMaxLength(WrappedVaultKey.MaximumWrappedKeyLength)
+            .IsConcurrencyToken();
         envelope.Property(x => x.Salt).IsRequired().HasMaxLength(WrappedVaultKey.MaximumSaltLength);
         envelope.Property(x => x.OpsLimit).IsRequired();
         envelope.Property(x => x.MemLimit).IsRequired();
