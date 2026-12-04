@@ -46,6 +46,10 @@ public sealed record DeviceSignInResult(DeviceSignInOutcome Outcome, SignedInDev
 ///         made, the account keeps the name and email it had, none for a new one, and the failure's kind is logged.
 ///     </para>
 ///     <para>
+///         It answers whether the account has a vault: whether its envelopes exist (UC-09), so the device goes on to
+///         unlock the vault (UC-10) rather than create one. A new account has none.
+///     </para>
+///     <para>
 ///         Nothing secret or personal is logged (NFR-10): the log names the device's platform and client, never the
 ///         identity, its name or email, a token or a key.
 ///     </para>
