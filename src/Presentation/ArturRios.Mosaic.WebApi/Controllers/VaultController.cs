@@ -1,6 +1,9 @@
 using ArturRios.Mediator.Command;
+using ArturRios.Mediator.Query;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
+using ArturRios.Mosaic.Query.Input;
+using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
@@ -11,17 +14,40 @@ using Microsoft.AspNetCore.Mvc;
 namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
-///     The vault endpoints (System Requirements Document §5.3): creating the calling device's vault (UC-09). Reading the
-///     envelopes (UC-10) and replacing them (UC-12, UC-13, UC-59) join it with their use cases.
+///     The vault endpoints (System Requirements Document §5.3): creating the calling device's vault (UC-09) and reading
+///     its envelopes to unlock it (UC-10). Replacing them (UC-12, UC-13, UC-59) joins it with its use cases.
 /// </summary>
 /// <remarks>
 ///     The account is the one the device's access token names: the request carries nothing else that names one, so a
-///     device only ever creates its own account's vault. The bodies hold envelopes and wrapped keys, which are never
-///     logged (NFR-10).
+///     device only ever creates and reads its own account's vault. The bodies and answers hold envelopes and wrapped
+///     keys, which are never logged nor stored by a cache (NFR-10).
 /// </remarks>
 [Route("api/vault")]
-public class VaultController(CommandMediator commands) : Controller
+public class VaultController(CommandMediator commands, QueryMediator queries) : Controller
 {
+    /// <summary>
+    ///     <c>GET /api/vault</c> (UC-10 step 2, FR-VK-07): the calling device's account's envelopes,
+    ///     <c>{ passphraseEnvelope, recoveryEnvelope }</c>, each <c>{ wrappedKey, salt, opsLimit, memLimit }</c> with bytes in
+    ///     base64, as the device that created the vault sent them; the device opens them itself. 401 without a valid access
+    ///     token; 403 for an agent device, which never receives the vault key; 404 when the account has no vault yet.
+    /// </summary>
+    [HttpGet]
+    [Route("")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<VaultQueryOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<VaultQueryOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<VaultQueryOutput>>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Get()
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        var output = await queries.ExecuteQueryAsync<GetVaultQuery, VaultQueryOutput>(
+            new GetVaultQuery { AccountId = device.AccountId, DeviceKind = device.Kind }, HttpContext.RequestAborted);
+
+        return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
+    }
+
     /// <summary>
     ///     The largest body a vault's creation takes: two envelopes and <see cref="Domain.Vault.NewVault.MaximumContentKeys" />
     ///     content keys, with room to spare.

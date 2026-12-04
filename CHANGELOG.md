@@ -85,5 +85,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   tables, which cascade from the account, so closing it deletes them.
 - The sign-in answers' `hasVault` (registration, password, two-factor and Google) is now true once the account's
   envelopes exist, so a device goes on to unlock the vault rather than create one.
+- Unlocking the vault on a device (UC-10): `GET /api/vault` answers the calling device's account's passphrase and
+  recovery envelopes (`{ passphraseEnvelope, recoveryEnvelope }`, each `{ wrappedKey, salt, opsLimit, memLimit }`)
+  exactly as the vault's creation stored them, and `GET /api/keys` its current content keys (`{ contentKeys }`, each
+  `{ id, wrappedKey }`, sorted by identifier), still wrapped: the device opens them with the passphrase itself. An
+  account without a vault is 404 on `GET /api/vault` and has no keys. An agent device is 403 on the envelopes and
+  receives no key wrapped by the vault key. Neither answer is logged or cached.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).
