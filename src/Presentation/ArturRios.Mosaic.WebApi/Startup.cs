@@ -5,6 +5,7 @@ using ArturRios.Mosaic.Data.Configuration;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Query.Registration;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Mosaic.WebApi.Configuration;
 using ArturRios.Mosaic.WebApi.Hubs;
 using ArturRios.Mosaic.WebApi.Metrics;
@@ -104,6 +105,8 @@ public class Startup : WebApiStartup
         builder.Services.AddMosaicRateLimiting(settings.RateLimits);
 
         builder.Services.AddSignalR();
+        builder.Services.AddSingleton<SyncHubConnections>();
+        builder.Services.AddSingleton<ILiveConnections, SyncHubLiveConnections>();
 
         AddAuthentication(builder.Services);
         AddForwardedHeaders(builder.Services, settings);

@@ -1,7 +1,10 @@
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Shared.Metrics;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Util.WebApi.Security.Extensions;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 
 namespace ArturRios.Mosaic.WebApi.Hubs;
 
@@ -11,10 +14,19 @@ namespace ArturRios.Mosaic.WebApi.Hubs;
 ///     token, as every request is; a connection without a valid one is refused before it reaches the hub.
 /// </summary>
 /// <remarks>
-///     Each connection joins its account's group and its device's group, which is how the sync use cases address
-///     their messages. The messages themselves (FR-SY-*) arrive with those use cases.
+///     <para>
+///         Each connection joins its account's group and its device's group, which is how the sync use cases address
+///         their messages. The messages themselves (FR-SY-*) arrive with those use cases.
+///     </para>
+///     <para>
+///         Each connection is also recorded in <see cref="SyncHubConnections" />, so closing the account (UC-08) can
+///         close it. A connection whose token was accepted just before its account was closed could be recorded just
+///         after the closure looked: so once recorded, it checks that its device's session is still there, and closes
+///         itself when it is not.
+///     </para>
 /// </remarks>
-public sealed class SyncHub : Hub
+public sealed class SyncHub(SyncHubConnections connections, IAsyncReadOnlyRepository<DeviceSession, long> sessions)
+    : Hub
 {
     public const string Path = "/hubs/sync";
 
@@ -35,14 +47,27 @@ public sealed class SyncHub : Hub
 
         await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(device.AccountId));
         await Groups.AddToGroupAsync(Context.ConnectionId, DeviceGroup(device.DeviceId));
+        connections.Add(device.AccountId, Context);
 
         MosaicMetrics.HubConnected();
+
+        var live = await sessions.Query().AnyAsync(session =>
+            session.EndedAt == null
+            && session.Device.PublicId == device.DeviceId
+            && session.Device.Account.PublicId == device.AccountId, Context.ConnectionAborted);
+
+        if (!live)
+        {
+            Context.Abort();
+        }
 
         await base.OnConnectedAsync();
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
+        connections.Remove(Context.ConnectionId);
+
         if (Context.GetHttpContext()?.GetUser<DeviceSessionUser>() is not null)
         {
             MosaicMetrics.HubDisconnected();

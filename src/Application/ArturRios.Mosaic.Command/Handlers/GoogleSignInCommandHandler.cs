@@ -44,9 +44,9 @@ public class GoogleSignInCommandHandler(
     public const string RateLimitScope = "google-sign-in";
 
     // Heimdall's AuthMessages, as UC-25 there answers them.
-    private const string RegistrationByInvitationOnly = "This scope accepts registrations by invitation only.";
-    private const string InvitationCodeInvalid = "This invitation code is not valid.";
-    private const string GoogleEmailNotVerified = "Google sign-up requires a verified email address.";
+    public const string RegistrationByInvitationOnly = "This scope accepts registrations by invitation only.";
+    public const string InvitationCodeInvalid = "This invitation code is not valid.";
+    public const string GoogleEmailNotVerified = "Google sign-up requires a verified email address.";
 
     private static readonly GoogleSignInCommandValidator s_validator = new();
 
