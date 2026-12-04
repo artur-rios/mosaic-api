@@ -225,7 +225,8 @@ public sealed class HeimdallTokenReaderTests : IDisposable
         // Arrange
         var secret = new JwtKey(_key.Id, "an-hs256-secret-that-is-at-least-32-bytes-long");
         var token = new JwtHandler(_clock).CreateToken(new JwtConfiguration(3600, TestSettings.HeimdallIssuer,
-            TestSettings.HeimdallAudience, string.Empty, User(Guid.NewGuid())) { Keys = [secret], SigningKeyId = secret.Id });
+            TestSettings.HeimdallAudience, string.Empty, User(Guid.NewGuid()))
+        { Keys = [secret], SigningKeyId = secret.Id });
 
         // Act
         var identity = await Reader().ReadAsync(token, Token);

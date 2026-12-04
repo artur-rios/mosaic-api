@@ -21,6 +21,7 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<
             ICommandHandlerAsync<RecordPaddleNotificationCommand, RecordPaddleNotificationCommandOutput>,
             RecordPaddleNotificationCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>, RegisterCommandHandler>();
 
         return services;
     }
