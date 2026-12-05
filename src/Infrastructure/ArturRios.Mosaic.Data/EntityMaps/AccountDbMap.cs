@@ -48,5 +48,11 @@ internal static class AccountDbMap
             .WithOne(x => x.Account)
             .HasForeignKey(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // The keys its removed devices held that are due to be replaced (UC-14): only which keys, never a key.
+        account.HasMany(x => x.PendingKeyReplacements)
+            .WithOne(x => x.Account)
+            .HasForeignKey(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

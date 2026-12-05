@@ -33,6 +33,8 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
 
     public DbSet<PairingKey> PairingKeys { get; init; }
 
+    public DbSet<PendingKeyReplacement> PendingKeyReplacements { get; init; }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -47,5 +49,6 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
         modelBuilder.Entity<DeviceKeyGrant>().Configure();
         modelBuilder.Entity<Pairing>().Configure();
         modelBuilder.Entity<PairingKey>().Configure();
+        modelBuilder.Entity<PendingKeyReplacement>().Configure();
     }
 }
