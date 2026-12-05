@@ -128,5 +128,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   An agent device is 403, an account without a vault 404, a body that is not one Mosaic makes 400, over 16 KiB 413,
   and more than `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` changes per window of an account 429 with `Retry-After`. The
   migration `VaultEnvelopeConcurrency` makes the envelope's wrapped key its concurrency token; it changes no table.
+- Managing devices (UC-14): `GET /api/devices` lists the account's devices whose session has not ended, the
+  earliest signed in first, each with its name, platform, client, kind, an agent device's projects (the identifiers
+  of the content keys sealed to it), sign-in date, last activity, its public keys and whether it is the calling
+  device, with the keys removed devices held that are due to be replaced (`keyReplacement`). An agent device lists
+  them too, but sees only its own projects and no key replacement. `DELETE /api/devices/{id}` removes another device
+  of the account: its session ends, so its tokens stop working at once, the keys sealed to it are revoked, it is told
+  `DeviceSignedOut` (`reason: DeviceRemoved`) on its live connections, which close, and the keys it held are recorded
+  as due: the vault key for a full device, its projects' content keys for an agent device. Replacing them comes with
+  UC-59. Removing a device already removed answers 200 again; the calling device itself is 409 (it signs out
+  instead), another account's device or none 404 alike, an agent device 403, and more than
+  `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` removals per window of an account 429 with `Retry-After`. A renewal racing
+  the removal cannot bring the session back.
+- A device's last activity is also recorded when it connects to the sync hub, at most once every five minutes.
+- The migration `AddPendingKeyReplacements` adds the `pending_key_replacement` table, which cascades from the
+  account and from the content key.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

@@ -62,7 +62,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS` | No | `5` | How old a notification's signed timestamp may be, 1 to 300 |
 | `MOSAIC_QUOTA_ACCOUNT_BYTES` | No | | Every account's storage quota in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's quota applies |
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
-| `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code); account closures and vault passphrase changes, per account |
+| `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code); account closures, vault passphrase changes and device removals, per account |
 | `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
 | `MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Session renewals, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `10` / `60` | Session renewals, per device session, from any address |
@@ -145,6 +145,14 @@ each behind an interface whose registered implementation does nothing yet: cance
 table that belongs to an account cascades from its row, which a test of the model enforces for each table added.
 The live connections are closed from this server's memory (`SyncHubConnections`), which holds them all while the
 server runs as one instance.
+
+Removing a device (`DELETE /api/devices/{id}`, UC-14) ends its session and revokes the keys sealed to it, then tells
+its live connections `DeviceSignedOut` and closes them, from the same memory. The keys it held stay usable by
+whoever kept a copy until they are replaced (FR-VK-19, FR-VK-20), which comes with UC-59: until then the server
+records which keys are due in `pending_key_replacement` (never a key), and `GET /api/devices` tells every full device
+of the account. A device's last activity (`lastActiveAt`) is recorded when it renews its session and when it
+connects to the sync hub, at most once every five minutes, so it is right to within an access token's lifetime
+without a write per request.
 
 ## Build and test
 
