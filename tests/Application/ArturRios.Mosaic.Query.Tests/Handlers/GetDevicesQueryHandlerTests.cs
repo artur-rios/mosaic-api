@@ -1,0 +1,191 @@
+using ArturRios.Mosaic.Domain.Accounts;
+using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Query.Handlers;
+using ArturRios.Mosaic.Query.Input;
+using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Mock;
+
+namespace ArturRios.Mosaic.Query.Tests.Handlers;
+
+public class GetDevicesQueryHandlerTests
+{
+    private static readonly DateTimeOffset s_now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly AsyncFakeRepository<Device, long> _devices = new();
+    private readonly AsyncFakeRepository<PendingKeyReplacement, long> _pending = new();
+
+    private GetDevicesQueryHandler Handler() => new(_devices, _pending);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static byte[] Key(byte fill) => [.. Enumerable.Repeat(fill, DeviceRegistration.PublicKeyLength)];
+
+    private async Task<Device> DeviceAsync(Account account, string name, DateTimeOffset signedInAt,
+        DeviceKind kind = DeviceKind.Full, DevicePlatform platform = DevicePlatform.Linux)
+    {
+        var client = kind == DeviceKind.Agent ? DeviceClient.Cli : DeviceClient.App;
+        var device = account.SignInDevice(new DeviceRegistration(name, platform, client, kind, Key(1), Key(2)),
+            new RenewalGrant([3], signedInAt.AddDays(30)), signedInAt);
+        device.LastActiveAt = signedInAt.AddHours(1);
+        await _devices.CreateAsync(device, Token);
+
+        return device;
+    }
+
+    private static ContentKey ProjectKey(Account account, Guid id) =>
+        new() { PublicId = id, Account = account, AccountId = account.Id, Kind = ContentKeyKind.Project };
+
+    private static void Grant(Device device, ContentKey key) => device.KeyGrants.Add(new DeviceKeyGrant
+    {
+        Device = device,
+        Kind = DeviceKeyGrantKind.ContentKey,
+        ContentKey = key,
+        SealedKey = [1]
+    });
+
+    private static GetDevicesQuery Query(Device caller) => new()
+    {
+        AccountId = caller.Account.PublicId,
+        DeviceId = caller.PublicId,
+        DeviceKind = caller.Kind
+    };
+
+    [UnitFact]
+    public async Task GivenAnAccountsDevices_WhenAFullDeviceListsThem_ThenEachComesWithItsDetailsAndTheCallerIsMarked()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var phone = await DeviceAsync(account, "Phone", s_now.AddDays(-2), platform: DevicePlatform.Android);
+        var laptop = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+
+        // Act
+        var output = await Handler().HandleAsync(Query(phone), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal([DeviceMessages.DevicesRead], output.Messages);
+        var devices = output.Data!.Devices;
+        Assert.Equal([laptop.PublicId, phone.PublicId], devices.Select(x => x.Id));
+        Assert.Equal(["Laptop", "Phone"], devices.Select(x => x.Name));
+        Assert.Equal(["Linux", "Android"], devices.Select(x => x.Platform));
+        Assert.Equal(["App", "App"], devices.Select(x => x.Client));
+        Assert.Equal(["Full", "Full"], devices.Select(x => x.Kind));
+        Assert.Equal([false, true], devices.Select(x => x.Current));
+        Assert.Equal([s_now.AddDays(-5), s_now.AddDays(-2)], devices.Select(x => x.SignedInAt));
+        Assert.Equal([s_now.AddDays(-5).AddHours(1), s_now.AddDays(-2).AddHours(1)], devices.Select(x => x.LastActiveAt));
+        Assert.All(devices, device => Assert.Null(device.Projects));
+        Assert.Equal(Convert.ToBase64String(Key(1)), devices[0].EncryptionPublicKey);
+        Assert.Equal(Convert.ToBase64String(Key(2)), devices[0].SigningPublicKey);
+        Assert.NotNull(output.Data.KeyReplacement);
+        Assert.False(output.Data.KeyReplacement.Due);
+    }
+
+    [UnitFact]
+    public async Task GivenDevicesWhoseSessionsEnded_WhenTheDevicesAreListed_ThenTheyAreOffTheList()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var removed = await DeviceAsync(account, "Old phone", s_now.AddDays(-4));
+        removed.Session.End(s_now.AddDays(-1));
+        var expired = await DeviceAsync(account, "Unused tablet", s_now.AddDays(-60));
+        expired.Session.RenewalExpiresAt = s_now.AddDays(-30);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert: a device whose renewal token expired unused may still hold keys, so it stays to be removed.
+        Assert.Equal(["Unused tablet", "Laptop"], output.Data!.Devices.Select(x => x.Name));
+    }
+
+    [UnitFact]
+    public async Task GivenAnotherAccountsDevices_WhenTheDevicesAreListed_ThenNoneOfThemIsListed()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var stranger = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        await DeviceAsync(stranger, "Someone else's phone", s_now.AddDays(-3));
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        Assert.Equal([caller.PublicId], output.Data!.Devices.Select(x => x.Id));
+    }
+
+    [UnitFact]
+    public async Task GivenAnAgentDevice_WhenAFullDeviceListsTheDevices_ThenItSeesTheAgentsProjectsSorted()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var agent = await DeviceAsync(account, "Claude", s_now.AddDays(-1), DeviceKind.Agent);
+        var second = Guid.Parse("b2222222-0000-4000-8000-000000000000");
+        var first = Guid.Parse("a1111111-0000-4000-8000-000000000000");
+        Grant(agent, ProjectKey(account, second));
+        Grant(agent, ProjectKey(account, first));
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        var listed = Assert.Single(output.Data!.Devices, x => x.Id == agent.PublicId);
+        Assert.Equal("Agent", listed.Kind);
+        Assert.Equal("Cli", listed.Client);
+        Assert.Equal([first, second], listed.Projects);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAgentDevice_WhenItListsTheDevices_ThenItSeesOnlyItsOwnProjectsAndNoKeyReplacement()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var caller = await DeviceAsync(account, "Claude", s_now.AddDays(-2), DeviceKind.Agent);
+        var other = await DeviceAsync(account, "Codex", s_now.AddDays(-1), DeviceKind.Agent);
+        var own = Guid.NewGuid();
+        Grant(caller, ProjectKey(account, own));
+        Grant(other, ProjectKey(account, Guid.NewGuid()));
+        account.PendingKeyReplacements.Add(new PendingKeyReplacement { Account = account, DueSince = s_now });
+        await _pending.CreateAsync(account.PendingKeyReplacements[0], Token);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        Assert.True(output.Success);
+        Assert.Equal([own], output.Data!.Devices.Single(x => x.Id == caller.PublicId).Projects);
+        Assert.Null(output.Data.Devices.Single(x => x.Id == other.PublicId).Projects);
+        Assert.Null(output.Data.KeyReplacement);
+    }
+
+    [UnitFact]
+    public async Task GivenKeysOfRemovedDevicesDue_WhenAFullDeviceListsTheDevices_ThenItLearnsWhichAreDue()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var keyId = Guid.NewGuid();
+        await _pending.CreateAsync(new PendingKeyReplacement
+        {
+            Account = account,
+            ContentKey = ProjectKey(account, keyId),
+            ContentKeyId = 5,
+            DueSince = s_now
+        }, Token);
+        var stranger = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        await _pending.CreateAsync(new PendingKeyReplacement { Account = stranger, DueSince = s_now }, Token);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        var due = output.Data!.KeyReplacement!;
+        Assert.True(due.Due);
+        Assert.False(due.VaultKey);
+        Assert.Equal([keyId], due.ContentKeyIds);
+    }
+}

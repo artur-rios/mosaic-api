@@ -1,4 +1,5 @@
 using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Shared.Metrics;
 using ArturRios.Mosaic.WebApi.Security;
@@ -19,13 +20,20 @@ namespace ArturRios.Mosaic.WebApi.Hubs;
 ///         their messages. The messages themselves (FR-SY-*) arrive with those use cases.
 ///     </para>
 ///     <para>
-///         Each connection is also recorded in <see cref="SyncHubConnections" />, so closing the account (UC-08) can
-///         close it. A connection whose token was accepted just before its account was closed could be recorded just
+///         Each connection is also recorded in <see cref="SyncHubConnections" />, so closing the account (UC-08) or
+///         removing the device (UC-14) can close it. A connection whose token was accepted just before its account was closed could be recorded just
 ///         after the closure looked: so once recorded, it checks that its device's session is still there, and closes
 ///         itself when it is not.
 ///     </para>
+///     <para>
+///         A live connection is activity: the device's last activity is recorded (<see cref="DeviceActivity" />), at most
+///         once per <see cref="DeviceActivity.Granularity" />.
+///     </para>
 /// </remarks>
-public sealed class SyncHub(SyncHubConnections connections, IAsyncReadOnlyRepository<DeviceSession, long> sessions)
+public sealed class SyncHub(
+    SyncHubConnections connections,
+    IAsyncReadOnlyRepository<DeviceSession, long> sessions,
+    DeviceActivity activity)
     : Hub
 {
     public const string Path = "/hubs/sync";
@@ -47,7 +55,7 @@ public sealed class SyncHub(SyncHubConnections connections, IAsyncReadOnlyReposi
 
         await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(device.AccountId));
         await Groups.AddToGroupAsync(Context.ConnectionId, DeviceGroup(device.DeviceId));
-        connections.Add(device.AccountId, Context);
+        connections.Add(device.AccountId, device.DeviceId, Context);
 
         MosaicMetrics.HubConnected();
 
@@ -59,6 +67,10 @@ public sealed class SyncHub(SyncHubConnections connections, IAsyncReadOnlyReposi
         if (!live)
         {
             Context.Abort();
+        }
+        else
+        {
+            await activity.RecordAsync(device.AccountId, device.DeviceId, Context.ConnectionAborted);
         }
 
         await base.OnConnectedAsync();

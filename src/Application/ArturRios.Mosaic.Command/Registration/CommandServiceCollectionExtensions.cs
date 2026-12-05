@@ -53,6 +53,9 @@ public static class CommandServiceCollectionExtensions
             ApprovePairingCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<ClaimPairingCommand, ClaimPairingCommandOutput>,
             ClaimPairingCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<RemoveDeviceCommand, RemoveDeviceCommandOutput>,
+            RemoveDeviceCommandHandler>();
+        services.AddScoped<DeviceActivity>();
 
         return services;
     }
