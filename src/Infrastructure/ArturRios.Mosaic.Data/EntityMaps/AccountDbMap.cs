@@ -23,7 +23,10 @@ internal static class AccountDbMap
         account.Property(x => x.Name).HasMaxLength(Account.MaximumNameLength);
         account.Property(x => x.Email).HasMaxLength(Account.MaximumEmailLength);
 
-        account.Property(x => x.NextRevision).IsRequired();
+        // Every upload takes the next number and changes it (UC-15): as a concurrency token it makes two uploads of one
+        // account save one after the other, so revisions are saved in their numbers' order and the change feed, read
+        // from a number, never skips one saved later with a smaller number.
+        account.Property(x => x.NextRevision).IsRequired().IsConcurrencyToken();
         account.Property(x => x.StoredBytes).IsRequired();
         account.Property(x => x.CreatedAt).IsRequired();
 
@@ -51,6 +54,12 @@ internal static class AccountDbMap
 
         // The keys its removed devices held that are due to be replaced (UC-14): only which keys, never a key.
         account.HasMany(x => x.PendingKeyReplacements)
+            .WithOne(x => x.Account)
+            .HasForeignKey(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Its items and their revisions (UC-15) go with it at once (FR-AC-15); their contents are erased after.
+        account.HasMany(x => x.Items)
             .WithOne(x => x.Account)
             .HasForeignKey(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
