@@ -169,3 +169,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   order.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).
+- `GET /api/accounts/me` also answers the account's item limit, `storage.itemBytes`: the largest item, encrypted, it
+  may upload, so the app and the CLI refuse a file too large before copying it into the vault (UC-23 AF-01). The
+  item limit and the quota now come from the same upload allowance the upload endpoint holds the account to: on a
+  server without payments `MOSAIC_QUOTA_ITEM_BYTES` and `MOSAIC_QUOTA_ACCOUNT_BYTES` (`null` when unset); with
+  payments both stay `null` until billing gives accounts a plan (M-09).

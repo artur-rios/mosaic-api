@@ -37,7 +37,10 @@ public class AccountPlanOutput
     public DateTimeOffset? RenewsAt { get; init; }
 }
 
-/// <summary>The account's stored bytes and its quota.</summary>
+/// <summary>
+///     The account's stored bytes against its quota, and its item limit: the limits its uploads are held to, so a device
+///     refuses a file too large before copying it into the vault (UC-23 AF-01).
+/// </summary>
 public class AccountStorageOutput
 {
     /// <summary>The total size of the account's current revisions.</summary>
@@ -45,4 +48,10 @@ public class AccountStorageOutput
 
     /// <summary>The most the account may store; <see langword="null" /> for no limit, or no plan yet.</summary>
     public long? QuotaBytes { get; init; }
+
+    /// <summary>
+    ///     The largest item, encrypted, the account may upload; <see langword="null" /> for no limit, or no plan yet
+    ///     (until billing, M-09, an account on the hosted server has none and uploads nothing).
+    /// </summary>
+    public long? ItemBytes { get; init; }
 }

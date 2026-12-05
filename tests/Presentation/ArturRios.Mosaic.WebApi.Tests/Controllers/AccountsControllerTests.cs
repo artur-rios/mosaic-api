@@ -116,6 +116,7 @@ public class AccountsControllerTests(FunctionalFixture fixture) : FunctionalTest
         Assert.Equal(JsonValueKind.Null, data.GetProperty("plan").ValueKind);
         Assert.Equal(0, data.GetProperty("storage").GetProperty("storedBytes").GetInt64());
         Assert.Equal(JsonValueKind.Null, data.GetProperty("storage").GetProperty("quotaBytes").ValueKind);
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("storage").GetProperty("itemBytes").ValueKind);
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
         var read = Assert.Single(Heimdall.ProfileReads);
         Assert.Equal("/api/persons", read.Path);
@@ -333,6 +334,29 @@ public class AccountsControllerTests(FunctionalFixture fixture) : FunctionalTest
     }
 
     [FunctionalFact]
+    public async Task GivenASelfHostedServerWithAnItemLimit_WhenTheAccountIsRead_ThenItHasTheItemLimitUploadsAreHeldTo()
+    {
+        // Arrange
+        Env.Set("MOSAIC_QUOTA_ACCOUNT_BYTES", "5368709120");
+        Env.Set("MOSAIC_QUOTA_ITEM_BYTES", "2097152");
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+
+        // Act
+        var (status, body, _) = await ReadAccountAsync(server, device.Access.Token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        var storage = body.GetProperty("data").GetProperty("storage");
+        Assert.Equal(
+            ["storedBytes", "quotaBytes", "itemBytes"],
+            [.. storage.EnumerateObject().Select(x => x.Name)]);
+        Assert.Equal(0, storage.GetProperty("storedBytes").GetInt64());
+        Assert.Equal(5_368_709_120, storage.GetProperty("quotaBytes").GetInt64());
+        Assert.Equal(2_097_152, storage.GetProperty("itemBytes").GetInt64());
+    }
+
+    [FunctionalFact]
     public async Task GivenTheHostedServerWithPayments_WhenAnAccountWithoutASubscriptionIsRead_ThenItsPlanSectionSaysNoPlan()
     {
         // Arrange
@@ -342,6 +366,7 @@ public class AccountsControllerTests(FunctionalFixture fixture) : FunctionalTest
         }
 
         Env.Set("MOSAIC_QUOTA_ACCOUNT_BYTES", "1024");
+        Env.Set("MOSAIC_QUOTA_ITEM_BYTES", "512");
         var server = Start();
         var device = await SignInDeviceAsync(server);
 
@@ -354,5 +379,6 @@ public class AccountsControllerTests(FunctionalFixture fixture) : FunctionalTest
         Assert.Equal(JsonValueKind.Null, plan.GetProperty("plan").ValueKind);
         Assert.Equal(JsonValueKind.Null, plan.GetProperty("renewsAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("data").GetProperty("storage").GetProperty("quotaBytes").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("data").GetProperty("storage").GetProperty("itemBytes").ValueKind);
     }
 }
