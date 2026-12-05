@@ -80,9 +80,10 @@ Read by the use cases that need them, not yet by the server:
 `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
 `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
 
-With payments on, the hosted service stores uploads only for an account with an active subscription or a grant
-(FR-BL-02). Billing (M-09) has not come yet, so no account has one: every upload is refused `402` and the apps keep
-their changes on the device. Run a server that should sync now without payments.
+**A hosted deployment with payments on refuses every upload until billing exists.** With payments on, the server
+stores uploads only for an account with an active subscription or a grant (FR-BL-02). Billing (M-09) has not come
+yet, so no account has one: every `PUT /api/items/{id}` is refused `402`, nothing syncs through that server, and the
+apps keep their changes on the device. Run a server that should sync now with payments off.
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
 Heimdall and Paddle clients, and Paddle notification bodies.
