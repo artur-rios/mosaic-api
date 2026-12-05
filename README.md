@@ -160,6 +160,14 @@ of the account. A device's last activity (`lastActiveAt`) is recorded when it re
 connects to the sync hub, at most once every five minutes, so it is right to within an access token's lifetime
 without a write per request.
 
+A removed device's row stays, and so do the revisions it signed. The removal records the last number of the
+account's revision sequence on the device (`removed_at_revision`), in its own transaction, and `GET /api/devices`
+answers every device, agent devices included, with `removedSigners`: each device off the list that signed an item's
+current revision, with its signing key and `removedAtRevision`. The devices accept such a device's signature on
+revisions numbered up to that bound and reject any after it (UC-15 AF-08), so an item it wrote last stays readable.
+A session that ended otherwise (signed out, found ended at renewal) records no number: the last current revision the
+device signed bounds it.
+
 ## Build and test
 
 Requires the .NET 10 SDK (`global.json`) and, for the functional tests, Docker: they start PostgreSQL through

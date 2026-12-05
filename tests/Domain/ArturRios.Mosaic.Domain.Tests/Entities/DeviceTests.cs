@@ -136,5 +136,49 @@ public class DeviceTests
         Assert.False(removed);
         Assert.Equal(s_signedInAt.AddDays(1), device.Session.EndedAt);
         Assert.Empty(account.PendingKeyReplacements);
+        Assert.Null(device.RemovedAtRevision);
+    }
+
+    [UnitFact]
+    public void GivenAnAccountThatStoredRevisions_WhenADeviceIsRemoved_ThenItRecordsTheLastRevisionNumberTaken()
+    {
+        // Arrange: revisions 1 to 7 are taken; the next one would be 8.
+        var account = Account.Open(Guid.NewGuid(), s_signedInAt);
+        var device = SignedIn(account);
+        account.NextRevision = 8;
+
+        // Act
+        device.Remove(s_now, vaultExists: true);
+
+        // Assert
+        Assert.Equal(7, device.RemovedAtRevision);
+        Assert.Equal(8, account.NextRevision);
+    }
+
+    [UnitFact]
+    public void GivenAnAccountThatStoredNoRevision_WhenADeviceIsRemoved_ThenItRecordsRevisionZero()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_signedInAt);
+        var device = SignedIn(account);
+
+        // Act
+        device.Remove(s_now, vaultExists: false);
+
+        // Assert
+        Assert.Equal(0, device.RemovedAtRevision);
+    }
+
+    [UnitFact]
+    public void GivenASignedInDevice_WhenNotRemoved_ThenItHasNoRemovalRevision()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_signedInAt);
+
+        // Act
+        var device = SignedIn(account);
+
+        // Assert
+        Assert.Null(device.RemovedAtRevision);
     }
 }

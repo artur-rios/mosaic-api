@@ -181,6 +181,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("public_id");
 
+                    b.Property<long?>("RemovedAtRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("removed_at_revision");
+
                     b.Property<DateTimeOffset>("SignedInAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("signed_in_at");

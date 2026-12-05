@@ -156,6 +156,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sees only its projects' items.
   Every other full device of the account, and the agent devices holding the item's key, are told `ItemsChanged`
   with the item's identifier and revision on the sync hub. The CORS policy exposes the `Mosaic-*` headers.
+- `GET /api/devices` also answers `removedSigners`, to every device: each device whose session ended and that signed
+  an item's current revision, with its kind, its signing key and `removedAtRevision`, the last revision number its
+  signature is accepted for (UC-15 AF-08). Removing a device records that number, the account's last one, in the
+  removal's transaction; for a session that ended otherwise it is the last current revision the device signed. The
+  device list itself still holds only devices whose session has not ended.
+- The migration `RecordDeviceRemovalRevision` adds the nullable `removed_at_revision` column to `device`.
 - Closing an account now also erases the contents its devices uploaded from the storage volume.
 - The setting `MOSAIC_QUOTA_ITEM_BYTES` is read: the item limit on a server without payments.
 - The migration `AddItemsAndRevisions` adds the `item` and `revision` tables, which cascade from the account; the
