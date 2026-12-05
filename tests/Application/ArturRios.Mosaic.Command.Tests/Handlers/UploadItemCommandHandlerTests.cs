@@ -56,7 +56,11 @@ public class UploadItemCommandHandlerTests
     {
         var key = new ContentKey
         {
-            PublicId = Guid.NewGuid(), Account = _account, AccountId = _account.Id, Kind = kind, WrappedKey = [1]
+            PublicId = Guid.NewGuid(),
+            Account = _account,
+            AccountId = _account.Id,
+            Kind = kind,
+            WrappedKey = [1]
         };
         _keys.CreateAsync(key, Token).GetAwaiter().GetResult();
 
@@ -75,8 +79,12 @@ public class UploadItemCommandHandlerTests
         {
             var grant = new DeviceKeyGrant
             {
-                Device = device, DeviceId = device.Id, Kind = DeviceKeyGrantKind.ContentKey, ContentKey = project,
-                ContentKeyId = project.Id, SealedKey = [2]
+                Device = device,
+                DeviceId = device.Id,
+                Kind = DeviceKeyGrantKind.ContentKey,
+                ContentKey = project,
+                ContentKeyId = project.Id,
+                SealedKey = [2]
             };
             device.KeyGrants.Add(grant);
             _grants.CreateAsync(grant, Token).GetAwaiter().GetResult();
@@ -91,18 +99,18 @@ public class UploadItemCommandHandlerTests
 
     private UploadItemCommand Command(Device? device = null, long? baseRevision = null, ContentKey? key = null,
         byte[]? content = null, long? contentLength = -1, DateTimeOffset? trashedAt = null) => new()
-    {
-        AccountId = _account.PublicId,
-        DeviceId = (device ?? _laptop).PublicId,
-        DeviceKind = (device ?? _laptop).Kind,
-        ItemId = s_itemId,
-        BaseRevision = baseRevision,
-        ContentKeyId = (key ?? _personal).PublicId,
-        Signature = s_signature,
-        TrashedAt = trashedAt,
-        Content = new MemoryStream(content ?? s_content),
-        ContentLength = contentLength == -1 ? (content ?? s_content).Length : contentLength
-    };
+        {
+            AccountId = _account.PublicId,
+            DeviceId = (device ?? _laptop).PublicId,
+            DeviceKind = (device ?? _laptop).Kind,
+            ItemId = s_itemId,
+            BaseRevision = baseRevision,
+            ContentKeyId = (key ?? _personal).PublicId,
+            Signature = s_signature,
+            TrashedAt = trashedAt,
+            Content = new MemoryStream(content ?? s_content),
+            ContentLength = contentLength == -1 ? (content ?? s_content).Length : contentLength
+        };
 
     private async Task<long> StoredAsync(byte[]? content = null, ContentKey? key = null, long? baseRevision = null)
     {
@@ -483,8 +491,12 @@ public class UploadItemCommandHandlerTests
         {
             var other = new Item
             {
-                PublicId = s_itemId, Account = _account, AccountId = _account.Id, ContentKey = _personal,
-                CurrentRevision = 7, Revision = new Revision { Number = 7, StorageKey = "items/other" }
+                PublicId = s_itemId,
+                Account = _account,
+                AccountId = _account.Id,
+                ContentKey = _personal,
+                CurrentRevision = 7,
+                Revision = new Revision { Number = 7, StorageKey = "items/other" }
             };
             _items.CreateAsync(other, Token).GetAwaiter().GetResult();
         });

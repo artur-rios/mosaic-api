@@ -113,7 +113,10 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
         var output = await queries.ExecuteQueryAsync<GetItemContentQuery, ItemContentQueryOutput>(
             new GetItemContentQuery
             {
-                AccountId = device.AccountId, DeviceId = device.DeviceId, DeviceKind = device.Kind, ItemId = id
+                AccountId = device.AccountId,
+                DeviceId = device.DeviceId,
+                DeviceKind = device.Kind,
+                ItemId = id
             }, HttpContext.RequestAborted);
 
         if (!output.Success || output.Data?.Content is not { } content)

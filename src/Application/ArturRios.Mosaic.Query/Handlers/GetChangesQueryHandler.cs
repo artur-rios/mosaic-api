@@ -86,7 +86,9 @@ public class GetChangesQueryHandler(
         return output
             .WithData(new ChangesQueryOutput
             {
-                Changes = changes, Cursor = changes.Count == 0 ? query.Since : changes[^1].Revision, More = more
+                Changes = changes,
+                Cursor = changes.Count == 0 ? query.Since : changes[^1].Revision,
+                More = more
             })
             .WithMessage(ItemMessages.ChangesRead);
     }

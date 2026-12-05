@@ -20,7 +20,9 @@ public class GetItemContentQueryHandlerTests
 
     private GetItemContentQuery Query(Guid itemId, DeviceKind kind = DeviceKind.Full, Guid? deviceId = null) => new()
     {
-        AccountId = _vault.Account.PublicId, DeviceId = deviceId ?? _vault.Laptop.PublicId, DeviceKind = kind,
+        AccountId = _vault.Account.PublicId,
+        DeviceId = deviceId ?? _vault.Laptop.PublicId,
+        DeviceKind = kind,
         ItemId = itemId
     };
 

@@ -19,7 +19,7 @@ namespace ArturRios.Mosaic.WebApi.Hubs;
 ///     <para>
 ///         Each connection joins its account's group and its device's group, which is how the sync use cases address
 ///         their messages; a full device's connection also joins its account's full devices' group, which receives
-        ///         <c>ItemsChanged</c> (UC-15).
+///         <c>ItemsChanged</c> (UC-15).
 ///     </para>
 ///     <para>
 ///         Each connection is also recorded in <see cref="SyncHubConnections" />, so closing the account (UC-08) or

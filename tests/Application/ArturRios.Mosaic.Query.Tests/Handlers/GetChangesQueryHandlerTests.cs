@@ -16,13 +16,13 @@ public class GetChangesQueryHandlerTests
 
     private GetChangesQuery Query(long since = 0, int limit = GetChangesQuery.DefaultLimit,
         DeviceKind kind = DeviceKind.Full, Guid? deviceId = null) => new()
-    {
-        AccountId = _vault.Account.PublicId,
-        DeviceId = deviceId ?? _vault.Laptop.PublicId,
-        DeviceKind = kind,
-        Since = since,
-        Limit = limit
-    };
+        {
+            AccountId = _vault.Account.PublicId,
+            DeviceId = deviceId ?? _vault.Laptop.PublicId,
+            DeviceKind = kind,
+            Since = since,
+            Limit = limit
+        };
 
     [UnitFact]
     public async Task GivenItemsChangedOverTime_WhenTheFeedIsRead_ThenEachItemAppearsOnceAtItsCurrentRevisionInOrder()

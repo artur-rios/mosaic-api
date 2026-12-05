@@ -30,7 +30,11 @@ public sealed class SyncVault
 
     private ContentKey Key(ContentKeyKind kind) => new()
     {
-        Id = (long)kind + 10, PublicId = Guid.NewGuid(), Account = Account, AccountId = Account.Id, Kind = kind,
+        Id = (long)kind + 10,
+        PublicId = Guid.NewGuid(),
+        Account = Account,
+        AccountId = Account.Id,
+        Kind = kind,
         WrappedKey = [1]
     };
 
@@ -46,8 +50,12 @@ public sealed class SyncVault
         {
             var grant = new DeviceKeyGrant
             {
-                Device = device, DeviceId = device.Id, Kind = DeviceKeyGrantKind.ContentKey, ContentKey = project,
-                ContentKeyId = project.Id, SealedKey = [2]
+                Device = device,
+                DeviceId = device.Id,
+                Kind = DeviceKeyGrantKind.ContentKey,
+                ContentKey = project,
+                ContentKeyId = project.Id,
+                SealedKey = [2]
             };
             Grants.CreateAsync(grant).GetAwaiter().GetResult();
         }

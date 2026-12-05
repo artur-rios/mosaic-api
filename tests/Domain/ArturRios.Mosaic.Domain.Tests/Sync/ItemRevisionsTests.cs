@@ -20,7 +20,11 @@ public class ItemRevisionsTests
             new RenewalGrant([1], s_now.AddDays(30)), s_now);
         var contentKey = new ContentKey
         {
-            Id = 3, PublicId = Guid.NewGuid(), Account = account, Kind = ContentKeyKind.Personal, WrappedKey = [1]
+            Id = 3,
+            PublicId = Guid.NewGuid(),
+            Account = account,
+            Kind = ContentKeyKind.Personal,
+            WrappedKey = [1]
         };
 
         return (account, device, contentKey);

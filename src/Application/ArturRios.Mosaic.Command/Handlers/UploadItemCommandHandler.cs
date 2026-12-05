@@ -249,7 +249,9 @@ public class UploadItemCommandHandler(
 
             return Failure(new UploadItemCommandOutput
             {
-                Id = command.ItemId, CurrentRevision = current?.CurrentRevision, PaymentsEnabled = allowance.PaymentsEnabled
+                Id = command.ItemId,
+                CurrentRevision = current?.CurrentRevision,
+                PaymentsEnabled = allowance.PaymentsEnabled
             }, ItemMessages.RevisionStale);
         }
 
@@ -293,7 +295,10 @@ public class UploadItemCommandHandler(
 
         return Failure(new UploadItemCommandOutput
         {
-            Id = command.ItemId, Size = size, ItemBytes = allowance.ItemBytes, PaymentsEnabled = allowance.PaymentsEnabled
+            Id = command.ItemId,
+            Size = size,
+            ItemBytes = allowance.ItemBytes,
+            PaymentsEnabled = allowance.PaymentsEnabled
         }, ItemMessages.ItemTooLarge);
     }
 
