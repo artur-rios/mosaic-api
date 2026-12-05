@@ -54,6 +54,12 @@ public class Account : Entity<long>
     /// <summary>The pairings its devices opened (UC-11), each used once.</summary>
     public List<Pairing> Pairings { get; set; } = [];
 
+    /// <summary>
+    ///     The keys removed devices held that are due to be replaced (UC-14 step 4): recorded at each removal, replaced
+    ///     and cleared by the key replacement (UC-59).
+    /// </summary>
+    public List<PendingKeyReplacement> PendingKeyReplacements { get; set; } = [];
+
     /// <summary>A new account for the Heimdall identity <paramref name="heimdallIdentityId" /> (FR-AC-08).</summary>
     public static Account Open(Guid heimdallIdentityId, DateTimeOffset now) => new()
     {

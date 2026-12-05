@@ -486,6 +486,46 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("pairing_key", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PendingKeyReplacement", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<long?>("ContentKeyId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("content_key_id");
+
+                    b.Property<DateTimeOffset>("DueSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_since");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pending_key_replacement");
+
+                    b.HasIndex("ContentKeyId")
+                        .HasDatabaseName("ix_pending_key_replacement_content_key_id");
+
+                    b.HasIndex("AccountId", "ContentKeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pending_key_replacement_account_id_content_key_id");
+
+                    b.HasIndex(new[] { "AccountId" }, "ix_pending_key_replacement_account_id_vault_key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pending_key_replacement_account_id_vault_key")
+                        .HasFilter("content_key_id IS NULL");
+
+                    b.ToTable("pending_key_replacement", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.Property<long>("Id")
@@ -638,6 +678,26 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Pairing");
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PendingKeyReplacement", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithMany("PendingKeyReplacements")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pending_key_replacement_account_account_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.ContentKey", "ContentKey")
+                        .WithMany()
+                        .HasForeignKey("ContentKeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_pending_key_replacement_content_key_content_key_id");
+
+                    b.Navigation("Account");
+
+                    b.Navigation("ContentKey");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
@@ -657,6 +717,8 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Devices");
 
                     b.Navigation("Pairings");
+
+                    b.Navigation("PendingKeyReplacements");
 
                     b.Navigation("VaultEnvelopes");
                 });

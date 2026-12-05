@@ -767,6 +767,9 @@ public class PairingsControllerTests(FunctionalFixture fixture) : FunctionalTest
 
         public Task CloseAccountAsync(Guid accountId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task SignOutDeviceAsync(Guid accountId, Guid deviceId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task PairingRequestedAsync(Guid deviceId, Guid pairingId, CancellationToken cancellationToken)
         {
             lock (_requested)

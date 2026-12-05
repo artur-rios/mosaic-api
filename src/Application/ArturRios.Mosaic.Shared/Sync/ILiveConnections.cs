@@ -18,4 +18,12 @@ public interface ILiveConnections
     ///     fails: a device that is not connected reads it when it next asks.
     /// </summary>
     Task PairingRequestedAsync(Guid deviceId, Guid pairingId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Signs the device <paramref name="deviceId" /> of the account <paramref name="accountId" /> out of its live
+    ///     connections (UC-14 step 3): each is told <c>DeviceSignedOut</c> (FR-DV-03), then closed. A connection that
+    ///     reconnects is refused, its session having ended. Never fails: a connection that cannot be told or closed is
+    ///     left to the refusal of its next request.
+    /// </summary>
+    Task SignOutDeviceAsync(Guid accountId, Guid deviceId, CancellationToken cancellationToken);
 }
