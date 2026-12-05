@@ -279,6 +279,69 @@ public class DevicesControllerTests(FunctionalFixture fixture) : FunctionalTest(
     }
 
     [FunctionalFact]
+    public async Task GivenADeviceThatUploaded_WhenItIsRemoved_ThenItsRemovalRevisionIsRecordedAndListedWithItsSigningKey()
+    {
+        // Arrange: the device to remove writes revisions 1 and 2, the remover revision 3.
+        var server = Start();
+        var identity = Guid.NewGuid();
+        var remover = await SignInDeviceAsync(server, identity);
+        var removed = await SignInDeviceAsync(server, identity);
+        var key = await ItemRequests.ContentKeyAsync(server, remover.DeviceId);
+        var written = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK,
+            (await ItemRequests.UploadAsync(server, removed.Access.Token, Guid.NewGuid(), [1], key)).Status);
+        Assert.Equal(HttpStatusCode.OK,
+            (await ItemRequests.UploadAsync(server, removed.Access.Token, written, [2], key)).Status);
+        Assert.Equal(HttpStatusCode.OK,
+            (await ItemRequests.UploadAsync(server, remover.Access.Token, Guid.NewGuid(), [3], key)).Status);
+
+        // Act
+        var (status, _, _) = await RemoveAsync(server, remover.Access.Token, removed.DeviceId);
+
+        // Assert: the removal took the account's last revision number in its own transaction.
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(3, (await StoredAsync(server, removed.DeviceId)).RemovedAtRevision);
+        // Its token uploads nothing more, and every device, an agent included, learns the bound with its signing key.
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await ItemRequests.UploadAsync(server, removed.Access.Token, written, [4], key, baseRevision: 2)).Status);
+        var agent = await SignInDeviceAsync(server, identity);
+        foreach (var token in new[] { remover.Access.Token, await AgentTokenAsync(server, agent) })
+        {
+            var data = (await ListAsync(server, token)).Body.GetProperty("data");
+            Assert.DoesNotContain(removed.DeviceId,
+                data.GetProperty("devices").EnumerateArray().Select(x => x.GetProperty("id").GetGuid()));
+            var signer = Assert.Single(data.GetProperty("removedSigners").EnumerateArray());
+            Assert.Equal(removed.DeviceId, signer.GetProperty("id").GetGuid());
+            Assert.Equal("Full", signer.GetProperty("kind").GetString());
+            Assert.Equal(3, signer.GetProperty("removedAtRevision").GetInt64());
+            Assert.False(string.IsNullOrEmpty(signer.GetProperty("signingPublicKey").GetString()));
+        }
+    }
+
+    [FunctionalFact]
+    public async Task GivenADeviceThatUploadedAndSignedOut_WhenTheDevicesAreListed_ThenItIsARemovedSignerUpToItsLastRevision()
+    {
+        // Arrange
+        var server = Start();
+        var identity = Guid.NewGuid();
+        var lister = await SignInDeviceAsync(server, identity);
+        var leaver = await SignInDeviceAsync(server, identity);
+        var key = await ItemRequests.ContentKeyAsync(server, lister.DeviceId);
+        await ItemRequests.UploadAsync(server, leaver.Access.Token, Guid.NewGuid(), [1], key);
+        await ItemRequests.UploadAsync(server, lister.Access.Token, Guid.NewGuid(), [2], key);
+        Assert.Equal(HttpStatusCode.OK,
+            (await SendAsync(server, HttpMethod.Delete, "/api/sessions/current", leaver.Access.Token)).Status);
+
+        // Act
+        var data = (await ListAsync(server, lister.Access.Token)).Body.GetProperty("data");
+
+        // Assert: a sign-out records no number, so the last current revision it signed bounds it.
+        var signer = Assert.Single(data.GetProperty("removedSigners").EnumerateArray());
+        Assert.Equal(leaver.DeviceId, signer.GetProperty("id").GetGuid());
+        Assert.Equal(1, signer.GetProperty("removedAtRevision").GetInt64());
+    }
+
+    [FunctionalFact]
     public async Task GivenAnAgentDeviceWithAProject_WhenAFullDeviceListsAndRemovesIt_ThenItSeesItsProjectAndThatKeyIsDue()
     {
         // Arrange

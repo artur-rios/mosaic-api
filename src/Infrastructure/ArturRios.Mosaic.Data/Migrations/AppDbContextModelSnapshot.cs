@@ -51,6 +51,7 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnName("name");
 
                     b.Property<long>("NextRevision")
+                        .IsConcurrencyToken()
                         .HasColumnType("bigint")
                         .HasColumnName("next_revision");
 
@@ -180,6 +181,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("public_id");
 
+                    b.Property<long?>("RemovedAtRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("removed_at_revision");
+
                     b.Property<DateTimeOffset>("SignedInAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("signed_in_at");
@@ -299,6 +304,61 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasDatabaseName("ix_device_session_renewal_token_hash");
 
                     b.ToTable("device_session", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Item", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("ContentKeyId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("content_key_id");
+
+                    b.Property<long>("CurrentRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("current_revision");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_id");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<DateTimeOffset?>("TrashedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("trashed_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_item");
+
+                    b.HasIndex("ContentKeyId")
+                        .HasDatabaseName("ix_item_content_key_id");
+
+                    b.HasIndex("AccountId", "PublicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_item_account_id_public_id");
+
+                    b.HasIndex(new[] { "AccountId", "CurrentRevision" }, "ix_item_account_id_current_revision")
+                        .IsUnique()
+                        .HasDatabaseName("ix_item_account_id_current_revision");
+
+                    b.ToTable("item", (string)null);
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PaddleNotification", b =>
@@ -526,6 +586,61 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("pending_key_replacement", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Revision", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("BaseRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("base_revision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("DeviceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("device_id");
+
+                    b.Property<long>("ItemId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("Number")
+                        .HasColumnType("bigint")
+                        .HasColumnName("number");
+
+                    b.Property<byte[]>("Signature")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("bytea")
+                        .HasColumnName("signature");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("storage_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_revision");
+
+                    b.HasIndex("DeviceId")
+                        .HasDatabaseName("ix_revision_device_id");
+
+                    b.HasIndex("ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_revision_item_id");
+
+                    b.ToTable("revision", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.Property<long>("Id")
@@ -637,6 +752,27 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Device");
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Item", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithMany("Items")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_item_account_account_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.ContentKey", "ContentKey")
+                        .WithMany()
+                        .HasForeignKey("ContentKeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_item_content_key_content_key_id");
+
+                    b.Navigation("Account");
+
+                    b.Navigation("ContentKey");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Pairing", b =>
                 {
                     b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
@@ -698,6 +834,27 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("ContentKey");
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Revision", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_revision_device_device_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Item", "Item")
+                        .WithOne("Revision")
+                        .HasForeignKey("ArturRios.Mosaic.Domain.Entities.Revision", "ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_revision_item_item_id");
+
+                    b.Navigation("Device");
+
+                    b.Navigation("Item");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
@@ -716,6 +873,8 @@ namespace ArturRios.Mosaic.Data.Migrations
 
                     b.Navigation("Devices");
 
+                    b.Navigation("Items");
+
                     b.Navigation("Pairings");
 
                     b.Navigation("PendingKeyReplacements");
@@ -728,6 +887,12 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("KeyGrants");
 
                     b.Navigation("Session")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Item", b =>
+                {
+                    b.Navigation("Revision")
                         .IsRequired();
                 });
 

@@ -28,10 +28,20 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///         signatures with, but learns no other device's projects and no key replacement: those are the full devices'.
 ///         An agent device's projects are the identifiers of the content keys sealed to it (§4.5) until projects exist.
 ///     </para>
+///     <para>
+///         With them come the removed signers (UC-15 AF-08): each device off the list that signed an item's current
+///         revision, with its signing key and the last revision number its signature is accepted for, so an item last
+///         written by a device removed since stays readable while anything numbered after the removal is rejected. A
+///         removal records that number in its transaction (<see cref="Device.RemovedAtRevision" />); a session that ended
+///         otherwise, or before the number was recorded, is bounded by the last current revision the device signed, which
+///         the server accepted while its session was live. Every device gets them, an agent device included: they are
+///         public keys, which it checks its projects' items with.
+///     </para>
 /// </remarks>
 public class GetDevicesQueryHandler(
     IAsyncReadOnlyRepository<Device, long> devices,
-    IAsyncReadOnlyRepository<PendingKeyReplacement, long> pending)
+    IAsyncReadOnlyRepository<PendingKeyReplacement, long> pending,
+    IAsyncReadOnlyRepository<Item, long> items)
     : IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>
 {
     public async Task<DataOutput<DevicesQueryOutput?>> HandleAsync(GetDevicesQuery query,
@@ -58,6 +68,8 @@ public class GetDevicesQueryHandler(
                     .ToList()
             })
             .ToListAsync(cancellationToken);
+
+        var removedSigners = await RemovedSignersAsync(query.AccountId, cancellationToken);
 
         KeyReplacementOutput? keyReplacement = null;
 
@@ -101,8 +113,45 @@ public class GetDevicesQueryHandler(
                             };
                         })
                 ],
-                KeyReplacement = keyReplacement
+                KeyReplacement = keyReplacement,
+                RemovedSigners = removedSigners
             })
             .WithMessage(DeviceMessages.DevicesRead);
+    }
+
+    private async Task<List<RemovedSignerOutput>> RemovedSignersAsync(Guid accountId,
+        CancellationToken cancellationToken)
+    {
+        var ended = await devices.Query()
+            .Where(x => x.Account.PublicId == accountId && x.Session.EndedAt != null)
+            .Select(x => new { x.Id, x.PublicId, x.Kind, x.SigningPublicKey, x.RemovedAtRevision })
+            .ToListAsync(cancellationToken);
+
+        if (ended.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = ended.Select(x => x.Id).ToList();
+        var lastSigned = await items.Query()
+            .Where(x => x.Account.PublicId == accountId && ids.Contains(x.Revision.DeviceId))
+            .GroupBy(x => x.Revision.DeviceId)
+            .Select(x => new { DeviceId = x.Key, Last = x.Max(item => item.CurrentRevision) })
+            .ToDictionaryAsync(x => x.DeviceId, x => x.Last, cancellationToken);
+
+        return
+        [
+            .. ended
+                .Where(x => lastSigned.ContainsKey(x.Id))
+                .Select(x => new RemovedSignerOutput
+                {
+                    Id = x.PublicId,
+                    Kind = x.Kind.ToString(),
+                    SigningPublicKey = Convert.ToBase64String(x.SigningPublicKey),
+                    RemovedAtRevision = x.RemovedAtRevision ?? lastSigned[x.Id]
+                })
+                .OrderBy(x => x.RemovedAtRevision)
+                .ThenBy(x => x.Id)
+        ];
     }
 }

@@ -1,6 +1,7 @@
 using ArturRios.Mosaic.Domain.Accounts;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Domain.Sync;
 using ArturRios.Mosaic.Query.Handlers;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Shared.Messages;
@@ -15,8 +16,10 @@ public class GetDevicesQueryHandlerTests
 
     private readonly AsyncFakeRepository<Device, long> _devices = new();
     private readonly AsyncFakeRepository<PendingKeyReplacement, long> _pending = new();
+    private readonly AsyncFakeRepository<Item, long> _items = new();
+    private long _nextDeviceId = 1;
 
-    private GetDevicesQueryHandler Handler() => new(_devices, _pending);
+    private GetDevicesQueryHandler Handler() => new(_devices, _pending, _items);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -29,6 +32,7 @@ public class GetDevicesQueryHandlerTests
         var device = account.SignInDevice(new DeviceRegistration(name, platform, client, kind, Key(1), Key(2)),
             new RenewalGrant([3], signedInAt.AddDays(30)), signedInAt);
         device.LastActiveAt = signedInAt.AddHours(1);
+        device.Id = _nextDeviceId++;
         await _devices.CreateAsync(device, Token);
 
         return device;
@@ -187,5 +191,103 @@ public class GetDevicesQueryHandlerTests
         Assert.True(due.Due);
         Assert.False(due.VaultKey);
         Assert.Equal([keyId], due.ContentKeyIds);
+    }
+
+    /// <summary>Stores a revision of a new item signed by <paramref name="device" />, as an upload would.</summary>
+    private async Task<long> StoreAsync(Account account, Device device)
+    {
+        var key = ProjectKey(account, Guid.NewGuid());
+        var stored = account.StoreRevision(null,
+            new NewRevision(Guid.NewGuid(), null, key, device,
+                [.. Enumerable.Repeat((byte)4, NewRevision.SignatureLength)], "items/x", 10, null), s_now);
+        await _items.CreateAsync(stored.Item, Token);
+
+        return stored.Number;
+    }
+
+    [UnitFact]
+    public async Task GivenARemovedDeviceThatSignedRevisions_WhenTheDevicesAreListed_ThenItIsARemovedSignerUpToItsRemoval()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var removed = await DeviceAsync(account, "Old phone", s_now.AddDays(-4), platform: DevicePlatform.Android);
+        await StoreAsync(account, removed);
+        await StoreAsync(account, caller);
+        removed.Remove(s_now, vaultExists: true);
+        await StoreAsync(account, caller);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert: it is off the device list, and its signing key comes with the last revision taken before its removal.
+        Assert.DoesNotContain(output.Data!.Devices, x => x.Id == removed.PublicId);
+        var signer = Assert.Single(output.Data.RemovedSigners);
+        Assert.Equal(removed.PublicId, signer.Id);
+        Assert.Equal("Full", signer.Kind);
+        Assert.Equal(Convert.ToBase64String(Key(2)), signer.SigningPublicKey);
+        Assert.Equal(2, signer.RemovedAtRevision);
+    }
+
+    [UnitFact]
+    public async Task GivenADeviceSignedOutAfterUploading_WhenTheDevicesAreListed_ThenItIsARemovedSignerUpToItsLastRevision()
+    {
+        // Arrange: a session ended otherwise than by a removal records no number, so the last revision it signed bounds it.
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var signedOut = await DeviceAsync(account, "Tablet", s_now.AddDays(-4));
+        await StoreAsync(account, signedOut);
+        var last = await StoreAsync(account, signedOut);
+        await StoreAsync(account, caller);
+        signedOut.Session.End(s_now);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        var signer = Assert.Single(output.Data!.RemovedSigners);
+        Assert.Equal(signedOut.PublicId, signer.Id);
+        Assert.Equal(last, signer.RemovedAtRevision);
+    }
+
+    [UnitFact]
+    public async Task GivenEndedDevicesThatSignNoCurrentRevision_WhenTheDevicesAreListed_ThenNoneIsARemovedSigner()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var removed = await DeviceAsync(account, "Old phone", s_now.AddDays(-4));
+        removed.Remove(s_now, vaultExists: true);
+        var stranger = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var strangers = await DeviceAsync(stranger, "Someone else's phone", s_now.AddDays(-3));
+        await StoreAsync(stranger, strangers);
+        strangers.Remove(s_now, vaultExists: true);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        Assert.Empty(output.Data!.RemovedSigners);
+    }
+
+    [UnitFact]
+    public async Task GivenARemovedAgentDevice_WhenAnAgentDeviceListsTheDevices_ThenItSeesTheRemovedSignerToo()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var caller = await DeviceAsync(account, "Claude", s_now.AddDays(-2), DeviceKind.Agent);
+        var removed = await DeviceAsync(account, "Codex", s_now.AddDays(-1), DeviceKind.Agent);
+        var number = await StoreAsync(account, removed);
+        removed.Remove(s_now, vaultExists: true);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        var signer = Assert.Single(output.Data!.RemovedSigners);
+        Assert.Equal(removed.PublicId, signer.Id);
+        Assert.Equal("Agent", signer.Kind);
+        Assert.Equal(number, signer.RemovedAtRevision);
     }
 }

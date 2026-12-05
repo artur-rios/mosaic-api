@@ -72,6 +72,52 @@ public class ServerSettingsTests
     }
 
     [UnitFact]
+    public void GivenAnItemLimitWithoutPayments_WhenRead_ThenEveryItemIsHeldToIt()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_QUOTA_ITEM_BYTES"] = "104857600";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(new AccountLimits(false, null, 104_857_600), settings.AccountLimits);
+    }
+
+    [UnitFact]
+    public void GivenAnItemLimitWithPayments_WhenRead_ThenItIsLeftToThePlans()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["MOSAIC_QUOTA_ITEM_BYTES"] = "1024";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(new AccountLimits(true, null), settings.AccountLimits);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("a hundred megabytes")]
+    public void GivenAnItemLimitThatIsNotAPositiveWholeNumber_WhenRead_ThenItIsAProblem(string limit)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_QUOTA_ITEM_BYTES"] = limit;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.StartsWith("MOSAIC_QUOTA_ITEM_BYTES is not a whole number", Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
     public void GivenNoPairingLifetime_WhenRead_ThenAPairingWorksForTenMinutes()
     {
         // Act

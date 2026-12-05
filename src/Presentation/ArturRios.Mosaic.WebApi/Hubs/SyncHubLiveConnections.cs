@@ -7,7 +7,8 @@ namespace ArturRios.Mosaic.WebApi.Hubs;
 ///     <see cref="ILiveConnections" /> over the sync hub: tells an account's devices, or one removed device,
 ///     <see cref="DeviceSignedOut" /> through their group (FR-DV-03), then closes their connections, which
 ///     <see cref="SyncHubConnections" /> knows; and
-///     tells the device that opened a pairing <see cref="PairingRequested" /> through its own group (FR-VK-10).
+///     tells the device that opened a pairing <see cref="PairingRequested" /> through its own group (FR-VK-10); and tells
+///     the devices that may receive an item <see cref="ItemsChanged" /> (FR-SY-10, FR-SY-22).
 /// </summary>
 /// <remarks>Never fails: a message that cannot be sent is logged by its failure's type, and the connections close anyway.</remarks>
 public sealed class SyncHubLiveConnections(
@@ -20,6 +21,12 @@ public sealed class SyncHubLiveConnections(
 
     /// <summary>The hub message the device that opened a pairing receives when a new device asks to pair (§5.8, UC-11).</summary>
     public const string PairingRequested = "PairingRequested";
+
+    /// <summary>
+    ///     The hub message a device receives when an item it may receive has a new revision (§5.8, UC-15): the item's
+    ///     identifier and revision number, which the device then fetches.
+    /// </summary>
+    public const string ItemsChanged = "ItemsChanged";
 
     /// <summary>Why the devices were signed out: their account was closed (UC-08).</summary>
     public const string AccountClosed = "AccountClosed";
@@ -70,6 +77,29 @@ public sealed class SyncHubLiveConnections(
         }
 
         logger.LogInformation("Closed {Count} live connections of a removed device", closing.Count);
+    }
+
+    public async Task ItemsChangedAsync(Guid accountId, Guid uploaderId, ItemChange change,
+        IReadOnlyCollection<Guid> agentDeviceIds, CancellationToken cancellationToken)
+    {
+        var message = new { items = new[] { new { id = change.Id, revision = change.Revision } } };
+
+        try
+        {
+            await hub.Clients.GroupExcept(SyncHub.FullDevicesGroup(accountId), connections.IdsOf(uploaderId))
+                .SendAsync(ItemsChanged, message, cancellationToken);
+
+            if (agentDeviceIds.Count > 0)
+            {
+                await hub.Clients.Groups([.. agentDeviceIds.Select(SyncHub.DeviceGroup)])
+                    .SendAsync(ItemsChanged, message, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Could not tell an account's devices an item changed ({Failure})",
+                exception.GetType().Name);
+        }
     }
 
     public async Task PairingRequestedAsync(Guid deviceId, Guid pairingId, CancellationToken cancellationToken)

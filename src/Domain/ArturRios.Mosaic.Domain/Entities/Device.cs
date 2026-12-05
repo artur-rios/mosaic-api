@@ -35,6 +35,18 @@ public class Device : Entity<long>
     /// <summary>Updated on renewal and on sync.</summary>
     public DateTimeOffset LastActiveAt { get; set; }
 
+    /// <summary>
+    ///     The last number of the account's revision sequence taken when the device was removed (UC-14 step 3, UC-15
+    ///     AF-08): the other devices still accept the revisions it signed up to it, and reject any numbered after it.
+    ///     <see langword="null" /> while the device has not been removed.
+    /// </summary>
+    /// <remarks>
+    ///     It is read from <see cref="Account.NextRevision" /> in the removal's own transaction, so every revision numbered
+    ///     at or below it was saved before the removal: a revision is numbered and saved together with the account's
+    ///     next number. An upload that races the removal and is saved after it is numbered above it.
+    /// </remarks>
+    public long? RemovedAtRevision { get; set; }
+
     /// <summary>The device's one session (§4.6).</summary>
     public DeviceSession Session { get; set; } = null!;
 
@@ -49,7 +61,8 @@ public class Device : Entity<long>
     ///     revokes the keys sealed to it, and records on the account the keys it held as due to be replaced (step 4,
     ///     FR-VK-19, FR-VK-20): for a full device the vault key, which stands for every key of the vault, when
     ///     <paramref name="vaultExists" />; for an agent device each of its projects' content keys. A key already due is not
-    ///     recorded twice, and keeps the date it first became due.
+    ///     recorded twice, and keeps the date it first became due. The last revision number the account took is recorded
+    ///     as <see cref="RemovedAtRevision" />, which bounds the revisions it signed that the other devices still accept.
     /// </summary>
     /// <returns>
     ///     Whether the session was live: <see langword="false" /> when it had already ended (signed out, removed before,
@@ -64,6 +77,7 @@ public class Device : Entity<long>
         }
 
         Session.End(now);
+        RemovedAtRevision = Account.NextRevision - 1;
 
         var due = Account.PendingKeyReplacements;
 

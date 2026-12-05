@@ -7,6 +7,7 @@ using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Query.Registration;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Mosaic.WebApi.Configuration;
+using ArturRios.Mosaic.WebApi.Controllers;
 using ArturRios.Mosaic.WebApi.Hubs;
 using ArturRios.Mosaic.WebApi.Metrics;
 using ArturRios.Mosaic.WebApi.RateLimiting;
@@ -181,7 +182,7 @@ public class Startup : WebApiStartup
             .AllowAnyMethod()
             .AllowAnyHeader()
             .AllowCredentials()
-            .WithExposedHeaders(HeaderNames.RetryAfter)));
+            .WithExposedHeaders([HeaderNames.RetryAfter, .. ItemHeaders.Exposed])));
 
         Options.CorsPolicy = CorsPolicyName;
     }

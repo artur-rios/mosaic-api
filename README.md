@@ -19,7 +19,7 @@ The requirements, use cases and operations of the whole product live in
 | --- | --- | --- | --- |
 | `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
 | `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
-| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups. Browsers pass the token as `?access_token=` |
+| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`. Browsers pass the token as `?access_token=` |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
@@ -61,6 +61,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_PADDLE_PRICE_<PLAN>_<PERIOD>` | With payments | | Six prices: `SYNC`, `SYNCPLUS`, `SYNCPRO` × `MONTHLY`, `YEARLY` |
 | `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS` | No | `5` | How old a notification's signed timestamp may be, 1 to 300 |
 | `MOSAIC_QUOTA_ACCOUNT_BYTES` | No | | Every account's storage quota in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's quota applies |
+| `MOSAIC_QUOTA_ITEM_BYTES` | No | | The largest item a device may upload, in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's item limit applies |
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
 | `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code); account closures, vault passphrase changes and device removals, per account |
 | `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
@@ -75,9 +76,14 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
-Read by the use cases that need them, not yet by the server: `MOSAIC_QUOTA_ITEM_BYTES`,
+Read by the use cases that need them, not yet by the server:
 `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`, `MOSAIC_TRASH_RETENTION_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
 `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
+
+**A hosted deployment with payments on refuses every upload until billing exists.** With payments on, the server
+stores uploads only for an account with an active subscription or a grant (FR-BL-02). Billing (M-09) has not come
+yet, so no account has one: every `PUT /api/items/{id}` is refused `402`, nothing syncs through that server, and the
+apps keep their changes on the device. Run a server that should sync now with payments off.
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
 Heimdall and Paddle clients, and Paddle notification bodies.
@@ -153,6 +159,14 @@ records which keys are due in `pending_key_replacement` (never a key), and `GET 
 of the account. A device's last activity (`lastActiveAt`) is recorded when it renews its session and when it
 connects to the sync hub, at most once every five minutes, so it is right to within an access token's lifetime
 without a write per request.
+
+A removed device's row stays, and so do the revisions it signed. The removal records the last number of the
+account's revision sequence on the device (`removed_at_revision`), in its own transaction, and `GET /api/devices`
+answers every device, agent devices included, with `removedSigners`: each device off the list that signed an item's
+current revision, with its signing key and `removedAtRevision`. The devices accept such a device's signature on
+revisions numbered up to that bound and reject any after it (UC-15 AF-08), so an item it wrote last stays readable.
+A session that ended otherwise (signed out, found ended at renewal) records no number: the last current revision the
+device signed bounds it.
 
 ## Build and test
 

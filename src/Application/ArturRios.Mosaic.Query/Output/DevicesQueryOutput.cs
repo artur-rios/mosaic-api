@@ -15,6 +15,31 @@ public class DevicesQueryOutput : QueryOutput
 
     /// <summary>The keys due to be replaced; <see langword="null" /> for an agent device, which replaces none.</summary>
     public KeyReplacementOutput? KeyReplacement { get; init; }
+
+    /// <summary>
+    ///     The devices off the list that signed an item's current revision, the earliest bound first: their signatures
+    ///     still vouch for what they uploaded up to <see cref="RemovedSignerOutput.RemovedAtRevision" /> (UC-15 AF-08).
+    /// </summary>
+    public List<RemovedSignerOutput> RemovedSigners { get; init; } = [];
+}
+
+/// <summary>A device whose session ended and that signed revisions still current, as the devices check them.</summary>
+public class RemovedSignerOutput
+{
+    /// <summary>The device's public identifier, which its revisions name.</summary>
+    public Guid Id { get; init; }
+
+    /// <summary><c>Full</c> or <c>Agent</c>.</summary>
+    public string Kind { get; init; } = string.Empty;
+
+    /// <summary>Its Ed25519 public key, in base64.</summary>
+    public string SigningPublicKey { get; init; } = string.Empty;
+
+    /// <summary>
+    ///     The last revision number its signature is accepted for: the account's last one when it was removed, or, for a
+    ///     session that ended otherwise (signed out, found ended at renewal), the last current revision it signed.
+    /// </summary>
+    public long RemovedAtRevision { get; init; }
 }
 
 /// <summary>A device of the account as the device list shows it.</summary>
