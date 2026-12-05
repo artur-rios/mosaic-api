@@ -34,6 +34,11 @@ public static class MosaicMetrics
         "mosaic.agent_devices.refusals",
         description: "Requests refused to agent devices, by operation (System Requirements Document §7).");
 
+    private static readonly Counter<long> s_uploads = s_meter.CreateCounter<long>(
+        "mosaic.sync.uploads",
+        description: "Item uploads, by outcome: stored, conflict, item-too-large, quota-exceeded, subscription-required "
+                     + "or unavailable.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -51,4 +56,11 @@ public static class MosaicMetrics
     /// <param name="operation">What the agent device asked for, as a fixed word such as <c>account</c>.</param>
     public static void AgentDeviceRefused(string operation) =>
         s_agentDeviceRefusals.Add(1, new KeyValuePair<string, object?>("operation", operation));
+
+    /// <param name="outcome">
+    ///     <c>stored</c>, <c>conflict</c>, <c>item-too-large</c>, <c>quota-exceeded</c>, <c>subscription-required</c> or
+    ///     <c>unavailable</c>.
+    /// </param>
+    public static void Upload(string outcome) =>
+        s_uploads.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }

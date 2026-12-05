@@ -43,4 +43,8 @@ public sealed class SyncHubConnections
             .Where(connection => connection.AccountId == accountId && connection.DeviceId == deviceId)
             .Select(connection => connection.Context)
     ];
+
+    /// <summary>The identifiers of the open connections of the device <paramref name="deviceId" />, on any account.</summary>
+    public IReadOnlyList<string> IdsOf(Guid deviceId) =>
+        [.. _connections.Where(connection => connection.Value.DeviceId == deviceId).Select(connection => connection.Key)];
 }

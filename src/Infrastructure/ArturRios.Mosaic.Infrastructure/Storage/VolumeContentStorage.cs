@@ -98,6 +98,22 @@ public sealed partial class VolumeContentStorage(StorageOptions options) : ICont
     public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken) =>
         Task.FromResult(File.Exists(PathOf(key)));
 
+    public Task<int> DeleteAllAsync(string prefix, CancellationToken cancellationToken)
+    {
+        var directory = PathOf(prefix);
+
+        if (!Directory.Exists(directory))
+        {
+            return Task.FromResult(0);
+        }
+
+        var count = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Count(path => !Path.GetFileName(path).StartsWith(TemporaryPrefix, StringComparison.Ordinal));
+        Directory.Delete(directory, recursive: true);
+
+        return Task.FromResult(count);
+    }
+
     /// <summary>
     ///     Whether the volume can be written to: a probe file is written and removed. Used by the health
     ///     check, and never creates the volume's directory, so a volume that went away shows as unhealthy.

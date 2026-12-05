@@ -143,5 +143,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A device's last activity is also recorded when it connects to the sync hub, at most once every five minutes.
 - The migration `AddPendingKeyReplacements` adds the `pending_key_replacement` table, which cascades from the
   account and from the content key.
+- Syncing changes (UC-15): `PUT /api/items/{id}` stores an item's revision, its encrypted content as the raw body and
+  its content key, its Ed25519 signature, its base revision and when it was put in the Trash in `Mosaic-*` headers,
+  as the item's only revision, numbered from the account's own sequence; the content it replaces is deleted. A base
+  that is not the current revision is 409 with `currentRevision`, an item past `MOSAIC_QUOTA_ITEM_BYTES` or an
+  upload past `MOSAIC_QUOTA_ACCOUNT_BYTES` 413 with the sizes and limits, an unknown content key 400, and an agent
+  device uploading outside its projects, or putting an item in the Trash or taking it out, 403. With payments on,
+  uploads are 402 until billing brings subscriptions (M-09). `GET /api/changes?since=&limit=` pages through the
+  items changed since a revision, oldest first, each once at its current revision; `GET /api/items/{id}/content`
+  serves an item's current revision with the device that signed it. An agent device sees only its projects' items.
+  Every other full device of the account, and the agent devices holding the item's key, are told `ItemsChanged`
+  with the item's identifier and revision on the sync hub. The CORS policy exposes the `Mosaic-*` headers.
+- Closing an account now also erases the contents its devices uploaded from the storage volume.
+- The setting `MOSAIC_QUOTA_ITEM_BYTES` is read: the item limit on a server without payments.
+- The migration `AddItemsAndRevisions` adds the `item` and `revision` tables, which cascade from the account; the
+  account's next revision number becomes a concurrency token, so an account's uploads are numbered and saved in
+  order.
 - The settings `MOSAIC_HEIMDALL_JWKS_URL`, `MOSAIC_HEIMDALL_TOKEN_ISSUER` and
   `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` (required) and `MOSAIC_HEIMDALL_CALLER_KEY` (optional).

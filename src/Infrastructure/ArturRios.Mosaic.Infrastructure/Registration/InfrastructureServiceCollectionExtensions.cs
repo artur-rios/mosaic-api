@@ -8,6 +8,7 @@ using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.RateLimiting;
 using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
+using ArturRios.Mosaic.Infrastructure.Sync;
 using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
@@ -16,6 +17,7 @@ using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Mosaic.Shared.Storage;
+using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -50,6 +52,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddDeviceSessions(settings.DeviceSessions);
         services.AddTargetRateLimiting(settings.RateLimits);
         services.AddSingleton(settings.AccountLimits);
+
+        // Without payments, uploads are held to the configured limits; with them, to a subscription billing (M-09)
+        // has yet to sell. See ConfiguredUploadAllowance.
+        services.AddSingleton<IUploadAllowance, ConfiguredUploadAllowance>();
         services.AddSingleton(settings.Pairings);
         services.AddDailyJobs();
 
@@ -66,8 +72,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IContentStorage>(storage);
         services.AddScoped<IServiceHealthCheck, StorageHealthCheck>();
 
-        // No revision stores a content until sync (UC-15): a closed account has none to erase. See NoStoredContentEraser.
-        services.AddSingleton<IAccountContentEraser, NoStoredContentEraser>();
+        services.AddSingleton<IAccountContentEraser, VolumeAccountContentEraser>();
     }
 
     private static void AddHeimdall(this IServiceCollection services, HeimdallOptions options)

@@ -33,4 +33,10 @@ public interface IContentStorage
 
     /// <summary>Whether a content is stored under <paramref name="key" />.</summary>
     Task<bool> ExistsAsync(string key, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Removes every content whose key lies under <paramref name="prefix" />, itself a key: <c>items/a</c> holds
+    ///     <c>items/a/b</c>. Answers how many were removed; none is an answer too.
+    /// </summary>
+    Task<int> DeleteAllAsync(string prefix, CancellationToken cancellationToken);
 }

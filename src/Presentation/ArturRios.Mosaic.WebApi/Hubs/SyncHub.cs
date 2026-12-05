@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Metrics;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Util.WebApi.Security.Extensions;
@@ -17,7 +18,8 @@ namespace ArturRios.Mosaic.WebApi.Hubs;
 /// <remarks>
 ///     <para>
 ///         Each connection joins its account's group and its device's group, which is how the sync use cases address
-///         their messages. The messages themselves (FR-SY-*) arrive with those use cases.
+///         their messages; a full device's connection also joins its account's full devices' group, which receives
+        ///         <c>ItemsChanged</c> (UC-15).
 ///     </para>
 ///     <para>
 ///         Each connection is also recorded in <see cref="SyncHubConnections" />, so closing the account (UC-08) or
@@ -42,6 +44,12 @@ public sealed class SyncHub(
 
     public static string DeviceGroup(Guid deviceId) => $"device:{deviceId}";
 
+    /// <summary>
+    ///     The account's full devices' group, which receives every item's <c>ItemsChanged</c>; an agent device receives
+    ///     its projects' ones through its own device group (FR-SY-22).
+    /// </summary>
+    public static string FullDevicesGroup(Guid accountId) => $"account-full:{accountId}";
+
     public override async Task OnConnectedAsync()
     {
         if (Context.GetHttpContext()?.GetUser<DeviceSessionUser>() is not { } device)
@@ -55,6 +63,12 @@ public sealed class SyncHub(
 
         await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(device.AccountId));
         await Groups.AddToGroupAsync(Context.ConnectionId, DeviceGroup(device.DeviceId));
+
+        if (device.Kind == DeviceKind.Full)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, FullDevicesGroup(device.AccountId));
+        }
+
         connections.Add(device.AccountId, device.DeviceId, Context);
 
         MosaicMetrics.HubConnected();

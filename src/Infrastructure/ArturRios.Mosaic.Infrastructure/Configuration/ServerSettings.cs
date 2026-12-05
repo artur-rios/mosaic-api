@@ -37,6 +37,12 @@ public sealed class ServerSettings
     /// </summary>
     public const string AccountQuotaVariable = "MOSAIC_QUOTA_ACCOUNT_BYTES";
 
+    /// <summary>
+    ///     The largest item a device may upload on a server without payments, in bytes; unset for no limit. Ignored with
+    ///     payments, where the plan's item limit applies (FR-SY-13).
+    /// </summary>
+    public const string ItemLimitVariable = "MOSAIC_QUOTA_ITEM_BYTES";
+
     public const int DefaultMetricsPort = 9464;
     public const int DefaultLogRetentionDays = 30;
 
@@ -83,6 +89,9 @@ public sealed class ServerSettings
         var quota = settings.Optional(AccountQuotaVariable) is null
             ? (long?)null
             : settings.Number(AccountQuotaVariable, 0, 1, long.MaxValue);
+        var itemLimit = settings.Optional(ItemLimitVariable) is null
+            ? (long?)null
+            : settings.Number(ItemLimitVariable, 0, 1, long.MaxValue);
         var logPath = settings.Optional(LogPathVariable) ?? "logs";
         var logRetention = TimeSpan.FromDays(settings.Number(LogRetentionDaysVariable, DefaultLogRetentionDays, 1, 3650));
         var metricsPort = (int)settings.Number(MetricsPortVariable, DefaultMetricsPort, 0, 65535);
@@ -97,7 +106,9 @@ public sealed class ServerSettings
             DeviceSessions = sessions,
             Payments = payments,
             RateLimits = rateLimits,
-            AccountLimits = new AccountLimits(payments.Enabled, payments.Enabled ? null : quota),
+            AccountLimits = payments.Enabled
+                ? new AccountLimits(true, null)
+                : new AccountLimits(false, quota, itemLimit),
             Pairings = new PairingSettings(TimeSpan.FromSeconds(settings.Number(PairingSettings.LifetimeVariable,
                 PairingSettings.DefaultLifetimeSeconds, PairingSettings.MinimumLifetimeSeconds,
                 PairingSettings.MaximumLifetimeSeconds))),

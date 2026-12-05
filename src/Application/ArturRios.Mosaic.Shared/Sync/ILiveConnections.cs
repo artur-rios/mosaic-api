@@ -26,4 +26,17 @@ public interface ILiveConnections
     ///     left to the refusal of its next request.
     /// </summary>
     Task SignOutDeviceAsync(Guid accountId, Guid deviceId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Tells the devices that may receive it that an item has a new revision (UC-15 step 3, FR-SY-10, FR-SY-22):
+    ///     <c>ItemsChanged</c>, with the item's identifier and revision number only, to every full device of the account
+    ///     <paramref name="accountId" /> but the uploading one, <paramref name="uploaderId" />, and to the agent devices
+    ///     <paramref name="agentDeviceIds" />, which hold the item's content key. Never fails: a device that is not told
+    ///     fetches the change feed at its next connection (FR-SY-11).
+    /// </summary>
+    Task ItemsChangedAsync(Guid accountId, Guid uploaderId, ItemChange change, IReadOnlyCollection<Guid> agentDeviceIds,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>An item's new revision, as <c>ItemsChanged</c> announces it: its identifier and number, nothing more.</summary>
+public sealed record ItemChange(Guid Id, long Revision);

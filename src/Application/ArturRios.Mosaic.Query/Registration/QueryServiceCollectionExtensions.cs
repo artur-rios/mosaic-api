@@ -24,6 +24,8 @@ public static class QueryServiceCollectionExtensions
         services.AddScoped<IQueryHandlerAsync<GetContentKeysQuery, ContentKeysQueryOutput>, GetContentKeysQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetPairingQuery, PairingQueryOutput>, GetPairingQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>, GetDevicesQueryHandler>();
+        services.AddScoped<IQueryHandlerAsync<GetChangesQuery, ChangesQueryOutput>, GetChangesQueryHandler>();
+        services.AddScoped<IQueryHandlerAsync<GetItemContentQuery, ItemContentQueryOutput>, GetItemContentQueryHandler>();
 
         return services;
     }

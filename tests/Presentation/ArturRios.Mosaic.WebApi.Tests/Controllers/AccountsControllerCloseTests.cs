@@ -224,6 +224,43 @@ public class AccountsControllerCloseTests(FunctionalFixture fixture) : Functiona
     }
 
     [FunctionalFact]
+    public async Task GivenAnAccountThatSyncedItems_WhenItIsClosed_ThenItsItemsAndTheirContentsAreGoneAndOthersStay()
+    {
+        // Arrange
+        var server = Start();
+        var graceEmail = NewEmail();
+        Heimdall.AddPerson(graceEmail, Password, name: "Grace Hopper");
+        var grace = await SignInAsync(server, graceEmail);
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password, name: "Ada Lovelace");
+        var closing = await SignInAsync(server, email);
+        var key = await ItemRequests.ContentKeyOfAccountAsync(server, closing.AccountId);
+        var graceKey = await ItemRequests.ContentKeyOfAccountAsync(server, grace.AccountId);
+        var itemId = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK,
+            (await ItemRequests.UploadAsync(server, closing.AccessToken, itemId, [1, 2], key)).Status);
+        await ItemRequests.UploadAsync(server, closing.AccessToken, itemId, [3], key, baseRevision: 1);
+        await ItemRequests.UploadAsync(server, closing.AccessToken, Guid.NewGuid(), [4], key);
+        Assert.Equal(HttpStatusCode.OK,
+            (await ItemRequests.UploadAsync(server, grace.AccessToken, itemId, [5], graceKey)).Status);
+        var closingContents = Path.Combine(Fixture.StorageRoot, "items", closing.AccountId.ToString("N"));
+        var graceContents = Path.Combine(Fixture.StorageRoot, "items", grace.AccountId.ToString("N"));
+        Assert.Equal(2, Directory.GetFiles(closingContents).Length);
+
+        // Act
+        var answer = await CloseAsync(server, closing.AccessToken, new { password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, answer.Status);
+        Assert.False(Directory.Exists(closingContents));
+        Assert.Single(Directory.GetFiles(graceContents));
+        Assert.Equal(0, await QueryDatabaseAsync(server,
+            database => database.Items.CountAsync(x => x.Account.PublicId == closing.AccountId, Token)));
+        Assert.Equal(1, await QueryDatabaseAsync(server,
+            database => database.Revisions.CountAsync(x => x.Item.Account.PublicId == grace.AccountId, Token)));
+    }
+
+    [FunctionalFact]
     public async Task GivenAnIdentityWithTwoFactorAuthentication_WhenItClosesTheAccountWithItsPasswordAndCode_ThenTheAccountIsGone()
     {
         // Arrange

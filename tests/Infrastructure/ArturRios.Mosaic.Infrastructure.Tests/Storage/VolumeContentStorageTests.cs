@@ -235,4 +235,44 @@ public sealed class VolumeContentStorageTests : IDisposable
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    [FunctionalFact]
+    public async Task GivenContentsUnderAKey_WhenAllUnderItAreDeleted_ThenOnlyThoseGoAndAreCounted()
+    {
+        // Arrange
+        await _storage.WriteAsync("items/account-a/one", Content("1"), Token);
+        await _storage.WriteAsync("items/account-a/two", Content("2"), Token);
+        await _storage.WriteAsync("items/account-b/one", Content("3"), Token);
+        await _storage.WriteAsync("items/account-ab", Content("4"), Token);
+
+        // Act
+        var removed = await _storage.DeleteAllAsync("items/account-a", Token);
+
+        // Assert
+        Assert.Equal(2, removed);
+        Assert.False(await _storage.ExistsAsync("items/account-a/one", Token));
+        Assert.False(Directory.Exists(Path.Combine(_root, "items", "account-a")));
+        Assert.Equal("3", await ReadAsync("items/account-b/one"));
+        Assert.Equal("4", await ReadAsync("items/account-ab"));
+    }
+
+    [FunctionalFact]
+    public async Task GivenNothingUnderAKey_WhenAllUnderItAreDeleted_ThenNoneIsCounted()
+    {
+        // Act
+        var removed = await _storage.DeleteAllAsync("items/nobody", Token);
+
+        // Assert
+        Assert.Equal(0, removed);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAKeyLeavingTheVolume_WhenAllUnderItAreDeleted_ThenItIsRefused()
+    {
+        // Act
+        var deleting = () => _storage.DeleteAllAsync("../outside", Token);
+
+        // Assert
+        await Assert.ThrowsAsync<ArgumentException>(deleting);
+    }
 }
