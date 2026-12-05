@@ -29,8 +29,8 @@ public class AccountsController(QueryMediator queries, CommandMediator commands)
 {
     /// <summary>
     ///     <c>GET /api/accounts/me</c> (UC-07, FR-AC-14): the identity's name and email, the account's creation date, its
-    ///     plan on a server that takes payments (none on one without), and its stored bytes against its quota; 401
-    ///     without a valid access token, 403 for an agent device.
+    ///     plan on a server that takes payments (none on one without), its stored bytes against its quota, and its item
+    ///     limit (UC-23 AF-01); 401 without a valid access token, 403 for an agent device.
     /// </summary>
     [HttpGet]
     [Route("me")]

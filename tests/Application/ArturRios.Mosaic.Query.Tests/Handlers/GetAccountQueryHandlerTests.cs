@@ -3,10 +3,11 @@ using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Query.Handlers;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
-using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 
 namespace ArturRios.Mosaic.Query.Tests.Handlers;
 
@@ -16,7 +17,15 @@ public class GetAccountQueryHandlerTests
 
     private readonly AsyncFakeRepository<Account, long> _accounts = new();
 
-    private GetAccountQueryHandler Handler(AccountLimits? limits = null) => new(_accounts, limits ?? AccountLimits.Unlimited);
+    private readonly Mock<IUploadAllowance> _allowance = new();
+
+    private GetAccountQueryHandler Handler(UploadAllowance? allowance = null)
+    {
+        _allowance.Setup(x => x.ForAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allowance ?? new UploadAllowance(true, false, null, null));
+
+        return new GetAccountQueryHandler(_accounts, _allowance.Object);
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -75,7 +84,7 @@ public class GetAccountQueryHandlerTests
         var account = await AccountAsync();
 
         // Act
-        var output = await Handler(new AccountLimits(false, null)).HandleAsync(Query(account), Token);
+        var output = await Handler(new UploadAllowance(true, false, null, null)).HandleAsync(Query(account), Token);
 
         // Assert
         Assert.Null(output.Data!.Plan);
@@ -88,13 +97,14 @@ public class GetAccountQueryHandlerTests
         var account = await AccountAsync();
 
         // Act
-        var output = await Handler(new AccountLimits(true, null)).HandleAsync(Query(account), Token);
+        var output = await Handler(new UploadAllowance(false, true, null, null)).HandleAsync(Query(account), Token);
 
         // Assert
         var plan = Assert.IsType<AccountPlanOutput>(output.Data!.Plan);
         Assert.Null(plan.Plan);
         Assert.Null(plan.RenewsAt);
         Assert.Null(output.Data.Storage.QuotaBytes);
+        Assert.Null(output.Data.Storage.ItemBytes);
     }
 
     [UnitTheory]
@@ -107,10 +117,41 @@ public class GetAccountQueryHandlerTests
         var account = await AccountAsync();
 
         // Act
-        var output = await Handler(new AccountLimits(false, quota)).HandleAsync(Query(account), Token);
+        var output = await Handler(new UploadAllowance(true, false, null, quota)).HandleAsync(Query(account), Token);
 
         // Assert
         Assert.Equal(quota, output.Data!.Storage.QuotaBytes);
+    }
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData(1L)]
+    [InlineData(2_097_152L)]
+    public async Task GivenAServerWithoutPayments_WhenTheAccountIsRead_ThenItsItemLimitIsTheOneUploadsAreHeldTo(long? item)
+    {
+        // Arrange
+        var account = await AccountAsync();
+
+        // Act
+        var output = await Handler(new UploadAllowance(true, false, item, 5_368_709_120L)).HandleAsync(Query(account), Token);
+
+        // Assert
+        Assert.Equal(item, output.Data!.Storage.ItemBytes);
+        Assert.Equal(5_368_709_120L, output.Data.Storage.QuotaBytes);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccount_WhenItIsRead_ThenItsLimitsAreTheUploadAllowanceOfThatAccount()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        var handler = Handler();
+
+        // Act
+        await handler.HandleAsync(Query(account), Token);
+
+        // Assert
+        _allowance.Verify(x => x.ForAccountAsync(account.PublicId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [UnitFact]
@@ -126,6 +167,7 @@ public class GetAccountQueryHandlerTests
         Assert.False(output.Success);
         Assert.Equal([AccountMessages.AgentDeviceRefused], output.Errors);
         Assert.Null(output.Data);
+        _allowance.Verify(x => x.ForAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [UnitFact]
