@@ -50,6 +50,8 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<
             ICommandHandlerAsync<ReplacePassphraseEnvelopeCommand, ReplacePassphraseEnvelopeCommandOutput>,
             ReplacePassphraseEnvelopeCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<CreateContentKeyCommand, CreateContentKeyCommandOutput>,
+            CreateContentKeyCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<OpenPairingCommand, OpenPairingCommandOutput>,
             OpenPairingCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<RequestPairingCommand, RequestPairingCommandOutput>,
