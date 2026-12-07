@@ -59,6 +59,21 @@ public class GetItemContentQueryHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAnItemDeletedPermanently_WhenItsContentIsRead_ThenItIsNotFound()
+    {
+        // Arrange
+        var item = _vault.Delete(Guid.NewGuid());
+
+        // Act
+        var output = await Handler().HandleAsync(Query(item.PublicId), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([ItemMessages.ItemNotFound], output.Errors);
+        _storage.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
     public async Task GivenNoSuchItem_WhenItsContentIsRead_ThenItIsNotFound()
     {
         // Act

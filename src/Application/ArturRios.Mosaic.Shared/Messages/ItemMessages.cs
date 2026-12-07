@@ -21,6 +21,7 @@ public static class ItemMessages
     public const string ContentRequired = "Send the item's encrypted content.";
     public const string TrashedAtInvalid = "When the item was put in the Trash is a date and time with its offset.";
     public const string UploadUnavailable = "The revision cannot be stored right now. Nothing changed. Try again later.";
+    public const string ItemDeleted = "The item was deleted permanently: it cannot change any more.";
 
     // UC-15: reading the change feed and downloading items (FR-SY-09, FR-SY-11, FR-SY-21, FR-SY-22).
     public const string ChangesRead = "Here are the items changed since that revision.";
@@ -30,4 +31,10 @@ public static class ItemMessages
     public const string ItemNotFound = "The vault has no such item.";
     public const string AgentDeviceCannotRead = "An agent device receives only its projects' items.";
     public const string ContentUnavailable = "The item's content cannot be read right now. Try again later.";
+
+    // UC-52: deleting an item permanently (FR-TR-04, FR-SY-22).
+    public const string ItemDeletedPermanently = "The item is deleted permanently.";
+    public const string ItemNotInTrash =
+        "Only an item in the Trash is deleted permanently, and this one is not: it was restored, perhaps on another device.";
+    public const string DeletionUnavailable = "The item cannot be deleted right now. Nothing changed. Try again later.";
 }

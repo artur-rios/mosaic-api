@@ -230,6 +230,28 @@ public class GetDevicesQueryHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenARemovedSignersItemDeletedPermanently_WhenTheDevicesAreListed_ThenItsTombstoneBoundsNothing()
+    {
+        // Arrange: the deletion is a number of the account's sequence that no device signed.
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var signedOut = await DeviceAsync(account, "Tablet", s_now.AddDays(-4));
+        var last = await StoreAsync(account, signedOut);
+        var trashed = account.StoreRevision(null,
+            new NewRevision(Guid.NewGuid(), null, ProjectKey(account, Guid.NewGuid()), caller,
+                [.. Enumerable.Repeat((byte)4, NewRevision.SignatureLength)], "items/y", 10, s_now), s_now);
+        await _items.CreateAsync(trashed.Item, Token);
+        account.DeleteItem(trashed.Item, s_now);
+        signedOut.Session.End(s_now);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        Assert.Equal(last, Assert.Single(output.Data!.RemovedSigners).RemovedAtRevision);
+    }
+
+    [UnitFact]
     public async Task GivenADeviceSignedOutAfterUploading_WhenTheDevicesAreListed_ThenItIsARemovedSignerUpToItsLastRevision()
     {
         // Arrange: a session ended otherwise than by a removal records no number, so the last revision it signed bounds it.

@@ -20,7 +20,8 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///         Revision numbers are the account's own, and uploads save in their numbers' order (the upload's account
 ///         concurrency token): a page read after an upload saved never misses a smaller number saved later. An item
 ///         changed twice since the cursor appears once, at its current revision, which is all a device needs: Mosaic keeps
-///         no history (FR-SY-12).
+///         no history (FR-SY-12). An item deleted permanently stays listed at its deletion's number (UC-52, UC-53), so a
+///         device that was offline learns that it is gone.
 ///     </para>
 ///     <para>
 ///         An agent device receives only the items encrypted with a content key sealed to it (FR-SY-22, System Requirements
@@ -76,7 +77,8 @@ public class GetChangesQueryHandler(
                 ContentKeyId = x.ContentKey.PublicId,
                 Size = x.Size,
                 TrashedAt = x.TrashedAt,
-                UpdatedAt = x.UpdatedAt
+                UpdatedAt = x.UpdatedAt,
+                DeletedAt = x.DeletedAt
             })
             .ToListAsync(cancellationToken);
 

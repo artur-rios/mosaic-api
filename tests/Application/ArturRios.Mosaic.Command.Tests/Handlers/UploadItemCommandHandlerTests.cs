@@ -403,6 +403,34 @@ public class UploadItemCommandHandlerTests
         Assert.Single(_storage.Contents);
     }
 
+    [UnitTheory]
+    [InlineData(2L)]
+    [InlineData(3L)]
+    [InlineData(null)]
+    public async Task GivenAnItemDeletedPermanently_WhenARevisionIsUploadedOverIt_ThenItIsGoneAndNothingIsStored(
+        long? baseRevision)
+    {
+        // Arrange
+        await StoredAsync();
+        await StoredAsync(baseRevision: 1);
+        var item = StoredItem();
+        item.TrashedAt = SignInTestBed.Now;
+        _account.DeleteItem(item, SignInTestBed.Now);
+        _storage.Contents.Clear();
+        _live.Invocations.Clear();
+
+        // Act
+        var output = await Handler().HandleAsync(Command(baseRevision: baseRevision), Token);
+
+        // Assert
+        Refused(output, ItemMessages.ItemDeleted);
+        Assert.Equal(s_itemId, output.Data!.Id);
+        Assert.Empty(_storage.Contents);
+        Assert.NotNull(StoredItem().DeletedAt);
+        Assert.Equal(3, StoredItem().CurrentRevision);
+        NothingWasAnnounced();
+    }
+
     [UnitFact]
     public async Task GivenAFullDevice_WhenItTrashesAnItem_ThenTheTrashTimeIsStored()
     {

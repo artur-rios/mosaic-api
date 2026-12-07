@@ -134,7 +134,7 @@ public class GetDevicesQueryHandler(
 
         var ids = ended.Select(x => x.Id).ToList();
         var lastSigned = await items.Query()
-            .Where(x => x.Account.PublicId == accountId && ids.Contains(x.Revision.DeviceId))
+            .Where(x => x.Account.PublicId == accountId && x.DeletedAt == null && ids.Contains(x.Revision.DeviceId))
             .GroupBy(x => x.Revision.DeviceId)
             .Select(x => new { DeviceId = x.Key, Last = x.Max(item => item.CurrentRevision) })
             .ToDictionaryAsync(x => x.DeviceId, x => x.Last, cancellationToken);

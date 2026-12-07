@@ -80,4 +80,13 @@ public sealed class SyncVault
 
         return stored.Item;
     }
+
+    /// <summary>Deletes <paramref name="itemId" /> permanently, in the Trash first, as a deletion would (UC-52).</summary>
+    public Item Delete(Guid itemId)
+    {
+        var item = Store(itemId, trashedAt: Now.AddDays(-1));
+        Account.DeleteItem(item, Now);
+
+        return item;
+    }
 }

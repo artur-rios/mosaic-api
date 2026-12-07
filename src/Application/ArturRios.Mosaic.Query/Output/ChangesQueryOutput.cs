@@ -18,7 +18,11 @@ public class ChangesQueryOutput : QueryOutput
     public bool More { get; init; }
 }
 
-/// <summary>An item at its current revision, as the change feed lists it: no content and no name, which are encrypted.</summary>
+/// <summary>
+///     An item at its current revision, as the change feed lists it: no content and no name, which are encrypted. An item
+///     deleted permanently (UC-52, UC-53) is listed at the revision of its deletion, with <see cref="DeletedAt" />, no
+///     size and no trash time: the device removes its copy.
+/// </summary>
 public class ItemChangeOutput
 {
     public Guid Id { get; init; }
@@ -34,6 +38,9 @@ public class ItemChangeOutput
     /// <summary>When the item was put in the Trash; none when it is not there.</summary>
     public DateTimeOffset? TrashedAt { get; init; }
 
-    /// <summary>When the server stored the revision.</summary>
+    /// <summary>When the server stored the revision, or deleted the item.</summary>
     public DateTimeOffset UpdatedAt { get; init; }
+
+    /// <summary>When the item was deleted permanently; none while it exists.</summary>
+    public DateTimeOffset? DeletedAt { get; init; }
 }
