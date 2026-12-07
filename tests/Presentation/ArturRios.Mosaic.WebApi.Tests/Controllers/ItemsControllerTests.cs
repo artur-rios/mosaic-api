@@ -154,6 +154,32 @@ public class ItemsControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
     }
 
     [FunctionalFact]
+    public async Task GivenATrashTimeWrittenInAnotherTimeZone_WhenUploaded_ThenItIsStoredAsThatInstant()
+    {
+        // Arrange: a device whose clock writes its zone's offset; only the instant counts, for the purge too (UC-53).
+        var server = Start();
+        var laptop = await SignInDeviceAsync(server);
+        var key = await ContentKeyAsync(server, laptop.DeviceId);
+        var itemId = Guid.NewGuid();
+        await UploadAsync(server, laptop.Access.Token, itemId, [1, 2, 3], key);
+        var trashedAt = new DateTimeOffset(2026, 12, 5, 19, 0, 0, 123, TimeSpan.FromHours(9));
+
+        // Act
+        var trashed = await UploadAsync(server, laptop.Access.Token, itemId, [4, 5], key, baseRevision: 1,
+            trashedAt: trashedAt);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, trashed.Status);
+        var (_, _, response) = await DownloadAsync(server, laptop.Access.Token, itemId);
+        var stored = DateTimeOffset.Parse(response.Headers.GetValues(ItemHeaders.TrashedAt).Single(),
+            System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(trashedAt.UtcDateTime, stored.UtcDateTime);
+        var change = Assert.Single((await ChangesAsync(server, laptop.Access.Token, 1)).Data.GetProperty("changes")
+            .EnumerateArray());
+        Assert.Equal(trashedAt, change.GetProperty("trashedAt").GetDateTimeOffset());
+    }
+
+    [FunctionalFact]
     public async Task GivenChangesToSeveralItems_WhenTheFeedIsReadPageByPage_ThenRevisionsAreAccountWideAndEachItemOnce()
     {
         // Arrange
