@@ -79,4 +79,17 @@ public class AgentDeviceRulesTests
         Assert.False(other);
         Assert.True(full);
     }
+
+    [UnitTheory]
+    [InlineData(DeviceKind.Full, AgentRefusal.None)]
+    [InlineData(DeviceKind.Agent, AgentRefusal.Deletion)]
+    public void GivenADevice_WhenItAsksToDeleteAnItemPermanently_ThenOnlyAFullDeviceMay(DeviceKind kind,
+        AgentRefusal expected)
+    {
+        // Act
+        var refusal = AgentDeviceRules.CheckDeletion(kind);
+
+        // Assert
+        Assert.Equal(expected, refusal);
+    }
 }
