@@ -82,7 +82,10 @@ public static class VaultCommands
         var key = ProjectKey(keyId, fill);
         var command = new CreateContentKeyCommand
         {
-            AccountId = accountId, Id = key.Id, Kind = key.Kind, WrappedKey = key.WrappedKey
+            AccountId = accountId,
+            Id = key.Id,
+            Kind = key.Kind,
+            WrappedKey = key.WrappedKey
         };
         change?.Invoke(command);
 
