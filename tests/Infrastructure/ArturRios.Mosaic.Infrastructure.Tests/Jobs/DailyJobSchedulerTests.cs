@@ -1,6 +1,7 @@
 using ArturRios.Mosaic.Domain.Scheduling;
 using ArturRios.Mosaic.Infrastructure.Jobs;
 using ArturRios.Mosaic.Shared.Jobs;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -175,7 +176,12 @@ public sealed class DailyJobSchedulerTests : IAsyncDisposable
     public void GivenTheFourDailyJobs_WhenNamed_ThenEachHasADistinctName()
     {
         // Arrange
-        IDailyJob[] jobs = [new TrashPurgeJob(), new SubscriptionEndJob(), new DowngradeWarningJob(), new EndedVaultDeletionJob()];
+        IDailyJob[] jobs =
+        [
+            new TrashPurgeJob(_services.GetRequiredService<IServiceScopeFactory>(), TrashSettings.Default, _clock,
+                NullLogger<TrashPurgeJob>.Instance),
+            new SubscriptionEndJob(), new DowngradeWarningJob(), new EndedVaultDeletionJob()
+        ];
 
         // Act
         var names = jobs.Select(job => job.Name).ToList();

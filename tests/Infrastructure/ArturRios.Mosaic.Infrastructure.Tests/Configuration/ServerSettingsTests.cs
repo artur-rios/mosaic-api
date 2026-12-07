@@ -118,6 +118,48 @@ public class ServerSettingsTests
     }
 
     [UnitFact]
+    public void GivenNoTrashRetention_WhenRead_ThenTheTrashKeepsAnItemFor30Days()
+    {
+        // Act
+        var settings = TestSettings.Read(TestSettings.Valid());
+
+        // Assert
+        Assert.Equal(TimeSpan.FromDays(30), settings.Trash.Retention);
+    }
+
+    [UnitFact]
+    public void GivenATrashRetention_WhenRead_ThenTheTrashKeepsAnItemThatLong()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_TRASH_RETENTION_DAYS"] = "60";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(TimeSpan.FromDays(60), settings.Trash.Retention);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("3651")]
+    [InlineData("a month")]
+    public void GivenATrashRetentionOutsideADayToTenYears_WhenRead_ThenItIsAProblem(string retention)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_TRASH_RETENTION_DAYS"] = retention;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.StartsWith("MOSAIC_TRASH_RETENTION_DAYS is not a whole number", Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
     public void GivenNoPairingLifetime_WhenRead_ThenAPairingWorksForTenMinutes()
     {
         // Act

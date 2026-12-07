@@ -212,7 +212,8 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
                 return ItemMessages.TrashedAtInvalid;
             }
 
-            _trashedAt = trashedAt;
+            // Only the instant counts (UC-53): the database keeps it in UTC, whatever offset the device's clock wrote.
+            _trashedAt = trashedAt.ToUniversalTime();
         }
 
         return null;

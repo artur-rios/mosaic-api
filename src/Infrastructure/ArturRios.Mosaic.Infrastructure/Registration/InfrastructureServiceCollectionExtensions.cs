@@ -57,6 +57,7 @@ public static class InfrastructureServiceCollectionExtensions
         // has yet to sell. See ConfiguredUploadAllowance.
         services.AddSingleton<IUploadAllowance, ConfiguredUploadAllowance>();
         services.AddSingleton(settings.Pairings);
+        services.AddSingleton(settings.Trash);
         services.AddDailyJobs();
 
         return services;

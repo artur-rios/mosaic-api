@@ -5,7 +5,9 @@ using ArturRios.Mosaic.Query.HealthChecks;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Query.Registration;
+using ArturRios.Mosaic.Query.Sync;
 using ArturRios.Mosaic.Shared.Health;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -35,5 +37,7 @@ public class QueryServiceCollectionExtensionsTests
                                        && d.ImplementationType == typeof(GetContentKeysQueryHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(IServiceHealthCheck)
                                        && d.ImplementationType == typeof(DatabaseHealthCheck));
+        Assert.Contains(services, d => d.ServiceType == typeof(IExpiredTrashFinder)
+                                       && d.ImplementationType == typeof(ExpiredTrashFinder));
     }
 }

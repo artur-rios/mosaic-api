@@ -186,3 +186,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `mosaic.sync.deletions`, counts deletions by who asked and outcome, and `mosaic.sync.uploads` counts uploads refused
   as `deleted`.
 - The migration `PermanentDeletion` adds the nullable `deleted_at` column to `item`.
+- Purging expired Trash items (UC-53): the daily `trash-purge` job, at 03:00 UTC, deletes every item of every account
+  put in the Trash more than `MOSAIC_TRASH_RETENTION_DAYS` (30) days before it runs, exactly as a permanent deletion
+  does (UC-52): content, revision and stored bytes go, a tombstone stays in `GET /api/changes`, and every device of
+  the account is told `ItemsChanged`. An item restored before the job reaches it stays (AF-01). The items are walked
+  100 at a time, each deleted on its own; a content the volume cannot erase leaves its item as it was, to be purged
+  on the next run (AF-02), and does not stop the others. Running twice, or on two instances at once, deletes each
+  item once. Each run logs one line of counts, without any identifier, and `mosaic.sync.deletions` counts its
+  deletions with `by=purge` (`outcome=deleted`, or `unavailable` for a failure). `MOSAIC_TRASH_RETENTION_DAYS` is
+  read now: 1 to 3650 days. A `Mosaic-Trashed-At` written with an offset other than UTC is stored as its instant;
+  it was refused 503.
+- The migration `IndexItemsInTheTrash` adds `ix_item_in_trash`, a partial index of `item`'s keys where `trashed_at`
+  is set, so the purge reads only the items in the Trash.

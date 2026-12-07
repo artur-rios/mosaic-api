@@ -6,6 +6,7 @@ using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Pairings;
+using ArturRios.Mosaic.Shared.Sync;
 
 namespace ArturRios.Mosaic.Infrastructure.Configuration;
 
@@ -14,8 +15,8 @@ namespace ArturRios.Mosaic.Infrastructure.Configuration;
 ///     in one pass, so start-up and <c>--validate-configuration</c> name every problem at once.
 /// </summary>
 /// <remarks>
-///     The settings the later use cases need (quotas, subscriptions, pairing, trash, calendar, the Heimdall
-///     token settings) are read by those use cases; the README lists them all.
+///     The settings the later use cases need (subscriptions, calendar) are read by those use cases; the README
+///     lists them all.
 /// </remarks>
 public sealed class ServerSettings
 {
@@ -58,6 +59,9 @@ public sealed class ServerSettings
 
     /// <summary>How long a pairing's QR code and code work (UC-11), from <c>MOSAIC_PAIRING_LIFETIME_SECONDS</c>.</summary>
     public PairingSettings Pairings { get; init; } = PairingSettings.Default;
+
+    /// <summary>How long the Trash keeps an item before the daily purge (UC-53), from <c>MOSAIC_TRASH_RETENTION_DAYS</c>.</summary>
+    public TrashSettings Trash { get; init; } = TrashSettings.Default;
 
     public string LogPath { get; init; } = "logs";
     public TimeSpan LogRetention { get; init; } = TimeSpan.FromDays(DefaultLogRetentionDays);
@@ -112,6 +116,9 @@ public sealed class ServerSettings
             Pairings = new PairingSettings(TimeSpan.FromSeconds(settings.Number(PairingSettings.LifetimeVariable,
                 PairingSettings.DefaultLifetimeSeconds, PairingSettings.MinimumLifetimeSeconds,
                 PairingSettings.MaximumLifetimeSeconds))),
+            Trash = new TrashSettings(TimeSpan.FromDays(settings.Number(TrashSettings.RetentionDaysVariable,
+                TrashSettings.DefaultRetentionDays, TrashSettings.MinimumRetentionDays,
+                TrashSettings.MaximumRetentionDays))),
             LogPath = logPath,
             LogRetention = logRetention,
             MetricsPort = metricsPort,
