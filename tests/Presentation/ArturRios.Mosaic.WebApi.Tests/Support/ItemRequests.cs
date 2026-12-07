@@ -146,6 +146,19 @@ public static class ItemRequests
         return (response.StatusCode, await response.Content.ReadAsByteArrayAsync(Token), response);
     }
 
+    /// <summary><c>DELETE /api/items/{id}</c> (UC-52).</summary>
+    public static async Task<Answer> DeleteAsync(WebApiHost<Program> server, string? accessToken, Guid itemId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/items/{itemId}");
+
+        if (accessToken is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        }
+
+        return await SendAsync(server, request);
+    }
+
     private static async Task<Answer> SendAsync(WebApiHost<Program> server, HttpRequestMessage request)
     {
         var response = await server.Client.SendAsync(request, Token);

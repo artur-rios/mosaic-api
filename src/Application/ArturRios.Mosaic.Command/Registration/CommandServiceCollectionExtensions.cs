@@ -4,13 +4,18 @@ using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Command.Sessions;
+using ArturRios.Mosaic.Command.Sync;
+using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ArturRios.Mosaic.Command.Registration;
 
 public static class CommandServiceCollectionExtensions
 {
-    /// <summary>Registers the command mediator and the command handlers.</summary>
+    /// <summary>
+    ///     Registers the command mediator, the command handlers, and <see cref="IItemDeleter" />, which the daily purge
+    ///     (UC-53) deletes with too.
+    /// </summary>
     /// <remarks>
     ///     Commands are dispatched without the request's cancellation token: a write that has begun must
     ///     finish or roll back as one unit, not stop halfway because the caller went away.
@@ -57,6 +62,9 @@ public static class CommandServiceCollectionExtensions
             RemoveDeviceCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<UploadItemCommand, UploadItemCommandOutput>,
             UploadItemCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<DeleteItemCommand, DeleteItemCommandOutput>,
+            DeleteItemCommandHandler>();
+        services.AddScoped<IItemDeleter, ItemDeleter>();
         services.AddScoped<DeviceActivity>();
 
         return services;
