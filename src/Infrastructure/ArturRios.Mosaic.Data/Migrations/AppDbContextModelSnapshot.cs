@@ -362,6 +362,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_item_account_id_current_revision");
 
+                    b.HasIndex(new[] { "Id" }, "ix_item_in_trash")
+                        .HasDatabaseName("ix_item_in_trash")
+                        .HasFilter("trashed_at IS NOT NULL");
+
                     b.ToTable("item", (string)null);
                 });
 

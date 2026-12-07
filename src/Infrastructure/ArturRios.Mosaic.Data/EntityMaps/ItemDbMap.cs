@@ -9,6 +9,9 @@ internal static class ItemDbMap
     /// <summary>The index that keeps an account's revision numbers unique, and serves its change feed in their order.</summary>
     public const string RevisionIndex = "ix_item_account_id_current_revision";
 
+    /// <summary>The index of the items in the Trash, in key order, which the daily purge walks (UC-53).</summary>
+    public const string TrashIndex = "ix_item_in_trash";
+
     public static void Configure(this EntityTypeBuilder<Item> item)
     {
         item.ToTable("item");
@@ -27,6 +30,12 @@ internal static class ItemDbMap
 
         item.Property(x => x.Size).IsRequired();
         item.Property(x => x.UpdatedAt).IsRequired();
+
+        // The daily purge (UC-53) pages through the items in the Trash since before its bound, in key order: only the
+        // items in the Trash are indexed, so a run reads those, never the whole table, and the index stays small.
+        item.HasIndex(x => x.Id, TrashIndex)
+            .HasDatabaseName(TrashIndex)
+            .HasFilter("trashed_at IS NOT NULL");
 
         // A tombstone (UC-52): the item deleted permanently keeps its row, without a revision, so the change feed lists its
         // deletion at its own number, and its identifier is never stored again.
