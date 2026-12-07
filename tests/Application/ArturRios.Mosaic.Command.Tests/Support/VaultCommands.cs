@@ -71,4 +71,21 @@ public static class VaultCommands
 
         return command;
     }
+
+    /// <summary>
+    ///     Storing a new project's content key (UC-28 step 3): <see cref="ProjectKey" />'s identifier, kind and wrapped key,
+    ///     as <c>PUT /api/keys/{id}</c> sends them.
+    /// </summary>
+    public static CreateContentKeyCommand CreateKey(Guid accountId, Guid keyId, byte fill = 9,
+        Action<CreateContentKeyCommand>? change = null)
+    {
+        var key = ProjectKey(keyId, fill);
+        var command = new CreateContentKeyCommand
+        {
+            AccountId = accountId, Id = key.Id, Kind = key.Kind, WrappedKey = key.WrappedKey
+        };
+        change?.Invoke(command);
+
+        return command;
+    }
 }

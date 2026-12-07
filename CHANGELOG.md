@@ -198,3 +198,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   it was refused 503.
 - The migration `IndexItemsInTheTrash` adds `ix_item_in_trash`, a partial index of `item`'s keys where `trashed_at`
   is set, so the purge reads only the items in the Trash.
+- Creating a project's content key (UC-28): `PUT /api/keys/{id}` stores a new project's content key, made on a full
+  device under its own UUID and wrapped there by the vault key, given as `{ kind, wrappedKey }` with the kind
+  `Project`. The account's full devices read it with `GET /api/keys`, and items encrypted with it upload. 201 when it
+  is stored; 200 when the same key was stored already, so a try whose answer was lost can be sent again; 400 for a key
+  that is not one Mosaic makes, or the kind `Personal`, which comes only with the vault; 403 for an agent device,
+  which cannot create projects; 404 without a vault; 409 when the account holds another key under that identifier,
+  which stays; 503 when it cannot be stored now. Nothing of the key is logged.

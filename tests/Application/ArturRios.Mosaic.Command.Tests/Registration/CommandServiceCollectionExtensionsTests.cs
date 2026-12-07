@@ -59,6 +59,9 @@ public class CommandServiceCollectionExtensionsTests
             d.ServiceType == typeof(ICommandHandlerAsync<CloseAccountCommand, CloseAccountCommandOutput>)
             && d.ImplementationType == typeof(CloseAccountCommandHandler));
         Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<CreateContentKeyCommand, CreateContentKeyCommandOutput>)
+            && d.ImplementationType == typeof(CreateContentKeyCommandHandler));
+        Assert.Contains(services, d =>
             d.ServiceType == typeof(ICommandHandlerAsync<DeleteItemCommand, DeleteItemCommandOutput>)
             && d.ImplementationType == typeof(DeleteItemCommandHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(IItemDeleter) && d.ImplementationType == typeof(ItemDeleter)
