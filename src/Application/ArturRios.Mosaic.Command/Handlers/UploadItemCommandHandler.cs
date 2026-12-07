@@ -235,13 +235,22 @@ public class UploadItemCommandHandler(
     }
 
     /// <summary>
-    ///     What refuses the upload before it is stored, in order: a stale base (AF-01), an agent device's rights (AF-09),
-    ///     the quota (AF-04) for a content of <paramref name="size" /> bytes when it is known; <see langword="null" /> when
-    ///     nothing does.
+    ///     What refuses the upload before it is stored, in order: an item deleted permanently (UC-52), a stale base (AF-01),
+    ///     an agent device's rights (AF-09), the quota (AF-04) for a content of <paramref name="size" /> bytes when it is
+    ///     known; <see langword="null" /> when nothing does.
     /// </summary>
     private DataOutput<UploadItemCommandOutput?>? Check(UploadItemCommand command, UploadAllowance allowance,
         StorageLimits limits, Account account, Item? current, ContentKey key, IReadOnlySet<long> projects, long? size)
     {
+        if (current?.DeletedAt is not null)
+        {
+            // Deleted for good on another device's request or by the purge: the device drops its copy (UC-52 step 3).
+            logger.LogInformation("Refused an upload over an item deleted permanently");
+            MosaicMetrics.Upload("deleted");
+
+            return Failure(Answer(command, allowance), ItemMessages.ItemDeleted);
+        }
+
         if (!ItemRevisions.IsCurrentBase(current, command.BaseRevision))
         {
             logger.LogInformation("Refused an upload on a stale base revision");

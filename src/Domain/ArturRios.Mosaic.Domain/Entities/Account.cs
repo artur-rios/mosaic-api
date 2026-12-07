@@ -170,12 +170,17 @@ public class Account : Entity<long>
     ///     number, and each is saved before the next one is numbered.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    ///     The revision is not based on the item's current revision (<see cref="ItemRevisions.IsCurrentBase" />): nothing
-    ///     changes.
+    ///     The revision is not based on the item's current revision (<see cref="ItemRevisions.IsCurrentBase" />), or the item
+    ///     is deleted permanently: nothing changes.
     /// </exception>
     public StoredRevision StoreRevision(Item? current, NewRevision revision, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(revision);
+
+        if (current?.DeletedAt is not null)
+        {
+            throw new InvalidOperationException("The item is deleted permanently.");
+        }
 
         if (!ItemRevisions.IsCurrentBase(current, revision.BaseRevision))
         {
@@ -212,5 +217,42 @@ public class Account : Entity<long>
         }
 
         return new StoredRevision(item, number, replaced);
+    }
+
+    /// <summary>
+    ///     Deletes <paramref name="item" />, in the Trash, permanently (UC-52 step 2, UC-53 step 2, FR-TR-04): its revision
+    ///     goes and the account's stored total drops by its size; what stays is a tombstone that takes the account's next
+    ///     revision number, so the change feed tells every device it is gone (FR-SY-09).
+    /// </summary>
+    /// <remarks>
+    ///     The caller erases the content <see cref="DeletedItem.StorageKey" /> names and saves the item, the account's
+    ///     <see cref="NextRevision" /> keeping the numbers in order as for <see cref="StoreRevision" />.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    ///     <see cref="PermanentDeletion.Check" /> refuses it: it is deleted already, or not in the Trash. Nothing changes.
+    /// </exception>
+    public DeletedItem DeleteItem(Item item, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        if (PermanentDeletion.Check(item) != DeletionRefusal.None)
+        {
+            throw new InvalidOperationException("Only an item in the Trash is deleted permanently.");
+        }
+
+        var number = NextRevision;
+        NextRevision++;
+        StoredBytes -= item.Size;
+
+        var storageKey = item.Revision.StorageKey;
+
+        item.CurrentRevision = number;
+        item.Size = 0;
+        item.TrashedAt = null;
+        item.DeletedAt = now;
+        item.UpdatedAt = now;
+        item.Revision = null!;
+
+        return new DeletedItem(item, number, storageKey);
     }
 }

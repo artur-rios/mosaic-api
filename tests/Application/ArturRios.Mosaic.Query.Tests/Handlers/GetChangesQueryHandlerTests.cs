@@ -51,6 +51,46 @@ public class GetChangesQueryHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAnItemDeletedPermanently_WhenTheFeedIsRead_ThenItIsListedAtItsDeletionAsDeletedAndEmpty()
+    {
+        // Arrange
+        var kept = _vault.Store(Guid.NewGuid());
+        var gone = _vault.Delete(Guid.NewGuid());
+
+        // Act
+        var output = await Handler().HandleAsync(Query(since: 1), Token);
+
+        // Assert: a device that was offline since revision 1 learns of the deletion, and of nothing else.
+        var change = Assert.Single(output.Data!.Changes);
+        Assert.Equal(gone.PublicId, change.Id);
+        Assert.Equal(3, change.Revision);
+        Assert.Equal(SyncVault.Now, change.DeletedAt);
+        Assert.Null(change.TrashedAt);
+        Assert.Equal(0, change.Size);
+        Assert.Equal(_vault.Personal.PublicId, change.ContentKeyId);
+        Assert.Null(Assert.Single((await Handler().HandleAsync(Query(), Token)).Data!.Changes,
+            x => x.Id == kept.PublicId).DeletedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAgentDevice_WhenItemsAreDeletedPermanently_ThenItLearnsOnlyOfItsProjectsOnes()
+    {
+        // Arrange
+        var agent = _vault.Device(DeviceKind.Agent, _vault.Project);
+        var own = _vault.Store(Guid.NewGuid(), _vault.Project, trashedAt: SyncVault.Now);
+        _vault.Account.DeleteItem(own, SyncVault.Now);
+        _vault.Delete(Guid.NewGuid());
+
+        // Act
+        var output = await Handler().HandleAsync(Query(kind: DeviceKind.Agent, deviceId: agent.PublicId), Token);
+
+        // Assert
+        var change = Assert.Single(output.Data!.Changes);
+        Assert.Equal(own.PublicId, change.Id);
+        Assert.NotNull(change.DeletedAt);
+    }
+
+    [UnitFact]
     public async Task GivenACursor_WhenTheFeedIsRead_ThenOnlyItemsChangedAfterItAreListed()
     {
         // Arrange

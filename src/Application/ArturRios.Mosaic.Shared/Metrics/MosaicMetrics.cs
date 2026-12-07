@@ -36,8 +36,13 @@ public static class MosaicMetrics
 
     private static readonly Counter<long> s_uploads = s_meter.CreateCounter<long>(
         "mosaic.sync.uploads",
-        description: "Item uploads, by outcome: stored, conflict, item-too-large, quota-exceeded, subscription-required "
-                     + "or unavailable.");
+        description: "Item uploads, by outcome: stored, conflict, item-too-large, quota-exceeded, subscription-required, "
+                     + "deleted or unavailable.");
+
+    private static readonly Counter<long> s_deletions = s_meter.CreateCounter<long>(
+        "mosaic.sync.deletions",
+        description: "Permanent deletions of items, by who asked (device or purge) and outcome: deleted, not-found, "
+                     + "not-in-trash or unavailable.");
 
     public static void HubConnected() => s_hubConnections.Add(1);
 
@@ -58,9 +63,15 @@ public static class MosaicMetrics
         s_agentDeviceRefusals.Add(1, new KeyValuePair<string, object?>("operation", operation));
 
     /// <param name="outcome">
-    ///     <c>stored</c>, <c>conflict</c>, <c>item-too-large</c>, <c>quota-exceeded</c>, <c>subscription-required</c> or
-    ///     <c>unavailable</c>.
+    ///     <c>stored</c>, <c>conflict</c>, <c>item-too-large</c>, <c>quota-exceeded</c>, <c>subscription-required</c>,
+    ///     <c>deleted</c> or <c>unavailable</c>.
     /// </param>
     public static void Upload(string outcome) =>
         s_uploads.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="by"><c>device</c> (UC-52) or <c>purge</c> (UC-53).</param>
+    /// <param name="outcome"><c>deleted</c>, <c>not-found</c>, <c>not-in-trash</c> or <c>unavailable</c>.</param>
+    public static void ItemDeletion(string by, string outcome) =>
+        s_deletions.Add(1, new KeyValuePair<string, object?>("by", by),
+            new KeyValuePair<string, object?>("outcome", outcome));
 }

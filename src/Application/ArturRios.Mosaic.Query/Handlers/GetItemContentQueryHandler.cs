@@ -20,7 +20,8 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///         An upload replaces an item's only revision and deletes the content it replaced (FR-SY-12), which may happen
 ///         between reading the revision and opening its content: the content is then gone, and the revision is read
 ///         again, up to <see cref="ReadAttempts" /> times. A content missing for any other reason is a fault of the
-///         volume: the item is unavailable, and its metadata is not served without it.
+///         volume: the item is unavailable, and its metadata is not served without it. An item deleted permanently
+///         (UC-52) has no revision left: it is not found, as one that never was.
 ///     </para>
 ///     <para>An agent device reads only its projects' items (FR-SY-22). Nothing is logged (NFR-10).</para>
 /// </remarks>
@@ -52,7 +53,7 @@ public class GetItemContentQueryHandler(
         for (var attempt = 1; attempt <= ReadAttempts; attempt++)
         {
             var item = await items.Query()
-                .Where(x => x.AccountId == id && x.PublicId == query.ItemId)
+                .Where(x => x.AccountId == id && x.PublicId == query.ItemId && x.DeletedAt == null)
                 .Select(x => new
                 {
                     x.ContentKeyId,

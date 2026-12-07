@@ -328,6 +328,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("current_revision");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid")
                         .HasColumnName("public_id");

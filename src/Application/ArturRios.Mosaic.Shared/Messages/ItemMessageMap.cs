@@ -11,6 +11,9 @@ public static class ItemMessageMap
     /// <summary>413: the upload is larger than the item limit or the quota allows (FR-SY-13, FR-SY-14).</summary>
     public const int ContentTooLarge = 413;
 
+    /// <summary>410: the item was deleted permanently, so no revision is stored over it (UC-52).</summary>
+    public const int Gone = 410;
+
     public static IReadOnlyDictionary<string, int> Statuses { get; } = new Dictionary<string, int>
     {
         [ItemMessages.RevisionStored] = HttpStatusCodes.Ok,
@@ -28,6 +31,7 @@ public static class ItemMessageMap
         [ItemMessages.ContentRequired] = HttpStatusCodes.BadRequest,
         [ItemMessages.TrashedAtInvalid] = HttpStatusCodes.BadRequest,
         [ItemMessages.UploadUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [ItemMessages.ItemDeleted] = Gone,
         [ItemMessages.ChangesRead] = HttpStatusCodes.Ok,
         [ItemMessages.SinceInvalid] = HttpStatusCodes.BadRequest,
         [ItemMessages.LimitInvalid] = HttpStatusCodes.BadRequest,
@@ -35,6 +39,9 @@ public static class ItemMessageMap
         [ItemMessages.ItemNotFound] = HttpStatusCodes.NotFound,
         [ItemMessages.AgentDeviceCannotRead] = HttpStatusCodes.Forbidden,
         [ItemMessages.ContentUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [ItemMessages.ItemDeletedPermanently] = HttpStatusCodes.Ok,
+        [ItemMessages.ItemNotInTrash] = HttpStatusCodes.Conflict,
+        [ItemMessages.DeletionUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
     };
 }

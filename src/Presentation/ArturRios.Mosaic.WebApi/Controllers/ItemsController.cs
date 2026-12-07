@@ -15,8 +15,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
-///     The item endpoints of sync (System Requirements Document §5.5, UC-15): uploading an item's revision and downloading
-///     an item's current one. Deleting an item for good (UC-52) joins them with its use case.
+///     The item endpoints of sync (System Requirements Document §5.5, UC-15, UC-52): uploading an item's revision,
+///     downloading an item's current one, and deleting an item in the Trash for good.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -40,9 +40,9 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
     ///     Trash). 200 with <c>{ id, revision, size }</c>; 400 for a malformed header or an unknown content key; 401
     ///     without a valid access token; 402 without an active subscription on the hosted server (AF-10); 403 for an agent
     ///     device outside its projects or deleting (AF-09); 409 with <c>{ currentRevision }</c> when the base is not the
-    ///     current revision (AF-01); 413 with <c>{ size, itemBytes }</c> past the item limit (AF-05) or
-    ///     <c>{ size, storedBytes, quotaBytes }</c> past the quota (AF-04), both with <c>paymentsEnabled</c>; 503 when it
-    ///     cannot be stored now.
+    ///     current revision (AF-01); 410 when the item was deleted permanently (UC-52), whatever the base; 413 with
+    ///     <c>{ size, itemBytes }</c> past the item limit (AF-05) or <c>{ size, storedBytes, quotaBytes }</c> past the quota
+    ///     (AF-04), both with <c>paymentsEnabled</c>; 503 when it cannot be stored now.
     /// </summary>
     /// <remarks>
     ///     The server's request size limit is lifted here: the item limit and the quota bound the body instead, counted
@@ -58,6 +58,7 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
     [ProducesResponseType<DataOutput<UploadItemCommandOutput>>(StatusCodes.Status402PaymentRequired)]
     [ProducesResponseType<DataOutput<UploadItemCommandOutput>>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<DataOutput<UploadItemCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<UploadItemCommandOutput>>(StatusCodes.Status410Gone)]
     [ProducesResponseType<DataOutput<UploadItemCommandOutput>>(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType<DataOutput<UploadItemCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Upload([FromRoute] Guid id)
@@ -86,6 +87,41 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
                 TrashedAt = _trashedAt,
                 Content = Request.Body,
                 ContentLength = Request.ContentLength
+            }, CancellationToken.None);
+
+        return output.ToActionResult(statusMap: ItemMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>
+    ///     <c>DELETE /api/items/{id}</c> (UC-52 step 2, FR-TR-04, FR-SY-22): deletes an item in the Trash permanently. Its
+    ///     encrypted content leaves the storage volume, its revision the database and its size the account's stored total;
+    ///     it stays in the change feed as a tombstone with <c>deletedAt</c>, at the revision number its deletion took, and
+    ///     the account's other devices are told <c>ItemsChanged</c>. 200 with <c>{ id, revision }</c>; 401 without a
+    ///     valid access token; 403 for an agent device (AF-03); 404 when the vault has no such item, another account's
+    ///     (AF-02) and one deleted already included; 409 with <c>{ currentRevision }</c> when it is not in the Trash, a
+    ///     restoring on another device having arrived first; 503 when it cannot be deleted now, with nothing changed.
+    /// </summary>
+    [HttpDelete]
+    [Route("{id:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<DeleteItemCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<DeleteItemCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<DeleteItemCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<DeleteItemCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<DeleteItemCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Delete([FromRoute] Guid id)
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        // Not with the request's token: a deletion that has begun is saved or refused, even if the device stops waiting.
+        var output = await commands.ExecuteCommandAsync<DeleteItemCommand, DeleteItemCommandOutput>(
+            new DeleteItemCommand
+            {
+                AccountId = device.AccountId,
+                DeviceId = device.DeviceId,
+                DeviceKind = device.Kind,
+                ItemId = id
             }, CancellationToken.None);
 
         return output.ToActionResult(statusMap: ItemMessageMap.Statuses).Result!;

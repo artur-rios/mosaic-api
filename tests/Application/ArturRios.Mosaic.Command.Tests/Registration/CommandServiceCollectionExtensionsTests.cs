@@ -5,6 +5,8 @@ using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Command.Registration;
 using ArturRios.Mosaic.Command.Sessions;
+using ArturRios.Mosaic.Command.Sync;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -56,6 +58,11 @@ public class CommandServiceCollectionExtensionsTests
         Assert.Contains(services, d =>
             d.ServiceType == typeof(ICommandHandlerAsync<CloseAccountCommand, CloseAccountCommandOutput>)
             && d.ImplementationType == typeof(CloseAccountCommandHandler));
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(ICommandHandlerAsync<DeleteItemCommand, DeleteItemCommandOutput>)
+            && d.ImplementationType == typeof(DeleteItemCommandHandler));
+        Assert.Contains(services, d => d.ServiceType == typeof(IItemDeleter) && d.ImplementationType == typeof(ItemDeleter)
+                                       && d.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, d => d.ServiceType == typeof(DeviceSignIn) && d.Lifetime == ServiceLifetime.Scoped);
     }
 }

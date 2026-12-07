@@ -44,6 +44,13 @@ public static class AgentDeviceRules
         return trashedAt is not null || current?.TrashedAt is not null ? AgentRefusal.Deletion : AgentRefusal.None;
     }
 
+    /// <summary>
+    ///     Whether a device of <paramref name="kind" /> may delete an item permanently (UC-52 AF-03, FR-SY-22): an agent
+    ///     device deletes nothing.
+    /// </summary>
+    public static AgentRefusal CheckDeletion(DeviceKind kind) =>
+        kind == DeviceKind.Full ? AgentRefusal.None : AgentRefusal.Deletion;
+
     /// <summary>Whether a device of <paramref name="kind" /> may receive an item encrypted with <paramref name="contentKeyId" />.</summary>
     public static bool MayReceive(DeviceKind kind, IReadOnlySet<long> projectKeyIds, long contentKeyId) =>
         kind == DeviceKind.Full || projectKeyIds.Contains(contentKeyId);

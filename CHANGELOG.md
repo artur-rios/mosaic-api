@@ -174,3 +174,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   item limit and the quota now come from the same upload allowance the upload endpoint holds the account to: on a
   server without payments `MOSAIC_QUOTA_ITEM_BYTES` and `MOSAIC_QUOTA_ACCOUNT_BYTES` (`null` when unset); with
   payments both stay `null` until billing gives accounts a plan (M-09).
+- Deleting permanently (UC-52): `DELETE /api/items/{id}` deletes an item in the Trash for good. Its encrypted
+  content leaves the storage volume, its revision the database and its size the account's stored total; the item
+  stays as a tombstone at the next revision number of the account, which `GET /api/changes` lists with `deletedAt`
+  (and no size or trash time), so a device offline meanwhile learns of it, and the account's other full devices, and
+  the agent devices holding its key, are told `ItemsChanged` with that number. 200 with `{ id, revision }`; 403 for
+  an agent device; 404 for an item the vault does not have, another account's or one deleted already; 409 with
+  `currentRevision` for an item not in the Trash, so a restoring that reached the server first wins; 503 with nothing
+  changed when the content or the database cannot be written. A deleted item's content is 404, and an upload over it,
+  whatever its base, is 410. The daily purge (UC-53) will delete through the same code. A new metric,
+  `mosaic.sync.deletions`, counts deletions by who asked and outcome, and `mosaic.sync.uploads` counts uploads refused
+  as `deleted`.
+- The migration `PermanentDeletion` adds the nullable `deleted_at` column to `item`.

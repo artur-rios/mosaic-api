@@ -28,6 +28,10 @@ internal static class ItemDbMap
         item.Property(x => x.Size).IsRequired();
         item.Property(x => x.UpdatedAt).IsRequired();
 
+        // A tombstone (UC-52): the item deleted permanently keeps its row, without a revision, so the change feed lists its
+        // deletion at its own number, and its identifier is never stored again.
+        item.Property(x => x.DeletedAt);
+
         // A content key encrypting an item is not deleted but with its account: a key replacement re-encrypts the items
         // first and only retires the key (UC-59). An item whose key were gone could not be read by anyone, so it goes
         // with it, and no key into an account's tables blocks its closure.
