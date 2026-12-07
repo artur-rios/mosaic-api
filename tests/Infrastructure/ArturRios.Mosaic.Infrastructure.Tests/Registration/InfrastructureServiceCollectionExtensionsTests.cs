@@ -95,6 +95,7 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.Equal(["storage", "heimdall"],
             scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
         Assert.Equal(4, scope.ServiceProvider.GetServices<IDailyJob>().Count());
+        Assert.Equal(TrashSettings.Default, provider.GetRequiredService<TrashSettings>());
         Assert.IsType<DailyJobScheduler>(Assert.Single(provider.GetServices<IHostedService>()));
     }
 
