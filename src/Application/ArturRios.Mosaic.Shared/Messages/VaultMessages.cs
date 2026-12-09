@@ -35,4 +35,14 @@ public static class VaultMessages
         "The vault passphrase was changed on another device meanwhile. Nothing changed here: enter the current passphrase again.";
     public const string PassphraseChangeUnavailable =
         "The vault passphrase cannot be changed right now. Nothing changed. Try again later.";
+
+    // UC-28: a new project's content key (FR-VK-15).
+    public const string ContentKeyCreated = "The content key is stored.";
+    public const string ContentKeyAlreadyStored = "The content key was already stored.";
+    public const string AgentDeviceCannotCreateKey =
+        "An agent device cannot create content keys: it cannot create projects. Use a full device.";
+    public const string ProjectKeyOnly =
+        "Only a project's content key is created on its own: the personal key comes with the vault.";
+    public const string ContentKeyTaken = "The vault already has another content key with this identifier.";
+    public const string ContentKeyUnavailable = "The content key cannot be stored right now. Try again later.";
 }
