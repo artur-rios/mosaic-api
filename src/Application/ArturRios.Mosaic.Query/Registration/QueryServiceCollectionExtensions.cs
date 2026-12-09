@@ -4,14 +4,19 @@ using ArturRios.Mosaic.Query.Handlers;
 using ArturRios.Mosaic.Query.HealthChecks;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
+using ArturRios.Mosaic.Query.Sync;
 using ArturRios.Mosaic.Shared.Health;
+using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ArturRios.Mosaic.Query.Registration;
 
 public static class QueryServiceCollectionExtensions
 {
-    /// <summary>Registers the query mediator, the query handlers and the database health check.</summary>
+    /// <summary>
+    ///     Registers the query mediator, the query handlers, the database health check, and
+    ///     <see cref="IExpiredTrashFinder" />, which the daily purge (UC-53) finds its items with.
+    /// </summary>
     public static IServiceCollection AddQueryHandlers(this IServiceCollection services)
     {
         services.AddScoped<QueryMediator>();
@@ -26,6 +31,7 @@ public static class QueryServiceCollectionExtensions
         services.AddScoped<IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>, GetDevicesQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetChangesQuery, ChangesQueryOutput>, GetChangesQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetItemContentQuery, ItemContentQueryOutput>, GetItemContentQueryHandler>();
+        services.AddScoped<IExpiredTrashFinder, ExpiredTrashFinder>();
 
         return services;
     }

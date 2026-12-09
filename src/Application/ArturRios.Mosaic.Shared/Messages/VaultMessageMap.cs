@@ -28,6 +28,12 @@ public static class VaultMessageMap
         [VaultMessages.ReplacedKeyInvalid] = HttpStatusCodes.BadRequest,
         [VaultMessages.PassphraseEnvelopeChanged] = HttpStatusCodes.Conflict,
         [VaultMessages.PassphraseChangeUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [VaultMessages.ContentKeyCreated] = HttpStatusCodes.Created,
+        [VaultMessages.ContentKeyAlreadyStored] = HttpStatusCodes.Ok,
+        [VaultMessages.AgentDeviceCannotCreateKey] = HttpStatusCodes.Forbidden,
+        [VaultMessages.ProjectKeyOnly] = HttpStatusCodes.BadRequest,
+        [VaultMessages.ContentKeyTaken] = HttpStatusCodes.Conflict,
+        [VaultMessages.ContentKeyUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
     };
