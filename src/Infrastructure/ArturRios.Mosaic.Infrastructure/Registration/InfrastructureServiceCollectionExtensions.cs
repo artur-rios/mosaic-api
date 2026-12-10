@@ -1,6 +1,8 @@
+using System.Net;
 using System.Net.Http.Headers;
 using ArturRios.Jwt;
 using ArturRios.Mosaic.Domain.Scheduling;
+using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
@@ -10,6 +12,7 @@ using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
 using ArturRios.Mosaic.Infrastructure.Sync;
 using ArturRios.Mosaic.Shared.Billing;
+using ArturRios.Mosaic.Shared.Calendar;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
@@ -33,7 +36,8 @@ public static class InfrastructureServiceCollectionExtensions
 
     /// <summary>
     ///     Registers what the server reaches outside itself: the storage volume, Heimdall, Paddle (with payments
-    ///     on), the device sessions' tokens, the per-target rate limiter and the daily jobs, from settings that
+    ///     on), the calendar providers, the device sessions' tokens, the per-target rate limiter and the daily jobs, from
+    ///     settings that
     ///     <see cref="ServerSettings.EnsureValid" /> has passed.
     /// </summary>
     /// <remarks>
@@ -49,6 +53,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddContentStorage(settings.Storage);
         services.AddHeimdall(settings.Heimdall);
         services.AddPayments(settings.Payments);
+        services.AddCalendarFeeds(settings.CalendarFeed);
         services.AddDeviceSessions(settings.DeviceSessions);
         services.AddTargetRateLimiting(settings.RateLimits);
         services.AddSingleton(settings.AccountLimits);
@@ -134,6 +139,33 @@ public static class InfrastructureServiceCollectionExtensions
             .RemoveAllLoggers();
 
         services.AddScoped<IServiceHealthCheck, PaddleHealthCheck>();
+    }
+
+    /// <summary>
+    ///     The calendar pass-through (UC-43): its own client, which connects only through <see cref="PublicAddressConnector" />,
+    ///     follows redirects itself (CalendarFeedFetcher counts and checks them), never through a proxy, with no cookie, and
+    ///     with no request logging, which would write the feed's address (NFR-10). The fetcher bounds each fetch's time, so
+    ///     the client has none of its own.
+    /// </summary>
+    private static void AddCalendarFeeds(this IServiceCollection services, CalendarFeedOptions options)
+    {
+        services.AddSingleton(options);
+        services.TryAddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
+        services.AddSingleton(provider => new PublicAddressConnector(
+            provider.GetRequiredService<IHostAddressResolver>(), options));
+        services.AddSingleton<ICalendarFeedFetcher, CalendarFeedFetcher>();
+
+        services.AddHttpClient(CalendarFeedFetcher.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(provider => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseProxy = false,
+                UseCookies = false,
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(1),
+                ConnectCallback = provider.GetRequiredService<PublicAddressConnector>().ConnectAsync
+            })
+            .RemoveAllLoggers();
     }
 
     private static void AddDeviceSessions(this IServiceCollection services, DeviceSessionOptions options)

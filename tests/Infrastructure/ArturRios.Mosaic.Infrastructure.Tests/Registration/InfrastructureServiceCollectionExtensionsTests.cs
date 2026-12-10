@@ -1,3 +1,5 @@
+using System.Net;
+using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
@@ -8,6 +10,7 @@ using ArturRios.Mosaic.Infrastructure.Sync;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Billing;
+using ArturRios.Mosaic.Shared.Calendar;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
@@ -89,6 +92,7 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.IsType<ConfiguredUploadAllowance>(provider.GetRequiredService<IUploadAllowance>());
         Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
         Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
+        Assert.IsType<CalendarFeedFetcher>(provider.GetRequiredService<ICalendarFeedFetcher>());
         Assert.Equal(AccountLimits.Unlimited, provider.GetRequiredService<AccountLimits>());
         Assert.Null(scope.ServiceProvider.GetService<IPaddleClient>());
         Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
@@ -117,6 +121,28 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(10), client.Timeout);
         Assert.Contains(Chain(handlers.CreateHandler(InfrastructureServiceCollectionExtensions.HeimdallClientName)),
             handler => handler is HeimdallCallerHeadersHandler);
+    }
+
+    [FunctionalFact]
+    public void GivenTheCalendarFeedClient_WhenItsTransportIsBuilt_ThenItConnectsOnlyThroughTheAddressCheckAndNoProxy()
+    {
+        // Arrange
+        using var provider = Build(TestSettings.Valid());
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+        var handlers = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        // Act
+        var client = factory.CreateClient(CalendarFeedFetcher.HttpClientName);
+        var transport = Innermost<SocketsHttpHandler>(handlers.CreateHandler(CalendarFeedFetcher.HttpClientName));
+
+        // Assert
+        Assert.False(transport.AllowAutoRedirect);
+        Assert.False(transport.UseProxy);
+        Assert.False(transport.UseCookies);
+        Assert.Equal(DecompressionMethods.All, transport.AutomaticDecompression);
+        Assert.NotNull(transport.ConnectCallback);
+        Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+        Assert.Equal(CalendarFeedOptions.Default.MaxBytes, provider.GetRequiredService<CalendarFeedOptions>().MaxBytes);
     }
 
     [FunctionalFact]

@@ -39,6 +39,41 @@ public class ServerSettingsTests
         Assert.Null(settings.Heimdall.CallerKey);
         Assert.Equal(Path.GetFullPath(values["MOSAIC_STORAGE_PATH"]!), settings.Storage.RootPath);
         Assert.Equal(new AccountLimits(false, null), settings.AccountLimits);
+        Assert.Equal(10 * 1024 * 1024, settings.CalendarFeed.MaxBytes);
+        Assert.Empty(settings.CalendarFeed.TestHosts);
+    }
+
+    [UnitTheory]
+    [InlineData("ASPNETCORE_ENVIRONMENT")]
+    [InlineData("DOTNET_ENVIRONMENT")]
+    public void GivenCalendarFeedTestHostsInTheE2EEnvironment_WhenRead_ThenTheyAreTaken(string variable)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values[variable] = "E2E";
+        values["MOSAIC_CALENDAR_FEED_TEST_HOSTS"] = "calendar-feed";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.True(settings.CalendarFeed.IsTestHost("calendar-feed"));
+    }
+
+    [UnitFact]
+    public void GivenCalendarFeedTestHostsWithoutAnEnvironment_WhenRead_ThenTheServerWouldNotStart()
+    {
+        // Arrange: no environment is Production.
+        var values = TestSettings.Valid();
+        values["MOSAIC_CALENDAR_FEED_TEST_HOSTS"] = "calendar-feed";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.False(settings.IsValid);
+        Assert.Contains(settings.Problems, problem => problem.StartsWith("MOSAIC_CALENDAR_FEED_TEST_HOSTS", StringComparison.Ordinal));
     }
 
     [UnitFact]
