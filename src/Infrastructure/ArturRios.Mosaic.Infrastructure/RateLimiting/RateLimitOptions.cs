@@ -51,6 +51,13 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             <c>MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT</c> (60) per <c>MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS</c>
 ///             (60): claims of one pairing, from any address: three times what its new device asks.
 ///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT</c> (60) per
+///             <c>MOSAIC_RATE_LIMIT_CALENDAR_FEED_WINDOW_SECONDS</c> (3600): an account's fetches through the calendar
+///             pass-through (UC-43), from any of its devices. Each web version refreshes its subscriptions at start, every
+///             30 minutes and on request, so 60 an hour leaves room for several subscriptions and tabs, not for using the
+///             server to hammer a calendar provider or another site.
+///         </item>
 ///     </list>
 /// </remarks>
 public sealed class RateLimitOptions
@@ -71,11 +78,14 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget Claim { get; init; } = new(60, TimeSpan.FromSeconds(60));
 
+    public RateLimitBudget CalendarFeed { get; init; } = new(60, TimeSpan.FromSeconds(3600));
+
     /// <summary>The budget <see cref="ITargetRateLimiter" /> spends for <paramref name="scope" />.</summary>
     public RateLimitBudget BudgetOf(string scope) => scope switch
     {
         RateLimitScopes.SessionRenewal => Session,
         RateLimitScopes.PairingClaim => Claim,
+        RateLimitScopes.CalendarFeed => CalendarFeed,
         _ => Target
     };
 
@@ -91,7 +101,8 @@ public sealed class RateLimitOptions
             Renewal = ReadBudget(settings, "RENEWAL", defaults.Renewal),
             Session = ReadBudget(settings, "SESSION", defaults.Session),
             Pairing = ReadBudget(settings, "PAIRING", defaults.Pairing),
-            Claim = ReadBudget(settings, "CLAIM", defaults.Claim)
+            Claim = ReadBudget(settings, "CLAIM", defaults.Claim),
+            CalendarFeed = ReadBudget(settings, "CALENDAR_FEED", defaults.CalendarFeed)
         };
     }
 

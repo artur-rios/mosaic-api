@@ -19,4 +19,11 @@ public static class RateLimitScopes
     ///     decides, and no more.
     /// </summary>
     public const string PairingClaim = "pairing-claim";
+
+    /// <summary>
+    ///     An account's fetches through the calendar pass-through (UC-43, FR-CA-11), from any of its devices: the
+    ///     <c>MOSAIC_RATE_LIMIT_CALENDAR_FEED_*</c> budget, 60 an hour by default, so a device cannot use the server to
+    ///     hammer a calendar provider or another site.
+    /// </summary>
+    public const string CalendarFeed = "calendar-feed";
 }

@@ -24,6 +24,7 @@ public class RateLimitOptionsTests
         Assert.Equal(new RateLimitBudget(10, TimeSpan.FromSeconds(60)), options.Session);
         Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Pairing);
         Assert.Equal(new RateLimitBudget(60, TimeSpan.FromSeconds(60)), options.Claim);
+        Assert.Equal(new RateLimitBudget(60, TimeSpan.FromSeconds(3600)), options.CalendarFeed);
         Assert.Empty(reader.Problems);
     }
 
@@ -46,7 +47,9 @@ public class RateLimitOptionsTests
             ["MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT"] = "11",
             ["MOSAIC_RATE_LIMIT_PAIRING_WINDOW_SECONDS"] = "12",
             ["MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT"] = "13",
-            ["MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS"] = "14"
+            ["MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS"] = "14",
+            ["MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT"] = "15",
+            ["MOSAIC_RATE_LIMIT_CALENDAR_FEED_WINDOW_SECONDS"] = "16"
         });
 
         // Act
@@ -60,14 +63,16 @@ public class RateLimitOptionsTests
         Assert.Equal(new RateLimitBudget(9, TimeSpan.FromSeconds(10)), options.Session);
         Assert.Equal(new RateLimitBudget(11, TimeSpan.FromSeconds(12)), options.Pairing);
         Assert.Equal(new RateLimitBudget(13, TimeSpan.FromSeconds(14)), options.Claim);
+        Assert.Equal(new RateLimitBudget(15, TimeSpan.FromSeconds(16)), options.CalendarFeed);
     }
 
     [UnitTheory]
     [InlineData(RateLimitScopes.SessionRenewal, 9)]
     [InlineData(RateLimitScopes.PairingClaim, 7)]
+    [InlineData(RateLimitScopes.CalendarFeed, 11)]
     [InlineData("login", 3)]
     [InlineData("password-recovery", 3)]
-    public void GivenAScope_WhenItsBudgetIsAsked_ThenARenewalCountsPerSessionAClaimPerPairingAndAnyOtherPerTarget(string scope,
+    public void GivenAScope_WhenItsBudgetIsAsked_ThenARenewalCountsPerSessionAClaimPerPairingAFeedPerAccountAndAnyOtherPerTarget(string scope,
         int permits)
     {
         // Arrange
@@ -75,7 +80,8 @@ public class RateLimitOptionsTests
         {
             Target = new RateLimitBudget(3, TimeSpan.FromSeconds(300)),
             Session = new RateLimitBudget(9, TimeSpan.FromSeconds(60)),
-            Claim = new RateLimitBudget(7, TimeSpan.FromSeconds(60))
+            Claim = new RateLimitBudget(7, TimeSpan.FromSeconds(60)),
+            CalendarFeed = new RateLimitBudget(11, TimeSpan.FromSeconds(3600))
         };
 
         // Act
