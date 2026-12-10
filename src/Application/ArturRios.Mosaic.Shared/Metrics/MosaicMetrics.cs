@@ -44,6 +44,11 @@ public static class MosaicMetrics
         description: "Permanent deletions of items, by who asked (device or purge) and outcome: deleted, not-found, "
                      + "not-in-trash or unavailable.");
 
+    private static readonly Counter<long> s_calendarFeeds = s_meter.CreateCounter<long>(
+        "mosaic.calendar.feeds",
+        description: "Fetches through the calendar pass-through, by outcome: fetched, address-invalid, address-not-public, "
+                     + "unreachable, error-status, too-many-redirects, too-large, too-slow or rate-limited.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -74,4 +79,12 @@ public static class MosaicMetrics
     public static void ItemDeletion(string by, string outcome) =>
         s_deletions.Add(1, new KeyValuePair<string, object?>("by", by),
             new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="outcome">
+    ///     <c>fetched</c>, one of the pass-through's reasons (<c>address-invalid</c>, <c>address-not-public</c>,
+    ///     <c>unreachable</c>, <c>error-status</c>, <c>too-many-redirects</c>, <c>too-large</c>, <c>too-slow</c>) or
+    ///     <c>rate-limited</c>. Never the address.
+    /// </param>
+    public static void CalendarFeed(string outcome) =>
+        s_calendarFeeds.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }

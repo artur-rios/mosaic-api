@@ -2,6 +2,7 @@ using ArturRios.Data.PostgreSql;
 using ArturRios.Data.Relational.Core.DependencyInjection;
 using ArturRios.Mosaic.Command.Registration;
 using ArturRios.Mosaic.Data.Configuration;
+using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Query.Registration;
@@ -84,6 +85,27 @@ public class Startup : WebApiStartup
             Log.Error("The configuration is invalid; the server will not start: {Problems}", settings.Problems);
 
             throw new InvalidConfigurationException(settings.Problems);
+        }
+
+        // The end-to-end tests' calendar hosts are read only in their environment (CalendarFeedOptions); the host's own
+        // environment, which an argument can name too, is checked again here, so they never reach another.
+        if (settings.CalendarFeed.TestHosts.Count > 0
+            && !builder.Environment.IsEnvironment(CalendarFeedOptions.TestEnvironment))
+        {
+            string[] problems =
+            [
+                $"{CalendarFeedOptions.TestHostsVariable} is for the end-to-end tests only: it is refused outside the " +
+                $"{CalendarFeedOptions.TestEnvironment} environment"
+            ];
+            Log.Error("The configuration is invalid; the server will not start: {Problems}", problems);
+
+            throw new InvalidConfigurationException(problems);
+        }
+
+        if (settings.CalendarFeed.TestHosts.Count > 0)
+        {
+            Log.Warning("The calendar pass-through reaches {Count} end-to-end test host(s) without checking their network",
+                settings.CalendarFeed.TestHosts.Count);
         }
 
         _settings = settings;
