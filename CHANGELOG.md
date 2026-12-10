@@ -205,3 +205,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that is not one Mosaic makes, or the kind `Personal`, which comes only with the vault; 403 for an agent device,
   which cannot create projects; 404 without a vault; 409 when the account holds another key under that identifier,
   which stays; 503 when it cannot be stored now. Nothing of the key is logged.
+- Subscribing to a calendar on the web (UC-43): `POST /api/calendar-feed` with `{ address }` is the web version's
+  pass-through to a calendar's private address (FR-CA-11), answering the feed as `text/calendar` and keeping nothing
+  of it; neither the address nor the feed is logged. Only full devices may use it (403 for an agent device, 401
+  without a token). It fetches only absolute `http` or `https` addresses (400 `address-invalid`), only from the public
+  internet, every hop's address checked and connected to as checked, so DNS rebinding cannot reach a private network
+  (422 `address-not-public`), following at most 3 redirects (502 `too-many-redirects`), within
+  `MOSAIC_CALENDAR_FEED_MAX_BYTES` (10 MiB, 502 `too-large`) and `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (20, 504
+  `too-slow`); a calendar server that cannot be reached or answers an error is 502 `unreachable` or `error-status`.
+  Each account may fetch 60 times an hour (`MOSAIC_RATE_LIMIT_CALENDAR_FEED_*`), then 429 with `Retry-After`. A new
+  metric, `mosaic.calendar.feeds`, counts fetches by outcome. `MOSAIC_CALENDAR_FEED_TEST_HOSTS`, for the end-to-end
+  tests alone, names hosts reached without the network check, and is refused outside the `E2E` environment.

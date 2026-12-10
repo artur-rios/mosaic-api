@@ -1,4 +1,5 @@
 using System.Net;
+using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.RateLimiting;
@@ -15,8 +16,7 @@ namespace ArturRios.Mosaic.Infrastructure.Configuration;
 ///     in one pass, so start-up and <c>--validate-configuration</c> name every problem at once.
 /// </summary>
 /// <remarks>
-///     The settings the later use cases need (subscriptions, calendar) are read by those use cases; the README
-///     lists them all.
+///     The settings the later use cases need (subscriptions) are read by those use cases; the README lists them all.
 /// </remarks>
 public sealed class ServerSettings
 {
@@ -44,6 +44,9 @@ public sealed class ServerSettings
     /// </summary>
     public const string ItemLimitVariable = "MOSAIC_QUOTA_ITEM_BYTES";
 
+    /// <summary>The variables that name the environment the server runs in, the first set winning: Production without.</summary>
+    public static readonly string[] EnvironmentVariables = ["ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"];
+
     public const int DefaultMetricsPort = 9464;
     public const int DefaultLogRetentionDays = 30;
 
@@ -62,6 +65,9 @@ public sealed class ServerSettings
 
     /// <summary>How long the Trash keeps an item before the daily purge (UC-53), from <c>MOSAIC_TRASH_RETENTION_DAYS</c>.</summary>
     public TrashSettings Trash { get; init; } = TrashSettings.Default;
+
+    /// <summary>The calendar pass-through's bounds (UC-43), from <c>MOSAIC_CALENDAR_FEED_*</c>.</summary>
+    public CalendarFeedOptions CalendarFeed { get; init; } = CalendarFeedOptions.Default;
 
     public string LogPath { get; init; } = "logs";
     public TimeSpan LogRetention { get; init; } = TimeSpan.FromDays(DefaultLogRetentionDays);
@@ -101,6 +107,9 @@ public sealed class ServerSettings
         var metricsPort = (int)settings.Number(MetricsPortVariable, DefaultMetricsPort, 0, 65535);
         var origins = ReadOrigins(settings);
         var (proxies, networks) = ReadProxies(settings);
+        var environment = EnvironmentVariables.Select(settings.Optional).FirstOrDefault(value => value is not null)
+                          ?? "Production";
+        var calendarFeed = CalendarFeedOptions.Read(settings, environment);
 
         return new ServerSettings
         {
@@ -119,6 +128,7 @@ public sealed class ServerSettings
             Trash = new TrashSettings(TimeSpan.FromDays(settings.Number(TrashSettings.RetentionDaysVariable,
                 TrashSettings.DefaultRetentionDays, TrashSettings.MinimumRetentionDays,
                 TrashSettings.MaximumRetentionDays))),
+            CalendarFeed = calendarFeed,
             LogPath = logPath,
             LogRetention = logRetention,
             MetricsPort = metricsPort,

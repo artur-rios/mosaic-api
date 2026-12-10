@@ -20,6 +20,7 @@ The requirements, use cases and operations of the whole product live in
 | `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
 | `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
 | `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`. Browsers pass the token as `?access_token=` |
+| `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
@@ -69,6 +70,10 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `10` / `60` | Session renewals, per device session, from any address |
 | `MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Pairing claims, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `60` | Pairing claims, per pairing, from any address |
+| `MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `3600` | Fetches through the calendar pass-through, per account, from any of its devices |
+| `MOSAIC_CALENDAR_FEED_MAX_BYTES` | No | `10485760` | The largest feed the calendar pass-through answers, after decompression: 1024 to 104857600 bytes (10 MiB by default, the installed apps' own bound) |
+| `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` | No | `20` | How long one fetch through the calendar pass-through may take, its redirects and its body included: 1 to 120 |
+| `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated |
@@ -78,8 +83,8 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
 Read by the use cases that need them, not yet by the server:
-`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS`, `MOSAIC_CALENDAR_FEED_MAX_BYTES` and
-`MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` (the Operations & Infrastructure Document, §3).
+`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` and `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` (the Operations &
+Infrastructure Document, §3).
 
 **A hosted deployment with payments on refuses every upload until billing exists.** With payments on, the server
 stores uploads only for an account with an active subscription or a grant (FR-BL-02). Billing (M-09) has not come
@@ -87,7 +92,7 @@ yet, so no account has one: every `PUT /api/items/{id}` is refused `402`, nothin
 apps keep their changes on the device. Run a server that should sync now with payments off.
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
-Heimdall and Paddle clients, and Paddle notification bodies.
+Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses and feeds.
 
 ## Heimdall's Mosaic scope
 
@@ -168,6 +173,39 @@ current revision, with its signing key and `removedAtRevision`. The devices acce
 revisions numbered up to that bound and reject any after it (UC-15 AF-08), so an item it wrote last stays readable.
 A session that ended otherwise (signed out, found ended at renewal) records no number: the last current revision the
 device signed bounds it.
+
+## The calendar pass-through
+
+The web version cannot fetch a subscribed calendar itself, so it asks the server: `POST /api/calendar-feed` with
+`{ "address": "https://…" }` (UC-43, FR-CA-11). The installed apps and the CLI fetch their calendars directly and never
+use it. The server sees the feed in transit and keeps nothing of it: neither the address nor the feed is logged or
+stored, and the answer carries `Cache-Control: no-store`.
+
+- Only a full device signed in may use it: an agent device is refused `403`, a call without a token `401`.
+- Only an absolute `http` or `https` address is fetched: anything else (`webcal:`, `file:`, a relative address) is
+  `400` with `data.reason` `address-invalid`.
+- Each fetch spends one of the account's `MOSAIC_RATE_LIMIT_CALENDAR_FEED_*` budget (60 an hour), from any of its
+  devices; past it, `429` with `Retry-After`.
+- It reaches the public internet only. Every connection, the first and each redirect's, resolves its host once,
+  refuses it when any of its addresses is private, loopback, link-local, carrier-grade NAT, documentation,
+  benchmarking, multicast, reserved or otherwise not globally reachable (IPv4 and IPv6, IPv4-mapped and NAT64
+  addresses judged by the IPv4 address they carry), and connects to the address it checked, so a DNS answer that
+  changes in between cannot slip a private address through. It uses no proxy and sends no cookie. Refused: `422`
+  `address-not-public`.
+- It follows at most 3 redirects, to `http` or `https` addresses only (`502` `too-many-redirects`; a redirect
+  elsewhere is `502` `unreachable`).
+- It reads at most `MOSAIC_CALENDAR_FEED_MAX_BYTES` (`502` `too-large`) within
+  `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` for the whole fetch (`504` `too-slow`).
+- A calendar server that cannot be reached is `502` `unreachable`; one that answers an error is `502` `error-status`
+  with its status in `data.status`.
+
+The `502` and `504` answers carry `data.reason`, so the app tells the calendar's failure from a reverse proxy's own
+`502` or `504`, which says the server is down. `mosaic.calendar.feeds` counts the fetches by outcome.
+
+The end-to-end tests serve their calendar from a container on their own private network, which the check would refuse.
+They run the server with `ASPNETCORE_ENVIRONMENT=E2E` and name that container's host in
+`MOSAIC_CALENDAR_FEED_TEST_HOSTS`; the server honours the setting in that environment alone, refuses to start with it
+in any other, and logs a warning when it is in use.
 
 ## Build and test
 

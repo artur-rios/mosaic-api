@@ -31,6 +31,7 @@ public static class QueryServiceCollectionExtensions
         services.AddScoped<IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>, GetDevicesQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetChangesQuery, ChangesQueryOutput>, GetChangesQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetItemContentQuery, ItemContentQueryOutput>, GetItemContentQueryHandler>();
+        services.AddScoped<IQueryHandlerAsync<FetchCalendarFeedQuery, CalendarFeedQueryOutput>, FetchCalendarFeedQueryHandler>();
         services.AddScoped<IExpiredTrashFinder, ExpiredTrashFinder>();
 
         return services;
