@@ -23,3 +23,16 @@ checks:
     image: docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
     run: ci/docker.sh
     docker: true                         # the CI engine's socket: the image is built by it
+    # Only what the image build reads besides the source files. A source-only change compiles what `test` already
+    # compiled, in the same Release configuration, so it is left to `test`. The project files are here because the
+    # Dockerfile copies each one by name for its restore layer: a new or renamed project builds in `test` and fails
+    # here.
+    paths:                               # the Dockerfile, its context, and the files it copies besides the sources
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker/**"
+      - "ci/docker.sh"
+      - "Directory.Build.shared.props"
+      - "Directory.Packages.props"
+      - "src/Directory.Build.props"
+      - "src/**/*.csproj"
