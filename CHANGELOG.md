@@ -216,3 +216,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Each account may fetch 60 times an hour (`MOSAIC_RATE_LIMIT_CALENDAR_FEED_*`), then 429 with `Retry-After`. A new
   metric, `mosaic.calendar.feeds`, counts fetches by outcome. `MOSAIC_CALENDAR_FEED_TEST_HOSTS`, for the end-to-end
   tests alone, names hosts reached without the network check, and is refused outside the `E2E` environment.
+- Moving the vault to another remote (UC-55): `PUT /api/vault/move` records, from a full device, where the account's
+  vault went (`{ kind, address }`: `Server` with its http or https address, or `Device`, `Folder`, `Dropbox` or
+  `OneDrive`), when and by which device, and tells the account's devices `VaultMoved` on the sync hub. The same move
+  again answers 200 with the record that stands; another one is 409 with it; an agent device is 403, an account
+  without a vault 404, and an invalid target 400. It is accepted whatever the subscription. `GET /api/vault/move`
+  answers the move to every device of the account, or 404. Once the vault is moved, `GET /api/changes`, uploads,
+  permanent deletions, new content keys, a passphrase change and opening a pairing answer 410 with `data.moved`,
+  while the items, the envelopes and the content keys stay readable. Nothing of the vault is deleted.
+- `POST /api/vault` takes `formerDevices`, the devices of the remote a vault is moved from, each with its identifier,
+  kind, name (or none) and signing key, at most 1000 and stored with the vault; an identifier of one of the account's
+  own devices is 400. `GET /api/devices` answers them to every device as `formerDevices`, so the devices still check
+  the history entries and comments they signed.
+- The migration `AddVaultMoves` adds the `vault_move` table (one per account) and the `former_device` table, both
+  cascading from the account.

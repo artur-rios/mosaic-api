@@ -19,7 +19,7 @@ The requirements, use cases and operations of the whole product live in
 | --- | --- | --- | --- |
 | `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
 | `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
-| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`. Browsers pass the token as `?access_token=` |
+| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away. Browsers pass the token as `?access_token=` |
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
@@ -173,6 +173,31 @@ current revision, with its signing key and `removedAtRevision`. The devices acce
 revisions numbered up to that bound and reject any after it (UC-15 AF-08), so an item it wrote last stays readable.
 A session that ended otherwise (signed out, found ended at renewal) records no number: the last current revision the
 device signed bounds it.
+
+## Moving the vault
+
+A full device moves its account's vault to another remote (UC-55): another Mosaic server, a device of its own, and
+later a folder, Dropbox or OneDrive. The server is on both ends of such a move.
+
+As the new remote, the moving device creates the vault here with `POST /api/vault` as a new vault is created, around
+the same vault key and content keys, and carries `formerDevices`: the old remote's devices, removed signers
+included, each with its identifier there, its kind, its name (none for a removed one) and its signing key. They are
+stored with the vault, only then, and `GET /api/devices` answers them as `formerDevices` to every device. The moving
+device signs in here as a new device and signs every item's revision again, so an item revision signed by a former
+device is never accepted; the history entries and comments the former devices signed are, with these keys. A former
+device's identifier cannot be one of the account's own devices.
+
+As the old remote, the server records the move (`PUT /api/vault/move`, a full device only, whatever the
+subscription), once: the same move again answers the same record, another one is 409. It tells the account's devices
+`VaultMoved` on the sync hub, and from then on answers `GET /api/changes` and every write of the vault (uploads,
+permanent deletions, new content keys, a passphrase change, opening a pairing) with 410 and `data.moved`, so a device
+that was offline learns of it at its next sync. `GET /api/vault/move` answers where it went. Reads stay served, so a
+device keeps reading its items until it joins the new remote.
+
+A move never deletes the old copy: the vault, its items and its devices stay on this server until the account is
+closed (UC-08). Moving back to a server account that still holds the old
+vault is therefore refused, as that account already has a vault (UC-55 AF-01), until that vault or that account is
+closed there.
 
 ## The calendar pass-through
 
