@@ -16,6 +16,12 @@ public static class VaultMessages
     public const string PersonalKeyRequired = "Send exactly one personal content key: every other key is a project's.";
     public const string VaultUnavailable = "The vault cannot be created right now. Try again later.";
 
+    // UC-55: a vault moved here carries the previous remote's devices.
+    public const string FormerDeviceInvalid = "A former device is not one Mosaic carries.";
+    public const string FormerDeviceRepeated = "Two former devices have the same identifier.";
+    public const string TooManyFormerDevices = "A vault is created with at most 1000 former devices.";
+    public const string FormerDeviceIsListed = "A former device cannot be one of this account's devices.";
+
     // UC-10: unlocking the vault on a device (FR-VK-07, FR-VK-15).
     public const string VaultRead = "Here are the vault's envelopes.";
     public const string VaultNotFound = "This account has no vault yet. Create it in the Mosaic app.";
@@ -35,6 +41,19 @@ public static class VaultMessages
         "The vault passphrase was changed on another device meanwhile. Nothing changed here: enter the current passphrase again.";
     public const string PassphraseChangeUnavailable =
         "The vault passphrase cannot be changed right now. Nothing changed. Try again later.";
+
+    // UC-55: moving the vault to another remote (FR-RM-05).
+    public const string VaultMoveRecorded =
+        "The move is recorded: the vault's other devices are asked to connect to the new remote.";
+    public const string VaultMoveAlreadyRecorded = "The move was already recorded.";
+    public const string AgentDeviceCannotMove = "An agent device cannot move the vault. Use a full device.";
+    public const string VaultMoveTargetInvalid =
+        "Say where the vault went: a Server with its http or https address, a Device, a Folder, Dropbox or OneDrive.";
+    public const string VaultMovedElsewhere = "The vault was already moved to another remote.";
+    public const string VaultMoveUnavailable = "The move cannot be recorded right now. Try again later.";
+    public const string VaultMoveRead = "Here is where the vault was moved.";
+    public const string VaultNotMoved = "The vault was not moved.";
+    public const string VaultMoved = "The vault was moved to another remote. Connect to it there.";
 
     // UC-28: a new project's content key (FR-VK-15).
     public const string ContentKeyCreated = "The content key is stored.";

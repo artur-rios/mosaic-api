@@ -63,5 +63,16 @@ internal static class AccountDbMap
             .WithOne(x => x.Account)
             .HasForeignKey(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // The devices of the vault's previous remote (UC-55) and the record of its move away from here go with it too.
+        account.HasMany(x => x.FormerDevices)
+            .WithOne(x => x.Account)
+            .HasForeignKey(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        account.HasOne(x => x.VaultMove)
+            .WithOne(x => x.Account)
+            .HasForeignKey<VaultMove>(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

@@ -219,6 +219,46 @@ public class SyncHubTests(FunctionalFixture fixture) : FunctionalTest(fixture)
     }
 
     [FunctionalFact]
+    public async Task GivenAnAccountsDevicesConnected_WhenItsVaultIsMoved_ThenEachIsToldVaultMovedWithWhereTo()
+    {
+        // Arrange
+        var server = StartServer();
+        var identity = Guid.NewGuid();
+        var laptop = await SignInDeviceAsync(server, identity);
+        var phone = await SignInDeviceAsync(server, identity);
+        await using var connection = Connect(server, phone.Access.Token);
+        var received = new HashSet<string>();
+        connection.On<System.Text.Json.JsonElement>(SyncHubLiveConnections.VaultMoved, message =>
+        {
+            lock (received)
+            {
+                received.Add(message.GetProperty("moved").GetProperty("address").GetString()!);
+            }
+        });
+        var move = new ArturRios.Mosaic.Shared.Moving.VaultMoveOutput
+        {
+            Kind = "Server",
+            Address = "https://mosaic.example.org",
+            DeviceId = laptop.DeviceId,
+            DeviceName = "Laptop"
+        };
+
+        // Act: the hub joins the groups just after the handshake, so the message is sent until it arrives.
+        await connection.StartAsync(Token);
+        var live = server.Services.GetRequiredService<ArturRios.Mosaic.Shared.Sync.ILiveConnections>();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (DateTime.UtcNow < deadline && Count(received) < 1)
+        {
+            await live.VaultMovedAsync(laptop.AccountId, move, Token);
+            await Task.Delay(100, Token);
+        }
+
+        // Assert
+        Assert.Equal(["https://mosaic.example.org"], received);
+    }
+
+    [FunctionalFact]
     public async Task GivenAForgedToken_WhenADeviceConnects_ThenTheConnectionIsRefused()
     {
         // Arrange

@@ -1,3 +1,4 @@
+using ArturRios.Mosaic.Shared.Moving;
 using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.AspNetCore.SignalR;
 
@@ -27,6 +28,12 @@ public sealed class SyncHubLiveConnections(
     ///     identifier and revision number, which the device then fetches.
     /// </summary>
     public const string ItemsChanged = "ItemsChanged";
+
+    /// <summary>
+    ///     The hub message every device of an account receives when its vault was moved to another remote (§5.8, UC-55
+    ///     step 5): where to, so it stops syncing here at once.
+    /// </summary>
+    public const string VaultMoved = "VaultMoved";
 
     /// <summary>Why the devices were signed out: their account was closed (UC-08).</summary>
     public const string AccountClosed = "AccountClosed";
@@ -98,6 +105,30 @@ public sealed class SyncHubLiveConnections(
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             logger.LogWarning("Could not tell an account's devices an item changed ({Failure})",
+                exception.GetType().Name);
+        }
+    }
+
+    public async Task VaultMovedAsync(Guid accountId, VaultMoveOutput move, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await hub.Clients.Group(SyncHub.AccountGroup(accountId))
+                .SendAsync(VaultMoved, new
+                {
+                    moved = new
+                    {
+                        kind = move.Kind,
+                        address = move.Address,
+                        movedAt = move.MovedAt,
+                        deviceId = move.DeviceId,
+                        deviceName = move.DeviceName
+                    }
+                }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Could not tell an account's devices its vault was moved ({Failure})",
                 exception.GetType().Name);
         }
     }

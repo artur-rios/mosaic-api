@@ -2,6 +2,7 @@ using ArturRios.Mediator.Query;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.WebApi.Filters;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
@@ -24,6 +25,7 @@ public class ChangesController(QueryMediator queries) : Controller
     ///     next page starts from <c>cursor</c> while <c>more</c>. An agent device sees only its projects' items. 400 for a
     ///     cursor or a limit out of range; 401 without a valid access token.
     /// </summary>
+    [RefusedOnceMoved]
     [HttpGet]
     [Route("")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

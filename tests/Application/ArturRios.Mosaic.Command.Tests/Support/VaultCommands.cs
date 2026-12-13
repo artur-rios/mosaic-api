@@ -40,6 +40,11 @@ public static class VaultCommands
     public static ContentKeyInput ProjectKey(Guid? id = null, byte fill = 9) =>
         ContentKey(id ?? Guid.NewGuid(), fill, Project);
 
+    /// <summary>A device of the vault's previous remote, as a device moving the vault carries it (UC-55 step 2).</summary>
+    public static FormerDeviceInput FormerDevice(Guid? id = null, string? name = "Laptop", string kind = "Full",
+        byte fill = 11) =>
+        new() { Id = (id ?? Guid.NewGuid()).ToString(), Kind = kind, Name = name, SigningPublicKey = Bytes(32, fill) };
+
     public static CreateVaultCommand Create(Guid accountId, Action<CreateVaultCommand>? change = null)
     {
         var command = new CreateVaultCommand

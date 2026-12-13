@@ -1,3 +1,5 @@
+using ArturRios.Mosaic.Shared.Moving;
+
 namespace ArturRios.Mosaic.Shared.Sync;
 
 /// <summary>
@@ -36,6 +38,13 @@ public interface ILiveConnections
     /// </summary>
     Task ItemsChangedAsync(Guid accountId, Guid uploaderId, ItemChange change, IReadOnlyCollection<Guid> agentDeviceIds,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Tells every device of the account <paramref name="accountId" /> that its vault was moved (UC-55 step 5):
+    ///     <c>VaultMoved</c>, with where to, so a device online stops syncing here at once rather than at its next sync.
+    ///     Never fails: a device that is not told finds the move at its next sync.
+    /// </summary>
+    Task VaultMovedAsync(Guid accountId, VaultMoveOutput move, CancellationToken cancellationToken);
 }
 
 /// <summary>An item's new revision, as <c>ItemsChanged</c> announces it: its identifier and number, nothing more.</summary>

@@ -1,4 +1,5 @@
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Domain.Moving;
 
 namespace ArturRios.Mosaic.Domain.Vault;
 
@@ -71,8 +72,15 @@ public sealed record NewVault(
     public const int MaximumContentKeys = 1000;
 
     /// <summary>
+    ///     The devices of the vault's previous remote, when a device moves it here (UC-55 step 2); none for a vault made
+    ///     here.
+    /// </summary>
+    public IReadOnlyList<FormerDeviceKey> FormerDevices { get; init; } = [];
+
+    /// <summary>
     ///     Whether both envelopes and every content key are within bounds, there is at least one content key and at most
-    ///     <see cref="MaximumContentKeys" />, no two share an identifier, and exactly one is the personal key.
+    ///     <see cref="MaximumContentKeys" />, no two share an identifier, and exactly one is the personal key; and every former
+    ///     device is within bounds, at most <see cref="FormerDeviceKey.MaximumCount" /> of them, no two with one identifier.
     /// </summary>
     public bool IsWithinBounds =>
         Passphrase.IsWithinBounds
@@ -80,7 +88,10 @@ public sealed record NewVault(
         && ContentKeys is { Count: > 0 and <= MaximumContentKeys }
         && ContentKeys.All(key => key.IsWithinBounds)
         && ContentKeys.Select(key => key.PublicId).Distinct().Count() == ContentKeys.Count
-        && HasOnePersonalKey(ContentKeys.Select(key => key.Kind));
+        && HasOnePersonalKey(ContentKeys.Select(key => key.Kind))
+        && FormerDevices.Count <= FormerDeviceKey.MaximumCount
+        && FormerDevices.All(device => device.IsWithinBounds)
+        && FormerDevices.Select(device => device.PublicId).Distinct().Count() == FormerDevices.Count;
 
     /// <summary>Whether exactly one of <paramref name="kinds" /> is the personal key's.</summary>
     public static bool HasOnePersonalKey(IEnumerable<ContentKeyKind> kinds) =>

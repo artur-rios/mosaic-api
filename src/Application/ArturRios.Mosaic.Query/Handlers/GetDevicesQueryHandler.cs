@@ -41,7 +41,8 @@ namespace ArturRios.Mosaic.Query.Handlers;
 public class GetDevicesQueryHandler(
     IAsyncReadOnlyRepository<Device, long> devices,
     IAsyncReadOnlyRepository<PendingKeyReplacement, long> pending,
-    IAsyncReadOnlyRepository<Item, long> items)
+    IAsyncReadOnlyRepository<Item, long> items,
+    IAsyncReadOnlyRepository<FormerDevice, long> formerDevices)
     : IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>
 {
     public async Task<DataOutput<DevicesQueryOutput?>> HandleAsync(GetDevicesQuery query,
@@ -70,6 +71,19 @@ public class GetDevicesQueryHandler(
             .ToListAsync(cancellationToken);
 
         var removedSigners = await RemovedSignersAsync(query.AccountId, cancellationToken);
+
+        // The previous remote's devices (UC-55): public keys, which every device checks signatures with.
+        var former = await formerDevices.Query()
+            .Where(x => x.Account.PublicId == query.AccountId)
+            .OrderBy(x => x.PublicId)
+            .Select(x => new FormerDeviceOutput
+            {
+                Id = x.PublicId,
+                Kind = x.Kind.ToString(),
+                Name = x.Name,
+                SigningPublicKey = Convert.ToBase64String(x.SigningPublicKey)
+            })
+            .ToListAsync(cancellationToken);
 
         KeyReplacementOutput? keyReplacement = null;
 
@@ -114,7 +128,8 @@ public class GetDevicesQueryHandler(
                         })
                 ],
                 KeyReplacement = keyReplacement,
-                RemovedSigners = removedSigners
+                RemovedSigners = removedSigners,
+                FormerDevices = former
             })
             .WithMessage(DeviceMessages.DevicesRead);
     }

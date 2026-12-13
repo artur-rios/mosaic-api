@@ -7,6 +7,7 @@ using ArturRios.Mosaic.Data.Configuration;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Domain.Pairings;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.Moving;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Mosaic.WebApi.RateLimiting;
@@ -772,6 +773,9 @@ public class PairingsControllerTests(FunctionalFixture fixture) : FunctionalTest
 
         public Task ItemsChangedAsync(Guid accountId, Guid uploaderId, ItemChange change,
             IReadOnlyCollection<Guid> agentDeviceIds, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task VaultMovedAsync(Guid accountId, VaultMoveOutput move, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
 
         public Task PairingRequestedAsync(Guid deviceId, Guid pairingId, CancellationToken cancellationToken)
         {

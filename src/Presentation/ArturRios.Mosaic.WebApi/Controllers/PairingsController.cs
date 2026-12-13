@@ -7,6 +7,7 @@ using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.RateLimiting;
+using ArturRios.Mosaic.WebApi.Filters;
 using ArturRios.Mosaic.WebApi.RateLimiting;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
@@ -48,6 +49,7 @@ public class PairingsController(QueryMediator queries, CommandMediator commands)
     ///     <c>Agent</c> with its projects' content key identifiers; 201 with <c>{ pairingId, secret, code, deviceKind,
     ///     contentKeyIds, expiresAt }</c>, shown this once. 403 from an agent device; 404 without a vault.
     /// </summary>
+    [RefusedOnceMoved]
     [HttpPost]
     [Route("")]
     [RequestSizeLimit(MaximumBodyBytes)]

@@ -7,6 +7,7 @@ using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.RateLimiting;
+using ArturRios.Mosaic.WebApi.Filters;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
@@ -114,6 +115,7 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
     ///     <see cref="MaximumPassphraseBodyBytes" />; 429 with <c>Retry-After</c> for too many changes of the account;
     ///     503 when it cannot be saved now.
     /// </summary>
+    [RefusedOnceMoved]
     [HttpPut]
     [Route("passphrase-envelope")]
     [RequestSizeLimit(MaximumPassphraseBodyBytes)]
@@ -150,6 +152,73 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
             Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))
                 .ToString(CultureInfo.InvariantCulture);
         }
+
+        return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>The largest body of a move's record: a kind and an address of at most 2048 characters.</summary>
+    public const int MaximumMoveBodyBytes = 8 * 1024;
+
+    /// <summary>
+    ///     <c>PUT /api/vault/move</c> (UC-55 step 4, FR-RM-05): records that the calling device moved its account's vault to
+    ///     another remote, <c>{ kind, address }</c>: <c>Server</c> with its http or https address, or <c>Device</c>,
+    ///     <c>Folder</c>, <c>Dropbox</c> or <c>OneDrive</c>. 200 with <c>{ moved: { kind, address, movedAt, deviceId,
+    ///     deviceName } }</c>, and the same again for the same move; 400 for a target the server does not record; 401
+    ///     without a valid access token; 403 for an agent device; 404 when the account has no vault; 409 with the move that
+    ///     stands when another was recorded; 413 for a body over <see cref="MaximumMoveBodyBytes" />; 503 when it cannot be
+    ///     recorded now. It is recorded whatever the account's subscription (AF-04), and the account's devices are told
+    ///     live (<c>VaultMoved</c>). Nothing of the vault is deleted.
+    /// </summary>
+    [HttpPut]
+    [Route("move")]
+    [RequestSizeLimit(MaximumMoveBodyBytes)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<RecordVaultMoveCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<RecordVaultMoveCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<RecordVaultMoveCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<RecordVaultMoveCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<RecordVaultMoveCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<DataOutput<RecordVaultMoveCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> RecordMove([FromBody] RecordVaultMoveCommand? command)
+    {
+        if (Request.ContentLength > MaximumMoveBodyBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                DataOutput<object?>.New.WithError(AuthController.BodyTooLarge));
+        }
+
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+        command ??= new RecordVaultMoveCommand();
+        command.AccountId = device.AccountId;
+        command.DeviceId = device.DeviceId;
+        command.DeviceKind = device.Kind;
+
+        // Not with the request's token: a move being recorded is recorded, even if the device stops waiting.
+        var output = await commands.ExecuteCommandAsync<RecordVaultMoveCommand, RecordVaultMoveCommandOutput>(command,
+            CancellationToken.None);
+
+        return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>
+    ///     <c>GET /api/vault/move</c> (UC-55 step 5): where the calling device's account's vault was moved,
+    ///     <c>{ moved: { kind, address, movedAt, deviceId, deviceName } }</c>; 404 while it was not. Every device of the
+    ///     account may read it, an agent device included. 401 without a valid access token.
+    /// </summary>
+    [HttpGet]
+    [Route("move")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<VaultMoveQueryOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<VaultMoveQueryOutput>>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMove()
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        var output = await queries.ExecuteQueryAsync<GetVaultMoveQuery, VaultMoveQueryOutput>(
+            new GetVaultMoveQuery { AccountId = device.AccountId }, HttpContext.RequestAborted);
 
         return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
     }

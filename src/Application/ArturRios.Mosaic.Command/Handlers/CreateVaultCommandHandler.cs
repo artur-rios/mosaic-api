@@ -42,6 +42,7 @@ public class CreateVaultCommandHandler(
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncRepository<VaultEnvelope, long> envelopes,
     IAsyncRepository<ContentKey, long> contentKeys,
+    IAsyncRepository<FormerDevice, long> formerDevices,
     IAsyncUnitOfWork unitOfWork,
     TimeProvider clock,
     ILogger<CreateVaultCommandHandler> logger)
@@ -83,7 +84,25 @@ public class CreateVaultCommandHandler(
             return Failure(VaultMessages.VaultExists);
         }
 
-        return await StoreAsync(id, Read(command));
+        var vault = Read(command);
+
+        if (vault.FormerDevices.Count > 0)
+        {
+            var former = vault.FormerDevices.Select(device => device.PublicId).ToList();
+
+            // A device of this server is never a former one: its signatures are checked as the device list says.
+            var listed = await accounts.Query()
+                .Where(x => x.Id == id)
+                .SelectMany(x => x.Devices)
+                .AnyAsync(x => former.Contains(x.PublicId), cancellationToken);
+
+            if (listed)
+            {
+                return Failure(VaultMessages.FormerDeviceIsListed);
+            }
+        }
+
+        return await StoreAsync(id, vault);
     }
 
     /// <summary>The command's keys, already validated.</summary>
@@ -100,7 +119,18 @@ public class CreateVaultCommandHandler(
 
                 return key;
             })
-        ]);
+        ])
+        {
+            FormerDevices =
+            [
+                .. (command.FormerDevices ?? []).Select(input =>
+                {
+                    CreateVaultCommandValidator.TryRead(input, out var device);
+
+                    return device;
+                })
+            ]
+        };
     }
 
     /// <summary>Stores the envelopes, then the content keys, in one transaction: all of them, or none.</summary>
@@ -137,11 +167,20 @@ public class CreateVaultCommandHandler(
                 [.. vault.ContentKeys.Select(key => ContentKey.Of(accountId, key))], CancellationToken.None);
 
             Check(keysStored);
+
+            if (vault.FormerDevices.Count > 0)
+            {
+                var formerStored = await formerDevices.CreateRangeAsync(
+                    [.. vault.FormerDevices.Select(device => FormerDevice.Of(accountId, device))], CancellationToken.None);
+
+                Check(formerStored);
+            }
         }, CancellationToken.None);
 
         if (stored.Success)
         {
-            logger.LogInformation("Created a vault with {ContentKeys} content keys", vault.ContentKeys.Count);
+            logger.LogInformation("Created a vault with {ContentKeys} content keys and {FormerDevices} former devices",
+                vault.ContentKeys.Count, vault.FormerDevices.Count);
 
             return DataOutput<CreateVaultCommandOutput?>.New
                 .WithData(new CreateVaultCommandOutput { Created = true, ContentKeys = vault.ContentKeys.Count })
