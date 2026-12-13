@@ -29,6 +29,28 @@ public class CreateVaultCommand : BaseCommand
 
     /// <summary>The personal content key and one per project, each wrapped by the vault key.</summary>
     public List<ContentKeyInput>? ContentKeys { get; set; }
+
+    /// <summary>
+    ///     The devices of the vault's previous remote, when the calling device moves the vault here (UC-55 step 2), whose
+    ///     public keys still check the history entries and comments they signed there; none for a vault made here.
+    /// </summary>
+    public List<FormerDeviceInput>? FormerDevices { get; set; }
+}
+
+/// <summary>A device of the vault's previous remote, as the device moving the vault carries it (UC-55 step 2).</summary>
+public class FormerDeviceInput
+{
+    /// <summary>Its identifier on the previous remote, a UUID.</summary>
+    public string? Id { get; set; }
+
+    /// <summary><c>Full</c> or <c>Agent</c>.</summary>
+    public string? Kind { get; set; }
+
+    /// <summary>Its name there; none for a device the previous remote no longer listed.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Its Ed25519 public key, in base64.</summary>
+    public string? SigningPublicKey { get; set; }
 }
 
 /// <summary>An envelope as the device sends it: the wrapped vault key and the Argon2id derivation's salt and limits.</summary>

@@ -26,6 +26,7 @@ public static class QueryServiceCollectionExtensions
         services.AddScoped<IQueryHandlerAsync<CheckInvitationQuery, CheckInvitationQueryOutput>, CheckInvitationQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetAccountQuery, AccountQueryOutput>, GetAccountQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetVaultQuery, VaultQueryOutput>, GetVaultQueryHandler>();
+        services.AddScoped<IQueryHandlerAsync<GetVaultMoveQuery, VaultMoveQueryOutput>, GetVaultMoveQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetContentKeysQuery, ContentKeysQueryOutput>, GetContentKeysQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetPairingQuery, PairingQueryOutput>, GetPairingQueryHandler>();
         services.AddScoped<IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>, GetDevicesQueryHandler>();

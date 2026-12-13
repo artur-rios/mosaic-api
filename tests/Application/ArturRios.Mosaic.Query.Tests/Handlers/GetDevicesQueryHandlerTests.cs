@@ -17,9 +17,10 @@ public class GetDevicesQueryHandlerTests
     private readonly AsyncFakeRepository<Device, long> _devices = new();
     private readonly AsyncFakeRepository<PendingKeyReplacement, long> _pending = new();
     private readonly AsyncFakeRepository<Item, long> _items = new();
+    private readonly AsyncFakeRepository<FormerDevice, long> _former = new();
     private long _nextDeviceId = 1;
 
-    private GetDevicesQueryHandler Handler() => new(_devices, _pending, _items);
+    private GetDevicesQueryHandler Handler() => new(_devices, _pending, _items, _former);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -311,5 +312,55 @@ public class GetDevicesQueryHandlerTests
         Assert.Equal(removed.PublicId, signer.Id);
         Assert.Equal("Agent", signer.Kind);
         Assert.Equal(number, signer.RemovedAtRevision);
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultMovedHereWithFormerDevices_WhenADeviceListsTheDevices_ThenTheAccountsFormerDevicesComeWithTheirKeys()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        account.Id = 5;
+        var other = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        other.Id = 6;
+        var agent = await DeviceAsync(account, "Agent", s_now.AddDays(-1), DeviceKind.Agent);
+        var laptop = Guid.Parse("00000000-0000-4000-8000-000000000002");
+        var removed = Guid.Parse("00000000-0000-4000-8000-000000000001");
+        await _former.CreateAsync(new FormerDevice
+        {
+            Account = account,
+            AccountId = account.Id,
+            PublicId = laptop,
+            Kind = DeviceKind.Full,
+            Name = "Laptop",
+            SigningPublicKey = Key(8)
+        }, Token);
+        await _former.CreateAsync(new FormerDevice
+        {
+            Account = account,
+            AccountId = account.Id,
+            PublicId = removed,
+            Kind = DeviceKind.Agent,
+            SigningPublicKey = Key(9)
+        }, Token);
+        await _former.CreateAsync(new FormerDevice
+        {
+            Account = other,
+            AccountId = other.Id,
+            PublicId = Guid.NewGuid(),
+            Kind = DeviceKind.Full,
+            SigningPublicKey = Key(7)
+        }, Token);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(agent), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        var former = output.Data!.FormerDevices;
+        Assert.Equal([removed, laptop], former.Select(x => x.Id));
+        Assert.Equal(["Agent", "Full"], former.Select(x => x.Kind));
+        Assert.Equal([null, "Laptop"], former.Select(x => x.Name));
+        Assert.Equal([Convert.ToBase64String(Key(9)), Convert.ToBase64String(Key(8))],
+            former.Select(x => x.SigningPublicKey));
     }
 }

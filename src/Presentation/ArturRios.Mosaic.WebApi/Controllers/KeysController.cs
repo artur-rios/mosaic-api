@@ -5,6 +5,7 @@ using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.WebApi.Filters;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
@@ -62,6 +63,7 @@ public class KeysController(CommandMediator commands, QueryMediator queries) : C
     ///     the account holds another key under the identifier, which stays; 413 for a body over
     ///     <see cref="MaximumBodyBytes" />; 503 when it cannot be stored now.
     /// </summary>
+    [RefusedOnceMoved]
     [HttpPut]
     [Route("{id}")]
     [RequestSizeLimit(MaximumBodyBytes)]

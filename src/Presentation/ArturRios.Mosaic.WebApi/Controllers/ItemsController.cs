@@ -6,6 +6,7 @@ using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.WebApi.Filters;
 using ArturRios.Mosaic.WebApi.Security;
 using ArturRios.Output;
 using ArturRios.Util.WebApi.AspNetCore;
@@ -48,6 +49,7 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
     ///     The server's request size limit is lifted here: the item limit and the quota bound the body instead, counted
     ///     while it is written to the storage volume.
     /// </remarks>
+    [RefusedOnceMoved]
     [HttpPut]
     [Route("{id:guid}")]
     [DisableRequestSizeLimit]
@@ -101,6 +103,7 @@ public class ItemsController(CommandMediator commands, QueryMediator queries) : 
     ///     (AF-02) and one deleted already included; 409 with <c>{ currentRevision }</c> when it is not in the Trash, a
     ///     restoring on another device having arrived first; 503 when it cannot be deleted now, with nothing changed.
     /// </summary>
+    [RefusedOnceMoved]
     [HttpDelete]
     [Route("{id:guid}")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

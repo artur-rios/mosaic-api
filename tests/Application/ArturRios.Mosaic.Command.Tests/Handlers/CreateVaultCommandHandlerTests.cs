@@ -16,6 +16,7 @@ public class CreateVaultCommandHandlerTests
     private readonly SignInTestBed _bed = new();
     private readonly AsyncFakeRepository<VaultEnvelope, long> _envelopes = new();
     private readonly AsyncFakeRepository<ContentKey, long> _contentKeys = new();
+    private readonly AsyncFakeRepository<FormerDevice, long> _formerDevices = new();
     private readonly RecordingUnitOfWork _unitOfWork = new();
     private readonly Account _account;
     private readonly Account _otherAccount;
@@ -38,7 +39,7 @@ public class CreateVaultCommandHandlerTests
 
     private CreateVaultCommandHandler Handler(IAsyncRepository<VaultEnvelope, long>? envelopes = null,
         IAsyncRepository<ContentKey, long>? contentKeys = null) =>
-        new(_bed.Accounts, envelopes ?? _envelopes, contentKeys ?? _contentKeys, _unitOfWork, _bed.Clock,
+        new(_bed.Accounts, envelopes ?? _envelopes, contentKeys ?? _contentKeys, _formerDevices, _unitOfWork, _bed.Clock,
             _bed.Logger<CreateVaultCommandHandler>());
 
     private static CreateVaultCommand Command(Account account, Action<CreateVaultCommand>? change = null) =>
@@ -224,5 +225,49 @@ public class CreateVaultCommandHandlerTests
         // Assert
         Assert.Equal([VaultMessages.VaultExists], output.Errors);
         Assert.True(_unitOfWork.RolledBack);
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultMovedHere_WhenItIsCreatedWithThePreviousRemotesDevices_ThenTheyAreStoredAsFormerDevices()
+    {
+        // Arrange
+        var laptop = Guid.NewGuid();
+        var removed = Guid.NewGuid();
+        var command = Command(_account, x => x.FormerDevices =
+        [
+            VaultCommands.FormerDevice(laptop, "Laptop", fill: 21),
+            VaultCommands.FormerDevice(removed, null, "Agent", 22)
+        ]);
+
+        // Act
+        var output = await Handler().HandleAsync(command, Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        var former = _formerDevices.Query().OrderBy(x => x.Name == null).ToList();
+        Assert.Equal([laptop, removed], former.Select(x => x.PublicId));
+        Assert.Equal(["Laptop", null], former.Select(x => x.Name));
+        Assert.Equal([DeviceKind.Full, DeviceKind.Agent], former.Select(x => x.Kind));
+        Assert.Equal(Convert.FromBase64String(VaultCommands.Bytes(32, 22)), former[1].SigningPublicKey);
+        Assert.All(former, x => Assert.Equal(_account.Id, x.AccountId));
+        Assert.Equal(1, _unitOfWork.Transactions);
+    }
+
+    [UnitFact]
+    public async Task GivenAFormerDeviceThatIsADeviceOfThisAccount_WhenTheVaultIsCreated_ThenItIsRefusedAndNothingIsStored()
+    {
+        // Arrange
+        var device = new Device { Id = 40, PublicId = Guid.NewGuid(), Account = _account, AccountId = _account.Id };
+        _account.Devices.Add(device);
+        var command = Command(_account, x => x.FormerDevices = [VaultCommands.FormerDevice(device.PublicId)]);
+
+        // Act
+        var output = await Handler().HandleAsync(command, Token);
+
+        // Assert
+        Assert.Equal([VaultMessages.FormerDeviceIsListed], output.Errors);
+        Assert.Empty(_envelopes.Query());
+        Assert.Empty(_formerDevices.Query());
+        Assert.Equal(0, _unitOfWork.Transactions);
     }
 }

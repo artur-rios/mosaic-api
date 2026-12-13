@@ -21,6 +21,28 @@ public class DevicesQueryOutput : QueryOutput
     ///     still vouch for what they uploaded up to <see cref="RemovedSignerOutput.RemovedAtRevision" /> (UC-15 AF-08).
     /// </summary>
     public List<RemovedSignerOutput> RemovedSigners { get; init; } = [];
+
+    /// <summary>
+    ///     The devices of the vault's previous remote, when a device moved it here (UC-55 step 2), by identifier: their
+    ///     signatures still vouch for the history entries and comments they signed there, and for no item revision here.
+    /// </summary>
+    public List<FormerDeviceOutput> FormerDevices { get; init; } = [];
+}
+
+/// <summary>A device of the vault's previous remote, as the devices check its signatures (UC-55).</summary>
+public class FormerDeviceOutput
+{
+    /// <summary>Its identifier on the previous remote, which what it signed there names.</summary>
+    public Guid Id { get; init; }
+
+    /// <summary><c>Full</c> or <c>Agent</c>.</summary>
+    public string Kind { get; init; } = string.Empty;
+
+    /// <summary>Its name there; <see langword="null" /> when the previous remote no longer listed it.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Its Ed25519 public key, in base64.</summary>
+    public string SigningPublicKey { get; init; } = string.Empty;
 }
 
 /// <summary>A device whose session ended and that signed revisions still current, as the devices check them.</summary>

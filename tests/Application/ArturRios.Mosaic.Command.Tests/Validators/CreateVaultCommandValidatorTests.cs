@@ -1,6 +1,7 @@
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Tests.Support;
 using ArturRios.Mosaic.Command.Validators;
+using ArturRios.Mosaic.Domain.Moving;
 using ArturRios.Mosaic.Domain.Vault;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Util.Test.Attributes;
@@ -284,5 +285,81 @@ public class CreateVaultCommandValidatorTests
 
         // Assert
         Assert.Empty(errors);
+    }
+
+    [UnitFact]
+    public void GivenFormerDevicesOfThePreviousRemote_WhenValidated_ThenThereIsNoError()
+    {
+        // Arrange
+        var command = VaultCommands.Create(Guid.NewGuid(),
+            x => x.FormerDevices = [VaultCommands.FormerDevice(), VaultCommands.FormerDevice(name: null, kind: "Agent")]);
+
+        // Act
+        var errors = ErrorsOf(command);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    public static TheoryData<string> FormerDevicesNotCarried() => ["id", "kind", "name", "key"];
+
+    [UnitTheory]
+    [MemberData(nameof(FormerDevicesNotCarried))]
+    public void GivenAFormerDeviceThatIsNotOneMosaicCarries_WhenValidated_ThenItIsRefused(string how)
+    {
+        // Arrange
+        var device = VaultCommands.FormerDevice();
+        switch (how)
+        {
+            case "id":
+                device.Id = "not-a-uuid";
+                break;
+            case "kind":
+                device.Kind = "Phone";
+                break;
+            case "name":
+                device.Name = new string('a', 101);
+                break;
+            default:
+                device.SigningPublicKey = VaultCommands.Bytes(31, 4);
+                break;
+        }
+
+        var command = VaultCommands.Create(Guid.NewGuid(), x => x.FormerDevices = [device]);
+
+        // Act
+        var errors = ErrorsOf(command);
+
+        // Assert
+        Assert.Equal([VaultMessages.FormerDeviceInvalid], errors);
+    }
+
+    [UnitFact]
+    public void GivenTwoFormerDevicesWithOneIdentifier_WhenValidated_ThenItIsRefused()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        var command = VaultCommands.Create(Guid.NewGuid(),
+            x => x.FormerDevices = [VaultCommands.FormerDevice(id), VaultCommands.FormerDevice(id)]);
+
+        // Act
+        var errors = ErrorsOf(command);
+
+        // Assert
+        Assert.Equal([VaultMessages.FormerDeviceRepeated], errors);
+    }
+
+    [UnitFact]
+    public void GivenMoreFormerDevicesThanAVaultIsCreatedWith_WhenValidated_ThenItIsRefused()
+    {
+        // Arrange
+        var command = VaultCommands.Create(Guid.NewGuid(), x => x.FormerDevices =
+            [.. Enumerable.Range(0, FormerDeviceKey.MaximumCount + 1).Select(_ => VaultCommands.FormerDevice())]);
+
+        // Act
+        var errors = ErrorsOf(command);
+
+        // Assert
+        Assert.Equal([VaultMessages.TooManyFormerDevices], errors);
     }
 }

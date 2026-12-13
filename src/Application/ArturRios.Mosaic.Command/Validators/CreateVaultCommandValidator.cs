@@ -1,5 +1,7 @@
 using ArturRios.Mosaic.Command.Input;
+using ArturRios.Mosaic.Domain.Accounts;
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Domain.Moving;
 using ArturRios.Mosaic.Domain.Vault;
 using ArturRios.Mosaic.Shared.Messages;
 using FluentValidation;
@@ -37,7 +39,44 @@ public class CreateVaultCommandValidator : AbstractValidator<CreateVaultCommand>
             .WithMessage(VaultMessages.ContentKeyRepeated)
             .Must(keys => NewVault.HasOnePersonalKey(keys!.Select(key => ParseKind(key.Kind)!.Value)))
             .WithMessage(VaultMessages.PersonalKeyRequired);
+
+        // A vault moved here (UC-55 step 2): the previous remote's devices, each once.
+        RuleFor(x => x.FormerDevices)
+            .Cascade(CascadeMode.Stop)
+            .Must(devices => devices!.Count <= FormerDeviceKey.MaximumCount)
+            .WithMessage(VaultMessages.TooManyFormerDevices)
+            .Must(devices => devices!.All(device => TryRead(device, out _)))
+            .WithMessage(VaultMessages.FormerDeviceInvalid)
+            .Must(devices => devices!.Select(device => Guid.ParseExact(device.Id!, "D")).Distinct().Count() ==
+                             devices!.Count)
+            .WithMessage(VaultMessages.FormerDeviceRepeated)
+            .When(x => x.FormerDevices is not null);
     }
+
+    /// <summary>The former device <paramref name="input" /> holds, when it is one Mosaic carries.</summary>
+    public static bool TryRead(FormerDeviceInput? input, out FormerDeviceKey device)
+    {
+        device = new FormerDeviceKey(Guid.Empty, default, null, []);
+
+        if (input is null
+            || !Guid.TryParseExact(input.Id, "D", out var id)
+            || ParseDeviceKind(input.Kind) is not { } kind
+            || !TryDecode(input.SigningPublicKey, DeviceRegistration.PublicKeyLength, out var key))
+        {
+            return false;
+        }
+
+        device = new FormerDeviceKey(id, kind, input.Name, key);
+
+        return device.IsWithinBounds;
+    }
+
+    private static DeviceKind? ParseDeviceKind(string? text) => text switch
+    {
+        nameof(DeviceKind.Full) => DeviceKind.Full,
+        nameof(DeviceKind.Agent) => DeviceKind.Agent,
+        _ => null
+    };
 
     /// <summary>The envelope <paramref name="input" /> holds, when it is complete and within bounds.</summary>
     public static bool TryRead(VaultEnvelopeInput? input, out WrappedVaultKey key)
