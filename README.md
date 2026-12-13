@@ -76,7 +76,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
-| `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated |
+| `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated: its own, and those of other servers' web versions that move a vault here or follow one moved here (UC-55) |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
 | `MOSAIC_LOG_PATH` | No | `logs` | Rolling JSON log files, one per day |
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
@@ -198,6 +198,13 @@ A move never deletes the old copy: the vault, its items and its devices stay on 
 closed (UC-08). Moving back to a server account that still holds the old
 vault is therefore refused, as that account already has a vault (UC-55 AF-01), until that vault or that account is
 closed there.
+
+A web version reaches another server only during a move: moving the vault to it, going on with that move, or
+following a move made elsewhere. The browser lets it do so only when that server allows the web version's origin in
+`MOSAIC_CORS_ORIGINS`: a server that takes in vaults moved from another server's web version lists that web
+version's origin there (for example `https://mosaic.example.com,https://web.other-server.example`). Without it, the
+web version cannot tell the refusal from no answer, and says to allow its origin or to use the desktop app or the
+CLI, which reach any server.
 
 ## The calendar pass-through
 

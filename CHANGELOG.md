@@ -223,7 +223,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   without a vault 404, and an invalid target 400. It is accepted whatever the subscription. `GET /api/vault/move`
   answers the move to every device of the account, or 404. Once the vault is moved, `GET /api/changes`, uploads,
   permanent deletions, new content keys, a passphrase change and opening a pairing answer 410 with `data.moved`,
-  while the items, the envelopes and the content keys stay readable. Nothing of the vault is deleted.
+  while the items, the envelopes and the content keys stay readable. Nothing of the vault is deleted. A server that
+  takes in vaults moved by another server's web version lists that web version's origin in `MOSAIC_CORS_ORIGINS`.
 - `POST /api/vault` takes `formerDevices`, the devices of the remote a vault is moved from, each with its identifier,
   kind, name (or none) and signing key, at most 1000 and stored with the vault; an identifier of one of the account's
   own devices is 400. `GET /api/devices` answers them to every device as `formerDevices`, so the devices still check
