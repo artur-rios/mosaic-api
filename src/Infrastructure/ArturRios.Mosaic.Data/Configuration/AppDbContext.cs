@@ -39,6 +39,10 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
 
     public DbSet<Revision> Revisions { get; init; }
 
+    public DbSet<FormerDevice> FormerDevices { get; init; }
+
+    public DbSet<VaultMove> VaultMoves { get; init; }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -56,5 +60,7 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
         modelBuilder.Entity<PendingKeyReplacement>().Configure();
         modelBuilder.Entity<Item>().Configure();
         modelBuilder.Entity<Revision>().Configure();
+        modelBuilder.Entity<FormerDevice>().Configure();
+        modelBuilder.Entity<VaultMove>().Configure();
     }
 }

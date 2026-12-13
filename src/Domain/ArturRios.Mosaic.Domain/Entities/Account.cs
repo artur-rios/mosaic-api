@@ -64,6 +64,15 @@ public class Account : Entity<long>
     /// <summary>The vault's items, each with its current revision only (UC-15, FR-SY-12).</summary>
     public List<Item> Items { get; set; } = [];
 
+    /// <summary>
+    ///     The devices of the vault's previous remote, stored with the vault when a device moved it here (UC-55 step 2),
+    ///     whose signatures on history entries and comments the devices still check.
+    /// </summary>
+    public List<FormerDevice> FormerDevices { get; set; } = [];
+
+    /// <summary>Where a device moved the vault from here (UC-55 step 4); <see langword="null" /> while it was not moved.</summary>
+    public VaultMove? VaultMove { get; set; }
+
     /// <summary>A new account for the Heimdall identity <paramref name="heimdallIdentityId" /> (FR-AC-08).</summary>
     public static Account Open(Guid heimdallIdentityId, DateTimeOffset now) => new()
     {

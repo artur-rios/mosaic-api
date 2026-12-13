@@ -1,5 +1,6 @@
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Domain.Moving;
 using ArturRios.Mosaic.Domain.Vault;
 using ArturRios.Util.Test.Attributes;
 
@@ -172,5 +173,44 @@ public class NewVaultTests
 
         // Assert
         Assert.True(vault.IsWithinBounds);
+    }
+
+    private static FormerDeviceKey Former(Guid? id = null) =>
+        new(id ?? Guid.NewGuid(), DeviceKind.Full, "Laptop", Bytes(32));
+
+    [UnitFact]
+    public void GivenFormerDevicesWithinBounds_WhenChecked_ThenTheVaultIsWithinBounds()
+    {
+        // Act
+        var vault = new NewVault(Envelope(), Envelope(), [ContentKey()]) { FormerDevices = [Former(), Former()] };
+
+        // Assert
+        Assert.True(vault.IsWithinBounds);
+    }
+
+    [UnitFact]
+    public void GivenTwoFormerDevicesWithOneIdentifier_WhenChecked_ThenTheVaultIsOutOfBounds()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+
+        // Act
+        var vault = new NewVault(Envelope(), Envelope(), [ContentKey()]) { FormerDevices = [Former(id), Former(id)] };
+
+        // Assert
+        Assert.False(vault.IsWithinBounds);
+    }
+
+    [UnitFact]
+    public void GivenMoreFormerDevicesThanKept_WhenChecked_ThenTheVaultIsOutOfBounds()
+    {
+        // Act
+        var vault = new NewVault(Envelope(), Envelope(), [ContentKey()])
+        {
+            FormerDevices = [.. Enumerable.Range(0, FormerDeviceKey.MaximumCount + 1).Select(_ => Former())]
+        };
+
+        // Assert
+        Assert.False(vault.IsWithinBounds);
     }
 }
