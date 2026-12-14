@@ -35,6 +35,12 @@ public sealed class SyncHubLiveConnections(
     /// </summary>
     public const string VaultMoved = "VaultMoved";
 
+    /// <summary>
+    ///     The hub message every device of an account receives when its keys were replaced (§5.8, UC-59 step 6): the new
+    ///     vault key version, so it fetches its sealed keys and the content keys again.
+    /// </summary>
+    public const string KeysChanged = "KeysChanged";
+
     /// <summary>Why the devices were signed out: their account was closed (UC-08).</summary>
     public const string AccountClosed = "AccountClosed";
 
@@ -129,6 +135,20 @@ public sealed class SyncHubLiveConnections(
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             logger.LogWarning("Could not tell an account's devices its vault was moved ({Failure})",
+                exception.GetType().Name);
+        }
+    }
+
+    public async Task KeysChangedAsync(Guid accountId, int vaultKeyVersion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await hub.Clients.Group(SyncHub.AccountGroup(accountId))
+                .SendAsync(KeysChanged, new { vaultKeyVersion }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Could not tell an account's devices its keys were replaced ({Failure})",
                 exception.GetType().Name);
         }
     }

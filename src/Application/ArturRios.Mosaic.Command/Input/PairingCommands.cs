@@ -69,9 +69,15 @@ public class ApprovePairingCommand : BaseCommand
     public List<SealedKeyInput>? SealedKeys { get; set; }
 }
 
-/// <summary>A key sealed to the new device, as the approving device sends it.</summary>
+/// <summary>
+///     A key sealed to a device, as the approving device sends it (UC-11), or a key replacement (UC-59): the vault key for a
+///     full device, a project's content key for an agent device.
+/// </summary>
 public class SealedKeyInput
 {
+    /// <summary>In a vault key's replacement (UC-59), the device it is sealed to, by its identifier.</summary>
+    public string? DeviceId { get; set; }
+
     /// <summary>The project's content key it holds, for an agent device; none for the vault key.</summary>
     public string? ContentKeyId { get; set; }
 

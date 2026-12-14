@@ -7,6 +7,7 @@ using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Microsoft.Extensions.Time.Testing;
 
 namespace ArturRios.Mosaic.Query.Tests.Handlers;
 
@@ -18,9 +19,11 @@ public class GetDevicesQueryHandlerTests
     private readonly AsyncFakeRepository<PendingKeyReplacement, long> _pending = new();
     private readonly AsyncFakeRepository<Item, long> _items = new();
     private readonly AsyncFakeRepository<FormerDevice, long> _former = new();
+    private readonly AsyncFakeRepository<KeyReplacementClaim, long> _claims = new();
+    private readonly FakeTimeProvider _clock = new(s_now);
     private long _nextDeviceId = 1;
 
-    private GetDevicesQueryHandler Handler() => new(_devices, _pending, _items, _former);
+    private GetDevicesQueryHandler Handler() => new(_devices, _pending, _items, _former, _claims, _clock);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -192,6 +195,65 @@ public class GetDevicesQueryHandlerTests
         Assert.True(due.Due);
         Assert.False(due.VaultKey);
         Assert.Equal([keyId], due.ContentKeyIds);
+    }
+
+    [UnitFact]
+    public async Task GivenTheKeysOfARemovedFullDeviceAndOneReplacedAlready_WhenTheDevicesAreListed_ThenEachKeyIsDueOrRetiring()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var due = ProjectKey(account, Guid.NewGuid());
+        var replaced = ProjectKey(account, Guid.NewGuid());
+        replaced.ReplacedAt = s_now;
+        var retired = ProjectKey(account, Guid.NewGuid());
+        retired.ReplacedAt = s_now;
+        retired.Retire(s_now);
+        await _pending.CreateAsync(new PendingKeyReplacement { Account = account, DueSince = s_now }, Token);
+        foreach (var key in new[] { due, replaced, retired })
+        {
+            await _pending.CreateAsync(new PendingKeyReplacement { Account = account, ContentKey = key, DueSince = s_now },
+                Token);
+        }
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        var replacement = output.Data!.KeyReplacement!;
+        Assert.True(replacement.VaultKey);
+        Assert.Equal([due.PublicId], replacement.ContentKeyIds);
+        Assert.Equal([replaced.PublicId], replacement.RetiringKeyIds);
+        Assert.Null(replacement.Claim);
+    }
+
+    [UnitTheory]
+    [InlineData(1, true)]
+    [InlineData(3, false)]
+    public async Task GivenAFullDeviceReplacingTheKeys_WhenTheDevicesAreListed_ThenItsClaimShowsWhileItLasts(
+        int minutesLater, bool shown)
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-9));
+        var caller = await DeviceAsync(account, "Laptop", s_now.AddDays(-5));
+        var replacing = await DeviceAsync(account, "Desktop", s_now.AddDays(-4));
+        var claim = new KeyReplacementClaim { Account = account, AccountId = account.Id };
+        claim.GiveTo(replacing, s_now);
+        await _claims.CreateAsync(claim, Token);
+        _clock.Advance(TimeSpan.FromMinutes(minutesLater));
+
+        // Act
+        var output = await Handler().HandleAsync(Query(caller), Token);
+
+        // Assert
+        var held = output.Data!.KeyReplacement!.Claim;
+        Assert.Equal(shown, held is not null);
+        if (shown)
+        {
+            Assert.Equal(replacing.PublicId, held!.DeviceId);
+            Assert.Equal("Desktop", held.DeviceName);
+            Assert.Equal(s_now + KeyReplacementClaim.Lifetime, held.ExpiresAt);
+        }
     }
 
     /// <summary>Stores a revision of a new item signed by <paramref name="device" />, as an upload would.</summary>

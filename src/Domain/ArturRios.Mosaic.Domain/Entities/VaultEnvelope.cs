@@ -29,6 +29,13 @@ public class VaultEnvelope : Entity<long>
 
     public long MemLimit { get; set; }
 
+    /// <summary>
+    ///     The version of the vault key it holds: 1 for the vault's first key, one more at each key replacement (UC-59 step
+    ///     2, FR-VK-20). Both envelopes of an account hold the same one; a device that holds an older vault key reads the
+    ///     new one sealed to it.
+    /// </summary>
+    public int VaultKeyVersion { get; set; } = 1;
+
     /// <summary>When the envelope was stored or last replaced.</summary>
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -83,5 +90,18 @@ public class VaultEnvelope : Entity<long>
         OpsLimit = key.OpsLimit;
         MemLimit = key.MemLimit;
         UpdatedAt = now;
+    }
+
+    /// <summary>
+    ///     Replaces the envelope with <paramref name="key" />, which wraps the vault key of version
+    ///     <paramref name="vaultKeyVersion" /> (UC-59 step 2, FR-VK-20): a new vault key, wrapped with a fresh salt.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    ///     A part of <paramref name="key" /> is outside the bounds the server keeps; nothing changes.
+    /// </exception>
+    public void ReplaceVaultKey(WrappedVaultKey key, int vaultKeyVersion, DateTimeOffset now)
+    {
+        Replace(key, now);
+        VaultKeyVersion = vaultKeyVersion;
     }
 }

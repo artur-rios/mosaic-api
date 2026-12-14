@@ -43,6 +43,8 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
 
     public DbSet<VaultMove> VaultMoves { get; init; }
 
+    public DbSet<KeyReplacementClaim> KeyReplacementClaims { get; init; }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.UseSnakeCaseNamingConvention();
 
@@ -62,5 +64,6 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
         modelBuilder.Entity<Revision>().Configure();
         modelBuilder.Entity<FormerDevice>().Configure();
         modelBuilder.Entity<VaultMove>().Configure();
+        modelBuilder.Entity<KeyReplacementClaim>().Configure();
     }
 }

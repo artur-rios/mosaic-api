@@ -13,7 +13,9 @@ namespace ArturRios.Mosaic.Query.Handlers;
 /// <summary>
 ///     Returns the calling device's vault content keys (UC-10 step 3, FR-VK-15): every current key, wrapped by the vault
 ///     key, which the device unwraps once it has opened the passphrase envelope. A retired key (UC-59) encrypts no item
-///     and is left out.
+///     and is left out; a key a replacement stored names the key it replaces, so every device re-encrypts with it what the
+///     old one encrypts. With them, the vault key's version, which tells a device holding an older vault key to open the
+///     new one sealed to it.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -34,15 +36,18 @@ public class GetContentKeysQueryHandler(
     {
         var output = DataOutput<ContentKeysQueryOutput?>.New;
 
-        var accountId = await accounts.Query()
+        var account = await accounts.Query()
             .Where(x => x.PublicId == query.AccountId)
-            .Select(x => (long?)x.Id)
+            .Select(x => new { x.Id, Version = x.VaultEnvelopes.Select(envelope => (int?)envelope.VaultKeyVersion).Max() })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (accountId is not { } id)
+        if (account is null)
         {
             return output.WithError(AccountMessages.AccountNotFound);
         }
+
+        var id = account.Id;
+        var version = account.Version ?? 0;
 
         var sealedKeys = await grants.Query()
             .Where(x => x.Device.PublicId == query.DeviceId && x.Device.AccountId == id)
@@ -51,6 +56,9 @@ public class GetContentKeysQueryHandler(
                 x.Kind,
                 ContentKeyId = x.ContentKey == null ? (Guid?)null : x.ContentKey.PublicId,
                 ContentKeyKind = x.ContentKey == null ? (ContentKeyKind?)null : x.ContentKey.Kind,
+                Replaces = x.ContentKey == null || x.ContentKey.Replaces == null
+                    ? (Guid?)null
+                    : x.ContentKey.Replaces.PublicId,
                 x.SealedKey
             })
             .ToListAsync(cancellationToken);
@@ -62,20 +70,27 @@ public class GetContentKeysQueryHandler(
                 Kind = x.Kind.ToString(),
                 ContentKeyId = x.ContentKeyId,
                 ContentKeyKind = x.ContentKeyKind?.ToString(),
+                Replaces = x.Replaces,
                 SealedKey = Convert.ToBase64String(x.SealedKey)
             })
         ];
 
         if (query.DeviceKind != DeviceKind.Full)
         {
-            return output.WithData(new ContentKeysQueryOutput { SealedKeys = sealedOutputs })
+            return output.WithData(new ContentKeysQueryOutput { VaultKeyVersion = version, SealedKeys = sealedOutputs })
                 .WithMessage(VaultMessages.ContentKeysRead);
         }
 
         var keys = await contentKeys.Query()
             .Where(x => x.AccountId == id && x.RetiredAt == null)
             .OrderBy(x => x.PublicId)
-            .Select(x => new { x.PublicId, x.Kind, x.WrappedKey })
+            .Select(x => new
+            {
+                x.PublicId,
+                x.Kind,
+                x.WrappedKey,
+                Replaces = x.Replaces == null ? (Guid?)null : x.Replaces.PublicId
+            })
             .ToListAsync(cancellationToken);
 
         return output
@@ -85,9 +100,13 @@ public class GetContentKeysQueryHandler(
                 [
                     .. keys.Select(x => new ContentKeyOutput
                     {
-                        Id = x.PublicId, Kind = x.Kind.ToString(), WrappedKey = Convert.ToBase64String(x.WrappedKey)
+                        Id = x.PublicId,
+                        Kind = x.Kind.ToString(),
+                        WrappedKey = Convert.ToBase64String(x.WrappedKey),
+                        Replaces = x.Replaces
                     })
                 ],
+                VaultKeyVersion = version,
                 SealedKeys = sealedOutputs
             })
             .WithMessage(VaultMessages.ContentKeysRead);

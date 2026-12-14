@@ -15,6 +15,12 @@ public class VaultQueryOutput : QueryOutput
 
     /// <summary>The vault key wrapped by a key derived from the recovery key (UC-13).</summary>
     public VaultEnvelopeOutput RecoveryEnvelope { get; init; } = new();
+
+    /// <summary>
+    ///     The version of the vault key both envelopes hold (UC-59): 1 for the vault's first key, one more at each key
+    ///     replacement. A replacement names it, so of two only one is stored.
+    /// </summary>
+    public int VaultKeyVersion { get; init; }
 }
 
 /// <summary>An envelope as the device sent it: the wrapped vault key, in base64, and the derivation's salt and limits.</summary>

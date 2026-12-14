@@ -15,7 +15,7 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///     Lists the calling device's account's devices (UC-14 step 1, FR-DV-01, FR-DV-05): each device whose session has not
 ///     ended, with its name, platform, client, kind, an agent device's projects, sign-in date and last activity, the
 ///     calling device marked, and its public keys. With them, for a full device, the keys removed devices held that are
-///     due to be replaced (step 4).
+///     due to be replaced (step 4), and the device replacing them now, if any (UC-59).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -42,7 +42,9 @@ public class GetDevicesQueryHandler(
     IAsyncReadOnlyRepository<Device, long> devices,
     IAsyncReadOnlyRepository<PendingKeyReplacement, long> pending,
     IAsyncReadOnlyRepository<Item, long> items,
-    IAsyncReadOnlyRepository<FormerDevice, long> formerDevices)
+    IAsyncReadOnlyRepository<FormerDevice, long> formerDevices,
+    IAsyncReadOnlyRepository<KeyReplacementClaim, long> claims,
+    TimeProvider clock)
     : IQueryHandlerAsync<GetDevicesQuery, DevicesQueryOutput>
 {
     public async Task<DataOutput<DevicesQueryOutput?>> HandleAsync(GetDevicesQuery query,
@@ -94,7 +96,14 @@ public class GetDevicesQueryHandler(
                 .Where(x => x.Account.PublicId == query.AccountId)
                 .ToListAsync(cancellationToken);
 
-            keyReplacement = KeyReplacementOutput.Of(due);
+            // The replacement under way (UC-59), while its holder's claim lasts: the other full devices wait for it.
+            var now = clock.GetUtcNow();
+            var claim = await claims.Query()
+                .Where(x => x.Account.PublicId == query.AccountId && x.ExpiresAt > now)
+                .Select(x => new KeyReplacementClaimOutput(x.Device.PublicId, x.Device.Name, x.ExpiresAt))
+                .FirstOrDefaultAsync(cancellationToken);
+
+            keyReplacement = KeyReplacementOutput.Of(due, claim);
         }
 
         return DataOutput<DevicesQueryOutput?>.New

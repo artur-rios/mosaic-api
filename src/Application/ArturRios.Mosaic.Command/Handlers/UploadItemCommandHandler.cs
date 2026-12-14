@@ -98,9 +98,12 @@ public class UploadItemCommandHandler(
             return ItemTooLarge(command, allowance, announced);
         }
 
+        // A replaced key (UC-59) takes no new revision: the device re-encrypts with its successor, so the old key, once
+        // nothing it encrypts is left, is retired without a revision naming it arriving after the check.
         var key = await contentKeys.Query()
             .FirstOrDefaultAsync(x => x.AccountId == account.Id && x.PublicId == command.ContentKeyId
-                                                             && x.RetiredAt == null, CancellationToken.None);
+                                                             && x.RetiredAt == null && x.ReplacedAt == null,
+                CancellationToken.None);
 
         if (key is null)
         {

@@ -354,6 +354,22 @@ public class UploadItemCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAKeyAReplacementGaveASuccessor_WhenUploadingWithTheOldKey_ThenItIsRefusedAsUnknown()
+    {
+        // Arrange: the device re-encrypts with the successor (UC-59), so the old key can be retired.
+        var replaced = Key(ContentKeyKind.Project);
+        replaced.ReplacedAt = SignInTestBed.Now;
+
+        // Act
+        var output = await Handler().HandleAsync(Command(key: replaced), Token);
+
+        // Assert
+        Refused(output, ItemMessages.ContentKeyUnknown);
+        Assert.Empty(_storage.Contents);
+        NothingWasAnnounced();
+    }
+
+    [UnitFact]
     public async Task GivenAnAgentDevice_WhenItUploadsAnItemOfItsProject_ThenItIsStoredAndAgentsHoldingTheKeyAreTold()
     {
         // Arrange

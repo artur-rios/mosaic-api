@@ -30,5 +30,8 @@ internal static class VaultEnvelopeDbMap
         envelope.Property(x => x.OpsLimit).IsRequired();
         envelope.Property(x => x.MemLimit).IsRequired();
         envelope.Property(x => x.UpdatedAt).IsRequired();
+
+        // The vault key's version (UC-59): 1 until a key replacement stores a new vault key.
+        envelope.Property(x => x.VaultKeyVersion).IsRequired();
     }
 }

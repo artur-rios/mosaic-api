@@ -18,8 +18,8 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
 ///     The vault endpoints (System Requirements Document §5.3): creating the calling device's vault (UC-09), reading its
-///     envelopes to unlock it (UC-10) and replacing its passphrase envelope (UC-12). Replacing both envelopes (UC-59) joins
-///     it with its use case.
+///     envelopes to unlock it (UC-10), replacing its passphrase envelope (UC-12), and replacing its vault key, both envelopes
+///     with it, after a full device was removed (UC-59).
 /// </summary>
 /// <remarks>
 ///     The account is the one the device's access token names: the request carries nothing else that names one, so a
@@ -152,6 +152,57 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
             Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))
                 .ToString(CultureInfo.InvariantCulture);
         }
+
+        return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>The largest body a vault key's replacement takes: every content key twice wrapped, and the sealed keys.</summary>
+    public const int MaximumReplacementBodyBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    ///     <c>PUT /api/vault/envelopes</c> (UC-59 steps 2–3, FR-VK-19, FR-VK-20): replaces the vault key after a full device
+    ///     was removed, in one operation: <c>{ vaultKeyVersion, passphraseEnvelope, recoveryEnvelope, contentKeys,
+    ///     sealedKeys }</c>, the version replaced, both envelopes around the new vault key, every content key the vault keeps
+    ///     wrapped again by it, <c>{ id, kind, wrappedKey }</c>, with a successor <c>{ id, kind, wrappedKey, replaces }</c>
+    ///     for each key due, and the keys sealed to the remaining devices, <c>{ deviceId, contentKeyId, sealedKey }</c>: the
+    ///     new vault key to every full device, each successor to the agent devices that held the key it replaces. The
+    ///     calling device must hold the replacement's claim. 200 with <c>{ vaultKeyVersion }</c>, and the account's devices
+    ///     are told <c>KeysChanged</c>; 200 again for a try already stored; 400 when it is not one Mosaic makes; 401
+    ///     without a valid access token; 403 for an agent device; 404 when the account has no vault; 409 when the device
+    ///     does not hold the claim, the vault key is not due, the version changed, or the keys or devices changed since the
+    ///     device read them; 413 for a body over <see cref="MaximumReplacementBodyBytes" />; 503 when it cannot be stored
+    ///     now. Nothing changes unless it is stored whole.
+    /// </summary>
+    [RefusedOnceMoved]
+    [HttpPut]
+    [Route("envelopes")]
+    [RequestSizeLimit(MaximumReplacementBodyBytes)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<ReplaceVaultKeyCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<ReplaceVaultKeyCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<ReplaceVaultKeyCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<ReplaceVaultKeyCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<ReplaceVaultKeyCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<DataOutput<ReplaceVaultKeyCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ReplaceVaultKey([FromBody] ReplaceVaultKeyCommand? command)
+    {
+        if (Request.ContentLength > MaximumReplacementBodyBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                DataOutput<object?>.New.WithError(AuthController.BodyTooLarge));
+        }
+
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+        command ??= new ReplaceVaultKeyCommand();
+        command.AccountId = device.AccountId;
+        command.DeviceId = device.DeviceId;
+        command.DeviceKind = device.Kind;
+
+        // Not with the request's token: a replacement that has begun is stored or refused as one unit.
+        var output = await commands.ExecuteCommandAsync<ReplaceVaultKeyCommand, ReplaceVaultKeyCommandOutput>(command,
+            CancellationToken.None);
 
         return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
     }
