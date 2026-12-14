@@ -35,6 +35,8 @@ public class QueryServiceCollectionExtensionsTests
                                        && d.ImplementationType == typeof(GetVaultQueryHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<GetContentKeysQuery, ContentKeysQueryOutput>)
                                        && d.ImplementationType == typeof(GetContentKeysQueryHandler));
+        Assert.Contains(services, d => d.ServiceType == typeof(IQueryHandlerAsync<GetServerQuery, ServerQueryOutput>)
+                                       && d.ImplementationType == typeof(GetServerQueryHandler));
         Assert.Contains(services, d => d.ServiceType == typeof(IServiceHealthCheck)
                                        && d.ImplementationType == typeof(DatabaseHealthCheck));
         Assert.Contains(services, d => d.ServiceType == typeof(IExpiredTrashFinder)
