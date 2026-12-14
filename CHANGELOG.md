@@ -231,3 +231,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the history entries and comments they signed.
 - The migration `AddVaultMoves` adds the `vault_move` table (one per account) and the `former_device` table, both
   cascading from the account.
+- Replacing the keys after removing a device (UC-59). `PUT /api/keys/replacement-claim` claims the replacement
+  for a full device, or renews its claim, for two minutes (409 with the holder when another device holds it), and
+  `DELETE` releases it; `GET /api/devices` answers the claim in `keyReplacement.claim`. `PUT /api/vault/envelopes`
+  replaces the vault key after a full device was removed, in one transaction: both envelopes, every content key
+  wrapped again, a successor for each key due (`replaces`), the new vault key sealed to every remaining full device
+  and each successor to the agent devices that held the key it replaces. It names the vault key version it replaces:
+  of two replacements one is stored, the other is 409; the same one sent again is 200. A key made or a device signed
+  in meanwhile is 409, a seal to a removed or unknown device 400. `PUT /api/keys/{id}` with `replaces` stores the
+  successor of a key a removed agent device held, and `PUT /api/devices/{id}/keys` seals keys to one remaining device
+  (404 for a removed, ended, former or other account's device). `DELETE /api/keys/{id}` retires a replaced key once no
+  item kept, in the Trash included, is encrypted with it (409 while one is): its wrapped bytes are erased, the keys
+  sealed of it deleted, and it is no longer due. Each step needs the caller's claim (409 without it); agent devices
+  are 403, and the vault's devices are told `KeysChanged` on the sync hub with the new version.
+- `GET /api/keys` and `GET /api/vault` answer `vaultKeyVersion`, and each content key and sealed key the key it
+  `replaces`. `PUT /api/keys/{id}` takes `vaultKeyVersion`, and refuses a key wrapped by a vault key replaced since
+  (409); while another device holds the replacement's claim, a new project key is 409.
+
+### Changed
+
+- Removing a full device now records each content key the vault keeps as due with the vault key, and
+  `keyReplacement.contentKeyIds` lists the keys due without a successor in every case; `retiringKeyIds` lists those
+  with one that are not retired yet. Uploads, and opening an agent device's pairing, refuse a replaced key as unknown.
+- The migration `ReplaceKeys` adds the key's successor (`replaces_id`, `replaced_at`), the envelopes'
+  `vault_key_version` and the `key_replacement_claim` table, keeps one personal key that is not replaced, and records
+  each key of a vault whose full device was removed earlier as due with its vault key.
