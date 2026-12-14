@@ -197,6 +197,22 @@ history entry, a comment or a conflict copy included, as each is an item of its 
 A retired key's wrapped bytes are erased and the keys sealed of it deleted; its row stays for the tombstones that name
 it. The server keeps only an item's current revision, so no earlier revision is left encrypted with a retired key.
 
+## Changing an agent device's projects
+
+A full device changes an agent device's projects (UC-60). It gives a project with `PUT /api/devices/{id}/keys`: the
+project's current key sealed to the agent device alone, with no claim, as no key is replaced. The agent then reads
+the project's items with the rest of its feed, older ones too, as it reads it from the start again. It takes a project
+with `DELETE /api/devices/{id}/keys/{keyId}` (`{ deviceId, keyId, removed, keyReplacement }`): the key sealed to the
+device is deleted, with those of the keys it replaced, and the key is recorded as due, so the full device replaces it
+at once as after an agent device's removal, sealing the successor only to the devices that keep the project. From
+then on the server sends the agent none of the project's items and refuses its uploads to it (403). Both are saved
+under the replacement's claim for that moment, released in every case, so they never race a replacement: while
+another device holds it, the answer is 409 with the holder and nothing changes; a claim the caller already held stays
+held. A project already taken answers `removed: false`. An agent device keeps at least one project (409: the device
+is removed instead, UC-14); a key replaced meanwhile is 409, a full device named 400, an agent device calling 403, an
+unknown or removed device 404, and a failure partway 503 with nothing changed. The account's devices are told
+`KeysChanged`.
+
 ## Moving the vault
 
 A full device moves its account's vault to another remote (UC-55): another Mosaic server, a device of its own, and

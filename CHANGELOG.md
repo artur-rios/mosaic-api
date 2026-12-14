@@ -244,6 +244,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   item kept, in the Trash included, is encrypted with it (409 while one is): its wrapped bytes are erased, the keys
   sealed of it deleted, and it is no longer due. Each step needs the caller's claim (409 without it); agent devices
   are 403, and the vault's devices are told `KeysChanged` on the sync hub with the new version.
+- Changing an agent device's projects (UC-60). `PUT /api/devices/{id}/keys` also gives an agent device a project,
+  the project's current key sealed to it alone, without the replacement's claim (400 for a key that is not a
+  project's current one or a full device named, 403 from an agent device, 404 for an unknown or removed device, 409
+  while another device holds the claim, 503 when it fails partway). `DELETE /api/devices/{id}/keys/{keyId}` takes a
+  project away (`{ deviceId, keyId, removed, keyReplacement }`): the key sealed to the device goes, with those of the
+  keys it replaced, and the key is due, replaced at once by the full device; the server then sends the agent none of
+  its items and refuses its uploads to it (403). Its last project is 409 (remove the device instead), a key replaced
+  meanwhile 409, a project already taken `removed: false`. Both take the claim only for that moment and release it in
+  every case, failure included; the vault's devices are told `KeysChanged`.
 - `GET /api/keys` and `GET /api/vault` answer `vaultKeyVersion`, and each content key and sealed key the key it
   `replaces`. `PUT /api/keys/{id}` takes `vaultKeyVersion`, and refuses a key wrapped by a vault key replaced since
   (409); while another device holds the replacement's claim, a new project key is 409.
