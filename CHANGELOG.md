@@ -256,6 +256,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GET /api/keys` and `GET /api/vault` answer `vaultKeyVersion`, and each content key and sealed key the key it
   `replaces`. `PUT /api/keys/{id}` takes `vaultKeyVersion`, and refuses a key wrapped by a vault key replaced since
   (409); while another device holds the replacement's claim, a new project key is 409.
+- Reading the plans (UC-71): `GET /api/server`, anonymous and cacheable for five minutes, says whether the server
+  takes payments (`paymentsEnabled`) and, when it does, the plans `Sync`, `SyncPlus` and `SyncPro` with their storage
+  and item size in bytes and their monthly and yearly prices in US cents (before tax, `usdBeforeTax`) and Brazilian
+  centavos; without payments, no plans and the server's `limits` from `MOSAIC_QUOTA_ACCOUNT_BYTES` and
+  `MOSAIC_QUOTA_ITEM_BYTES` (`null` for no limit). The figures are one catalog in the server's code; Paddle is never
+  called, and its price identifiers are never shown.
 
 ### Changed
 

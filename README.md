@@ -19,6 +19,7 @@ The requirements, use cases and operations of the whole product live in
 | --- | --- | --- | --- |
 | `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
 | `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
+| `GET /api/server` | 8080 | Anyone | Whether the server takes payments, and its plans or its limits (UC-71); see [Plans](#plans) |
 | `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away, and `KeysChanged` when its keys are replaced. Browsers pass the token as `?access_token=` |
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
@@ -93,6 +94,37 @@ apps keep their changes on the device. Run a server that should sync now with pa
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
 Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses and feeds.
+
+## Plans
+
+`GET /api/server` tells the apps, and anyone else, what this server offers (UC-71). Its `data`:
+
+```json
+{
+  "paymentsEnabled": true,
+  "usdBeforeTax": true,
+  "plans": [
+    {
+      "plan": "Sync",
+      "storageBytes": 1073741824,
+      "itemBytes": 52428800,
+      "prices": [
+        { "period": "Monthly", "usdCents": 400, "brlCents": 1990 },
+        { "period": "Yearly", "usdCents": 4000, "brlCents": 19900 }
+      ]
+    }
+  ],
+  "limits": null
+}
+```
+
+With payments on, `plans` lists `Sync`, `SyncPlus` and `SyncPro` with the figures of the System Requirements
+Document's §4.9.1, kept in one catalog (`PlanCatalog` in the Domain project); sizes count in powers of 1024 (1 GB is
+1024³ bytes), as the apps show them, and US prices are before tax, which Paddle adds where it is due. With payments off,
+`plans` is empty and `limits` gives `quotaBytes` and `itemBytes` from `MOSAIC_QUOTA_ACCOUNT_BYTES` and
+`MOSAIC_QUOTA_ITEM_BYTES`, `null` for no limit. The answer is the configuration's: it reads no database, never calls
+Paddle and never shows Paddle's price identifiers. Caches may keep it five minutes. Like `/api/about`, it is not rate
+limited.
 
 ## Heimdall's Mosaic scope
 
