@@ -19,7 +19,7 @@ The requirements, use cases and operations of the whole product live in
 | --- | --- | --- | --- |
 | `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
 | `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
-| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away. Browsers pass the token as `?access_token=` |
+| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away, and `KeysChanged` when its keys are replaced. Browsers pass the token as `?access_token=` |
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
@@ -160,9 +160,9 @@ server runs as one instance.
 
 Removing a device (`DELETE /api/devices/{id}`, UC-14) ends its session and revokes the keys sealed to it, then tells
 its live connections `DeviceSignedOut` and closes them, from the same memory. The keys it held stay usable by
-whoever kept a copy until they are replaced (FR-VK-19, FR-VK-20), which comes with UC-59: until then the server
-records which keys are due in `pending_key_replacement` (never a key), and `GET /api/devices` tells every full device
-of the account. A device's last activity (`lastActiveAt`) is recorded when it renews its session and when it
+whoever kept a copy until they are replaced (FR-VK-19, FR-VK-20, UC-59): the server records which keys are due in
+`pending_key_replacement` (never a key), the vault key and each content key the vault keeps for a full device, its
+projects' keys for an agent device, and `GET /api/devices` tells every full device of the account. A device's last activity (`lastActiveAt`) is recorded when it renews its session and when it
 connects to the sync hub, at most once every five minutes, so it is right to within an access token's lifetime
 without a write per request.
 
@@ -173,6 +173,29 @@ current revision, with its signing key and `removedAtRevision`. The devices acce
 revisions numbered up to that bound and reject any after it (UC-15 AF-08), so an item it wrote last stays readable.
 A session that ended otherwise (signed out, found ended at renewal) records no number: the last current revision the
 device signed bounds it.
+
+## Replacing keys
+
+After a removal, a full device replaces the keys the removed device held (UC-59). One device does it at a time: it
+claims the replacement (`PUT /api/keys/replacement-claim`), holds the claim for two minutes and renews it while it
+works, and releases it at the end (`DELETE`); a claim left to expire is taken by the next full device that asks.
+`GET /api/devices` answers the claim to every full device, with the keys due (`contentKeyIds`, no successor yet) and
+those being retired (`retiringKeyIds`, a successor stored).
+
+After a full device's removal the device replaces the vault key with `PUT /api/vault/envelopes`: both envelopes,
+every content key wrapped again by the new vault key, a successor for each key due, and the new vault key sealed to
+every remaining full device and each successor to the agent devices that held the key it replaces. It is stored in
+one transaction over the vault key version the device read (`vault_key_version` on the envelopes), so of two
+replacements only one is stored; the devices then read the new version and their sealed keys with `GET /api/keys`,
+told `KeysChanged` on the sync hub. After an agent device's removal only its projects' keys are due: the device stores
+each successor with `PUT /api/keys/{id}` and `replaces`, and seals it to the other agent devices with
+`PUT /api/devices/{id}/keys`.
+
+A replaced key takes no upload: the devices re-encrypt with its successor what it encrypts, and the device
+replacing retires it with `DELETE /api/keys/{id}` once no item kept is encrypted with it, an item in the Trash, a
+history entry, a comment or a conflict copy included, as each is an item of its own; until then the answer is 409.
+A retired key's wrapped bytes are erased and the keys sealed of it deleted; its row stays for the tombstones that name
+it. The server keeps only an item's current revision, so no earlier revision is left encrypted with a retired key.
 
 ## Moving the vault
 

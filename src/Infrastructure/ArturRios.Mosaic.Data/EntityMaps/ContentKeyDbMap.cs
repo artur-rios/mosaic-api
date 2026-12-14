@@ -27,11 +27,22 @@ internal static class ContentKeyDbMap
 
         key.Property(x => x.Kind).IsRequired().HasConversion<string>().HasMaxLength(EnumLength);
 
-        // One personal key per account, retired ones aside (UC-10, UC-59): of two writers storing one at once, the
-        // second fails here, so a joining device never has to choose between two.
+        // One personal key per account, replaced and retired ones aside (UC-10, UC-59): of two writers storing one at
+        // once, the second fails here, so a joining device never has to choose between two. A key replacement marks the
+        // old personal key replaced before it stores its successor, in one transaction.
         key.HasIndex(x => x.AccountId, OnePersonalKeyIndex)
             .HasDatabaseName(OnePersonalKeyIndex)
             .IsUnique()
-            .HasFilter("kind = 'Personal' AND retired_at IS NULL");
+            .HasFilter("kind = 'Personal' AND retired_at IS NULL AND replaced_at IS NULL");
+
+        // A key has one successor at most (UC-59 step 3): of two replacements storing one at once, the second fails here.
+        // A retired key's row stays, so the successor keeps naming it; only closing the account deletes both.
+        key.HasOne(x => x.Replaces)
+            .WithMany()
+            .HasForeignKey(x => x.ReplacesId)
+            .OnDelete(DeleteBehavior.SetNull);
+        key.HasIndex(x => x.ReplacesId).IsUnique().HasFilter("replaces_id IS NOT NULL");
+        key.Ignore(x => x.IsLive);
+        key.Ignore(x => x.IsCurrent);
     }
 }

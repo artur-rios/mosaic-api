@@ -61,6 +61,9 @@ public class Account : Entity<long>
     /// </summary>
     public List<PendingKeyReplacement> PendingKeyReplacements { get; set; } = [];
 
+    /// <summary>The key replacement under way (UC-59): the device that claimed it; <see langword="null" /> while none is.</summary>
+    public KeyReplacementClaim? KeyReplacementClaim { get; set; }
+
     /// <summary>The vault's items, each with its current revision only (UC-15, FR-SY-12).</summary>
     public List<Item> Items { get; set; } = [];
 

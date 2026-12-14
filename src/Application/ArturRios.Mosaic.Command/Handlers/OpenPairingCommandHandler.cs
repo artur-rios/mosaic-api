@@ -91,7 +91,8 @@ public class OpenPairingCommandHandler(
             var ids = command.ContentKeyIds!.Select(id => Guid.ParseExact(id, "D")).ToList();
             projectKeys = await contentKeys.Query()
                 .Where(x => x.AccountId == caller.AccountId && ids.Contains(x.PublicId)
-                                                            && x.Kind == ContentKeyKind.Project && x.RetiredAt == null)
+                                                            && x.Kind == ContentKeyKind.Project && x.RetiredAt == null
+                                                            && x.ReplacedAt == null)
                 .ToListAsync(cancellationToken);
 
             if (projectKeys.Count != ids.Count)

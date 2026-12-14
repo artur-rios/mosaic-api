@@ -89,6 +89,7 @@ public class RemoveDeviceCommandHandler(
                 .Include(x => x.Session)
                 .Include(x => x.KeyGrants).ThenInclude(x => x.ContentKey)
                 .Include(x => x.Account).ThenInclude(x => x.PendingKeyReplacements).ThenInclude(x => x.ContentKey)
+                .Include(x => x.Account).ThenInclude(x => x.ContentKeys.Where(key => key.RetiredAt == null))
                 .FirstOrDefaultAsync(x => x.PublicId == command.RemovedDeviceId
                                           && x.Account.PublicId == command.AccountId, CancellationToken.None);
 
@@ -102,7 +103,8 @@ public class RemoveDeviceCommandHandler(
             var vaultExists = await envelopes.Query()
                 .AnyAsync(x => x.AccountId == device.AccountId, CancellationToken.None);
 
-            if (!device.Remove(clock.GetUtcNow(), vaultExists))
+            // A full device could open every content key the vault keeps (UC-59): each is due with the vault key.
+            if (!device.Remove(clock.GetUtcNow(), vaultExists, device.Account.ContentKeys))
             {
                 logger.LogInformation("A device was removed whose session had already ended");
 

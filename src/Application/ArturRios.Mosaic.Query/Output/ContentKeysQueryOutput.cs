@@ -9,6 +9,12 @@ namespace ArturRios.Mosaic.Query.Output;
 /// </summary>
 public class ContentKeysQueryOutput : QueryOutput
 {
+    /// <summary>
+    ///     The vault key's version (UC-59): 1 until a key replacement, one more at each; 0 when the account has no vault.
+    ///     A device that holds an older vault key opens the new one sealed to it.
+    /// </summary>
+    public int VaultKeyVersion { get; init; }
+
     /// <summary>Every current content key of the vault, sorted by identifier; none for an agent device.</summary>
     public List<ContentKeyOutput> ContentKeys { get; init; } = [];
 
@@ -31,6 +37,9 @@ public class SealedKeyGrantOutput
     /// <summary>The content key's kind, <c>Project</c> for an agent device's; none for the vault key.</summary>
     public string? ContentKeyKind { get; init; }
 
+    /// <summary>The content key this one replaces (UC-59), when a key replacement stored it; none otherwise.</summary>
+    public Guid? Replaces { get; init; }
+
     public string SealedKey { get; init; } = string.Empty;
 }
 
@@ -46,4 +55,10 @@ public class ContentKeyOutput
     public string Kind { get; init; } = string.Empty;
 
     public string WrappedKey { get; init; } = string.Empty;
+
+    /// <summary>
+    ///     The key this one replaces (UC-59 step 3), a key a removed device held, which stays until nothing uses it; none
+    ///     for a key made otherwise.
+    /// </summary>
+    public Guid? Replaces { get; init; }
 }

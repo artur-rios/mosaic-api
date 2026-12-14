@@ -45,6 +45,13 @@ public interface ILiveConnections
     ///     Never fails: a device that is not told finds the move at its next sync.
     /// </summary>
     Task VaultMovedAsync(Guid accountId, VaultMoveOutput move, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Tells every device of the account <paramref name="accountId" /> that its keys were replaced (UC-59 step 6):
+    ///     <c>KeysChanged</c>, with the new vault key version, so a device online fetches its sealed keys and the new
+    ///     content keys at once. Never fails: a device that is not told finds the new keys at its next sync.
+    /// </summary>
+    Task KeysChangedAsync(Guid accountId, int vaultKeyVersion, CancellationToken cancellationToken);
 }
 
 /// <summary>An item's new revision, as <c>ItemsChanged</c> announces it: its identifier and number, nothing more.</summary>

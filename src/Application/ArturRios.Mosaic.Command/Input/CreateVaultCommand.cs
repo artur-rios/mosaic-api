@@ -80,4 +80,10 @@ public class ContentKeyInput
 
     /// <summary>The content key, wrapped by the vault key on the device, in base64.</summary>
     public string? WrappedKey { get; set; }
+
+    /// <summary>
+    ///     In a key replacement (UC-59 step 3), the identifier of the key this one replaces, a key a removed device held;
+    ///     none for any other key.
+    /// </summary>
+    public string? Replaces { get; set; }
 }

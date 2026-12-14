@@ -3,13 +3,16 @@ using ArturRios.Data.Relational.Core.Repositories;
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Tests.Support;
+using ArturRios.Mosaic.Domain.Accounts;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Domain.Vault;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 
 namespace ArturRios.Mosaic.Command.Tests.Handlers;
 
@@ -20,6 +23,10 @@ public class CreateContentKeyCommandHandlerTests
     private readonly SignInTestBed _bed = new();
     private readonly AsyncFakeRepository<VaultEnvelope, long> _envelopes = new();
     private readonly AsyncFakeRepository<ContentKey, long> _contentKeys = new();
+    private readonly AsyncFakeRepository<KeyReplacementClaim, long> _claims = new();
+    private readonly AsyncFakeRepository<PendingKeyReplacement, long> _pending = new();
+    private readonly RecordingUnitOfWork _unitOfWork = new();
+    private readonly Mock<ILiveConnections> _live = new();
     private readonly Account _account;
     private readonly Account _otherAccount;
 
@@ -55,7 +62,61 @@ public class CreateContentKeyCommandHandlerTests
     }
 
     private CreateContentKeyCommandHandler Handler(IAsyncRepository<ContentKey, long>? contentKeys = null) =>
-        new(_bed.Accounts, _envelopes, contentKeys ?? _contentKeys, _bed.Logger<CreateContentKeyCommandHandler>());
+        new(_bed.Accounts, _envelopes, contentKeys ?? _contentKeys, _bed.Devices, _claims, _pending, _unitOfWork,
+            _live.Object, _bed.Clock, _bed.Logger<CreateContentKeyCommandHandler>());
+
+    private async Task<Device> SignInAsync(Account account, DeviceKind kind = DeviceKind.Full)
+    {
+        var key = new byte[DeviceRegistration.PublicKeyLength];
+        var client = kind == DeviceKind.Agent ? DeviceClient.Cli : DeviceClient.App;
+        var device = account.SignInDevice(new DeviceRegistration("Laptop", DevicePlatform.Linux, client, kind, key, key),
+            new RenewalGrant([1], SignInTestBed.Now.AddDays(30)), SignInTestBed.Now);
+        await _bed.Devices.CreateAsync(device, Token);
+
+        return device;
+    }
+
+    private async Task ClaimAsync(Device device)
+    {
+        var claim = new KeyReplacementClaim { Account = device.Account, AccountId = device.AccountId };
+        claim.GiveTo(device, SignInTestBed.Now);
+        await _claims.CreateAsync(claim, Token);
+    }
+
+    /// <summary>A project key of the account, stored, that a removed agent device held: due to be replaced.</summary>
+    private async Task<ContentKey> DueKeyAsync(Account account, bool vaultKeyToo = false)
+    {
+        var key = ContentKey.Of(account.Id,
+            new WrappedContentKey(Guid.NewGuid(), Convert.FromBase64String(VaultCommands.Bytes(73, 4)), ContentKeyKind.Project));
+        await _contentKeys.CreateAsync(key, Token);
+        await _pending.CreateAsync(new PendingKeyReplacement
+        {
+            Account = account,
+            AccountId = account.Id,
+            ContentKey = key,
+            ContentKeyId = key.Id,
+            DueSince = SignInTestBed.Now
+        }, Token);
+
+        if (vaultKeyToo)
+        {
+            await _pending.CreateAsync(new PendingKeyReplacement
+            {
+                Account = account,
+                AccountId = account.Id,
+                DueSince = SignInTestBed.Now
+            }, Token);
+        }
+
+        return key;
+    }
+
+    private static CreateContentKeyCommand Successor(Device device, ContentKey replaced, byte fill = 9) =>
+        VaultCommands.CreateKey(device.Account.PublicId, s_keyId, fill, command =>
+        {
+            command.DeviceId = device.PublicId;
+            command.Replaces = replaced.PublicId.ToString();
+        });
 
     private static CreateContentKeyCommand Command(Account account, byte fill = 9,
         Action<CreateContentKeyCommand>? change = null) =>
@@ -88,6 +149,134 @@ public class CreateContentKeyCommandHandlerTests
         Assert.Null(stored.RetiredAt);
         Assert.Equal(2, KeysOf(_account).Count);
         NothingSecretWasLogged(command);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAgentsKeyDueAndTheClaim_WhenItsSuccessorIsStored_ThenTheOldKeyIsReplacedAndTheDevicesAreTold()
+    {
+        // Arrange
+        await StoreVaultAsync(_account);
+        var device = await SignInAsync(_account);
+        await ClaimAsync(device);
+        var due = await DueKeyAsync(_account);
+
+        // Act
+        var output = await Handler().HandleAsync(Successor(device, due), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.True(output.Data!.Created);
+        var successor = Assert.Single(KeysOf(_account), x => x.PublicId == s_keyId);
+        Assert.Equal(due.Id, successor.ReplacesId);
+        Assert.True(successor.IsCurrent);
+        Assert.Equal(SignInTestBed.Now, due.ReplacedAt);
+        Assert.True(due.IsLive);
+        Assert.False(_unitOfWork.RolledBack);
+        _live.Verify(x => x.KeysChangedAsync(_account.PublicId, 1, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenASuccessorStoredBefore_WhenItIsSentAgain_ThenItAnswersStoredAndChangesNothing()
+    {
+        // Arrange
+        await StoreVaultAsync(_account);
+        var device = await SignInAsync(_account);
+        await ClaimAsync(device);
+        var due = await DueKeyAsync(_account);
+        await Handler().HandleAsync(Successor(device, due), Token);
+
+        // Act
+        var output = await Handler().HandleAsync(Successor(device, due), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.False(output.Data!.Created);
+        Assert.Single(KeysOf(_account), x => x.PublicId == s_keyId);
+    }
+
+    [UnitFact]
+    public async Task GivenNoClaim_WhenASuccessorIsStored_ThenItIsRefusedAndNothingChanges()
+    {
+        // Arrange
+        await StoreVaultAsync(_account);
+        var device = await SignInAsync(_account);
+        var due = await DueKeyAsync(_account);
+
+        // Act
+        var output = await Handler().HandleAsync(Successor(device, due), Token);
+
+        // Assert
+        Assert.Equal([VaultMessages.KeyReplacementNotClaimed], output.Errors);
+        Assert.Null(due.ReplacedAt);
+        Assert.DoesNotContain(KeysOf(_account), x => x.PublicId == s_keyId);
+    }
+
+    [UnitTheory]
+    [InlineData("not-due")]
+    [InlineData("replaced")]
+    [InlineData("vault-key-due")]
+    [InlineData("unknown")]
+    public async Task GivenAKeyThatIsNotOneToReplaceAlone_WhenASuccessorIsStored_ThenTheKeyIsNotDue(string which)
+    {
+        // Arrange
+        await StoreVaultAsync(_account);
+        var device = await SignInAsync(_account);
+        await ClaimAsync(device);
+        var key = await DueKeyAsync(_account, vaultKeyToo: which == "vault-key-due");
+        switch (which)
+        {
+            case "not-due":
+                await _pending.DeleteAsync(_pending.Query().Single(x => x.ContentKeyId == key.Id), Token);
+                break;
+            case "replaced":
+                key.ReplacedAt = SignInTestBed.Now;
+                break;
+            case "unknown":
+                key = ContentKey.Of(_account.Id, new WrappedContentKey(Guid.NewGuid(), [1], ContentKeyKind.Project));
+                break;
+        }
+
+        // Act
+        var output = await Handler().HandleAsync(Successor(device, key), Token);
+
+        // Assert
+        Assert.Equal([VaultMessages.ContentKeyNotDue], output.Errors);
+        Assert.DoesNotContain(KeysOf(_account), x => x.PublicId == s_keyId);
+    }
+
+    [UnitFact]
+    public async Task GivenAnotherDeviceReplacingTheKeys_WhenAProjectsKeyIsStored_ThenItWaitsForTheReplacement()
+    {
+        // Arrange
+        await StoreVaultAsync(_account);
+        var replacing = await SignInAsync(_account);
+        var device = await SignInAsync(_account);
+        await ClaimAsync(replacing);
+
+        // Act
+        var output = await Handler().HandleAsync(Command(_account, change: x => x.DeviceId = device.PublicId), Token);
+
+        // Assert
+        Assert.Equal([VaultMessages.KeyReplacementHeldElsewhere], output.Errors);
+        Assert.DoesNotContain(KeysOf(_account), x => x.PublicId == s_keyId);
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultKeyReplacedSince_WhenAKeyWrappedByTheOldOneIsStored_ThenTheVersionChanged()
+    {
+        // Arrange
+        await StoreVaultAsync(_account);
+        foreach (var envelope in _envelopes.Query())
+        {
+            envelope.VaultKeyVersion = 2;
+        }
+
+        // Act
+        var output = await Handler().HandleAsync(Command(_account, change: x => x.VaultKeyVersion = 1), Token);
+
+        // Assert
+        Assert.Equal([VaultMessages.VaultKeyVersionChanged], output.Errors);
+        Assert.DoesNotContain(KeysOf(_account), x => x.PublicId == s_keyId);
     }
 
     [UnitFact]

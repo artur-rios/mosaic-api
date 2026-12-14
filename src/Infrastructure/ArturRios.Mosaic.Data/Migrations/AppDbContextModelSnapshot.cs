@@ -105,6 +105,14 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("public_id");
 
+                    b.Property<DateTimeOffset?>("ReplacedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("replaced_at");
+
+                    b.Property<long?>("ReplacesId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("replaces_id");
+
                     b.Property<DateTimeOffset?>("RetiredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("retired_at");
@@ -118,6 +126,11 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_content_key");
 
+                    b.HasIndex("ReplacesId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_content_key_replaces_id")
+                        .HasFilter("replaces_id IS NOT NULL");
+
                     b.HasIndex("AccountId", "PublicId")
                         .IsUnique()
                         .HasDatabaseName("ix_content_key_account_id_public_id");
@@ -125,7 +138,7 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.HasIndex(new[] { "AccountId" }, "ix_content_key_account_id_personal")
                         .IsUnique()
                         .HasDatabaseName("ix_content_key_account_id_personal")
-                        .HasFilter("kind = 'Personal' AND retired_at IS NULL");
+                        .HasFilter("kind = 'Personal' AND retired_at IS NULL AND replaced_at IS NULL");
 
                     b.ToTable("content_key", (string)null);
                 });
@@ -412,6 +425,42 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasFilter("trashed_at IS NOT NULL");
 
                     b.ToTable("item", (string)null);
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.KeyReplacementClaim", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("DeviceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_key_replacement_claim");
+
+                    b.HasIndex("AccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_key_replacement_claim_account_id");
+
+                    b.HasIndex("DeviceId")
+                        .HasDatabaseName("ix_key_replacement_claim_device_id");
+
+                    b.ToTable("key_replacement_claim", (string)null);
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PaddleNotification", b =>
@@ -732,6 +781,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<int>("VaultKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("vault_key_version");
+
                     b.Property<byte[]>("WrappedKey")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -804,7 +857,15 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_content_key_account_account_id");
 
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.ContentKey", "Replaces")
+                        .WithMany()
+                        .HasForeignKey("ReplacesId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_content_key_content_key_replaces_id");
+
                     b.Navigation("Account");
+
+                    b.Navigation("Replaces");
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Device", b =>
@@ -882,6 +943,27 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Account");
 
                     b.Navigation("ContentKey");
+                });
+
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.KeyReplacementClaim", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithOne("KeyReplacementClaim")
+                        .HasForeignKey("ArturRios.Mosaic.Domain.Entities.KeyReplacementClaim", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_key_replacement_claim_account_account_id");
+
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_key_replacement_claim_device_device_id");
+
+                    b.Navigation("Account");
+
+                    b.Navigation("Device");
                 });
 
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Pairing", b =>
@@ -1008,6 +1090,8 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("FormerDevices");
 
                     b.Navigation("Items");
+
+                    b.Navigation("KeyReplacementClaim");
 
                     b.Navigation("Pairings");
 

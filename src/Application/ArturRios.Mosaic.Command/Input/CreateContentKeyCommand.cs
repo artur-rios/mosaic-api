@@ -29,4 +29,19 @@ public class CreateContentKeyCommand : BaseCommand
 
     /// <summary>The content key, wrapped by the vault key on the device, in base64.</summary>
     public string? WrappedKey { get; set; }
+
+    /// <summary>
+    ///     In a key replacement (UC-59 step 3), the identifier of the project key due that this one replaces, a key a
+    ///     removed agent device held; the calling device must hold the replacement's claim. None for a new project's key.
+    /// </summary>
+    public string? Replaces { get; set; }
+
+    /// <summary>
+    ///     The version of the vault key that wraps it, as the device holds it (UC-59): a key wrapped by a vault key replaced
+    ///     since would open on no device, and is refused. None from a device that does not send it.
+    /// </summary>
+    public int? VaultKeyVersion { get; set; }
+
+    /// <summary>The calling device, from its access token: a key replacement's keys are stored by its claim's holder.</summary>
+    public Guid DeviceId { get; set; }
 }

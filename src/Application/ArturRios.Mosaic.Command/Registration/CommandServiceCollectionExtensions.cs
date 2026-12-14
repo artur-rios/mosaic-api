@@ -68,6 +68,13 @@ public static class CommandServiceCollectionExtensions
             UploadItemCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<DeleteItemCommand, DeleteItemCommandOutput>,
             DeleteItemCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ClaimKeyReplacementCommand, ClaimKeyReplacementCommandOutput>,
+            ClaimKeyReplacementCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ReplaceVaultKeyCommand, ReplaceVaultKeyCommandOutput>,
+            ReplaceVaultKeyCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<SealKeysCommand, SealKeysCommandOutput>, SealKeysCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<RetireContentKeyCommand, RetireContentKeyCommandOutput>,
+            RetireContentKeyCommandHandler>();
         services.AddScoped<IItemDeleter, ItemDeleter>();
         services.AddScoped<DeviceActivity>();
 

@@ -58,7 +58,12 @@ public class GetVaultQueryHandler(
         }
 
         return output
-            .WithData(new VaultQueryOutput { PassphraseEnvelope = Envelope(passphrase), RecoveryEnvelope = Envelope(recovery) })
+            .WithData(new VaultQueryOutput
+            {
+                PassphraseEnvelope = Envelope(passphrase),
+                RecoveryEnvelope = Envelope(recovery),
+                VaultKeyVersion = passphrase.VaultKeyVersion
+            })
             .WithMessage(VaultMessages.VaultRead);
     }
 

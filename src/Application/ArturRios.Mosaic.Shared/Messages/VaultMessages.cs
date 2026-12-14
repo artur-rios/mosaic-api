@@ -64,4 +64,32 @@ public static class VaultMessages
         "Only a project's content key is created on its own: the personal key comes with the vault.";
     public const string ContentKeyTaken = "The vault already has another content key with this identifier.";
     public const string ContentKeyUnavailable = "The content key cannot be stored right now. Try again later.";
+
+    // UC-59: replacing the keys a removed device held (FR-VK-19 to FR-VK-21).
+    public const string KeyReplacementClaimed = "The key replacement is this device's until it expires: renew it while working.";
+    public const string KeyReplacementHeldElsewhere =
+        "Another device of the account is replacing the vault's keys. Wait until it is done.";
+    public const string KeyReplacementReleased = "The key replacement is no longer this device's.";
+    public const string KeyReplacementNotClaimed =
+        "Claim the key replacement first: only the device replacing the keys stores, seals or retires them.";
+    public const string AgentDeviceCannotReplaceKeys = "An agent device cannot replace the vault's keys. Use a full device.";
+    public const string KeyReplacementUnavailable = "The keys cannot be replaced right now. Nothing changed. Try again later.";
+    public const string KeyReplacementInvalid = "The key replacement is not one Mosaic makes.";
+    public const string VaultKeyReplaced = "The vault key is replaced, and the keys are sealed to the remaining devices.";
+    public const string VaultKeyAlreadyReplaced = "The vault key was already replaced with this one.";
+    public const string VaultKeyVersionChanged =
+        "The vault key was replaced meanwhile by another device. Nothing changed: read the keys again.";
+    public const string ContentKeysChanged =
+        "The vault's content keys changed meanwhile. Nothing changed: read them again and wrap every one.";
+    public const string VaultKeyNotDue =
+        "The vault key is not due to be replaced: no full device was removed. Replace the content keys due instead.";
+    public const string ContentKeyNotDue = "That content key is not due to be replaced, or has a successor already.";
+    public const string SealedKeysInvalid =
+        "A sealed key is not one Mosaic makes, or is for a device that may not hold it.";
+    public const string KeysSealed = "The keys are sealed to the device.";
+    public const string ContentKeyRetired = "The content key is retired: the server no longer keeps it.";
+    public const string ContentKeyNotFound = "The vault has no such content key.";
+    public const string ContentKeyNotReplaced = "Only a content key that has a successor is retired.";
+    public const string ContentKeyInUse =
+        "The content key still encrypts an item the vault keeps: re-encrypt it with its successor first.";
 }

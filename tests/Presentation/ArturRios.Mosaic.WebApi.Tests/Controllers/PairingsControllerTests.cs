@@ -777,6 +777,9 @@ public class PairingsControllerTests(FunctionalFixture fixture) : FunctionalTest
         public Task VaultMovedAsync(Guid accountId, VaultMoveOutput move, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public Task KeysChangedAsync(Guid accountId, int vaultKeyVersion, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task PairingRequestedAsync(Guid deviceId, Guid pairingId, CancellationToken cancellationToken)
         {
             lock (_requested)

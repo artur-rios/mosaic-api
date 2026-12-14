@@ -70,6 +70,12 @@ internal static class AccountDbMap
             .HasForeignKey(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // The key replacement under way (UC-59), one per account, goes with it too.
+        account.HasOne(x => x.KeyReplacementClaim)
+            .WithOne(x => x.Account)
+            .HasForeignKey<KeyReplacementClaim>(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         account.HasOne(x => x.VaultMove)
             .WithOne(x => x.Account)
             .HasForeignKey<VaultMove>(x => x.AccountId)

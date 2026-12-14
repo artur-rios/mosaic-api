@@ -181,4 +181,69 @@ public class DeviceTests
         // Assert
         Assert.Null(device.RemovedAtRevision);
     }
+
+    [UnitFact]
+    public void GivenAFullDeviceAndTheKeysTheVaultKeeps_WhenRemoved_ThenTheVaultKeyAndEachKeptKeyAreDue()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_signedInAt);
+        var device = SignedIn(account);
+        var kept = ProjectKey(account, 21);
+        var retired = ProjectKey(account, 22);
+        retired.ReplacedAt = s_signedInAt;
+        retired.Retire(s_signedInAt);
+        account.PendingKeyReplacements.Add(new PendingKeyReplacement
+        {
+            Account = account,
+            ContentKey = kept,
+            ContentKeyId = kept.Id,
+            DueSince = s_signedInAt
+        });
+        var personal = ProjectKey(account, 23);
+
+        // Act
+        device.Remove(s_now, vaultExists: true, liveKeys: [kept, retired, personal]);
+
+        // Assert
+        Assert.Single(account.PendingKeyReplacements, x => x.IsVaultKey);
+        Assert.Equal([21L, 23L], account.PendingKeyReplacements.Where(x => !x.IsVaultKey).Select(x => x.ContentKeyId ?? 0).Order());
+        Assert.Equal(s_signedInAt, account.PendingKeyReplacements.Single(x => x.ContentKeyId == 21).DueSince);
+        Assert.Equal(s_now, account.PendingKeyReplacements.Single(x => x.ContentKeyId == 23).DueSince);
+    }
+
+    [UnitFact]
+    public void GivenAKeyWithoutASuccessor_WhenRetired_ThenItIsRefusedAndKept()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_signedInAt);
+        var key = ProjectKey(account, 31);
+        key.WrappedKey = [1, 2, 3];
+
+        // Act
+        var refused = Assert.Throws<InvalidOperationException>(() => key.Retire(s_now));
+
+        // Assert
+        Assert.NotNull(refused);
+        Assert.True(key.IsCurrent);
+        Assert.Equal([1, 2, 3], key.WrappedKey);
+    }
+
+    [UnitFact]
+    public void GivenAReplacedKey_WhenRetired_ThenItIsNoLongerKeptAndItsWrappedBytesAreGone()
+    {
+        // Arrange
+        var account = Account.Open(Guid.NewGuid(), s_signedInAt);
+        var key = ProjectKey(account, 32);
+        key.WrappedKey = [1, 2, 3];
+        key.ReplacedAt = s_signedInAt;
+
+        // Act
+        key.Retire(s_now);
+
+        // Assert
+        Assert.False(key.IsLive);
+        Assert.False(key.IsCurrent);
+        Assert.Equal(s_now, key.RetiredAt);
+        Assert.Empty(key.WrappedKey);
+    }
 }

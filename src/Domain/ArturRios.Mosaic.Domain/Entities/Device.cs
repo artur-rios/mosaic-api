@@ -59,9 +59,11 @@ public class Device : Entity<long>
     /// <summary>
     ///     Removes the device from its account (UC-14 step 3, FR-DV-02): ends its session at <paramref name="now" />,
     ///     revokes the keys sealed to it, and records on the account the keys it held as due to be replaced (step 4,
-    ///     FR-VK-19, FR-VK-20): for a full device the vault key, which stands for every key of the vault, when
-    ///     <paramref name="vaultExists" />; for an agent device each of its projects' content keys. A key already due is not
-    ///     recorded twice, and keeps the date it first became due. The last revision number the account took is recorded
+    ///     FR-VK-19, FR-VK-20): for a full device the vault key, when <paramref name="vaultExists" />, and each of
+    ///     <paramref name="liveKeys" />, the account's content keys kept now, every one of which it could open; for an
+    ///     agent device each of its projects' content keys. A key made after the removal was never the removed device's,
+    ///     and is not due (UC-59: it is wrapped by the new vault key, not replaced). A key already due is not recorded
+    ///     twice, and keeps the date it first became due. The last revision number the account took is recorded
     ///     as <see cref="RemovedAtRevision" />, which bounds the revisions it signed that the other devices still accept.
     /// </summary>
     /// <returns>
@@ -69,7 +71,7 @@ public class Device : Entity<long>
     ///     or found ended at renewal), in which case nothing changes.
     /// </returns>
     /// <remarks>The device's row stays, so its public key still checks the signatures of what it uploaded.</remarks>
-    public bool Remove(DateTimeOffset now, bool vaultExists)
+    public bool Remove(DateTimeOffset now, bool vaultExists, IEnumerable<ContentKey>? liveKeys = null)
     {
         if (Session.IsEnded)
         {
@@ -86,6 +88,11 @@ public class Device : Entity<long>
             if (vaultExists && !due.Any(x => x.IsVaultKey))
             {
                 due.Add(new PendingKeyReplacement { Account = Account, AccountId = AccountId, DueSince = now });
+            }
+
+            foreach (var key in (liveKeys ?? []).Where(x => x.IsLive))
+            {
+                Due(due, key, now);
             }
         }
         else
@@ -109,5 +116,23 @@ public class Device : Entity<long>
         KeyGrants.Clear();
 
         return true;
+    }
+
+    /// <summary>Records <paramref name="key" /> as due, unless it is already.</summary>
+    private void Due(List<PendingKeyReplacement> due, ContentKey key, DateTimeOffset now)
+    {
+        if (due.Any(x => (key.Id != 0 && x.ContentKeyId == key.Id) || ReferenceEquals(x.ContentKey, key)))
+        {
+            return;
+        }
+
+        due.Add(new PendingKeyReplacement
+        {
+            Account = Account,
+            AccountId = AccountId,
+            ContentKeyId = key.Id,
+            ContentKey = key,
+            DueSince = now
+        });
     }
 }

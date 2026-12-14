@@ -100,6 +100,33 @@ public class RemoveDeviceCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenTheVaultsContentKeys_WhenAFullDeviceIsRemoved_ThenEachKeyTheVaultKeepsIsDueWithTheVaultKey()
+    {
+        // Arrange: a full device could open every key the vault keeps (UC-59); a retired one is gone already.
+        await VaultAsync(_account);
+        var caller = await DeviceAsync(_account);
+        var removed = await DeviceAsync(_account, name: "Lost phone");
+        var personal = ContentKey.Of(_account.Id, new WrappedContentKey(Guid.NewGuid(), [1], ContentKeyKind.Personal));
+        var project = ContentKey.Of(_account.Id, new WrappedContentKey(Guid.NewGuid(), [2], ContentKeyKind.Project));
+        var retired = ContentKey.Of(_account.Id, new WrappedContentKey(Guid.NewGuid(), [3], ContentKeyKind.Project));
+        retired.ReplacedAt = s_signedInAt;
+        retired.Retire(s_signedInAt);
+        personal.Id = 1;
+        project.Id = 2;
+        retired.Id = 3;
+        _account.ContentKeys.AddRange([personal, project, retired]);
+
+        // Act
+        var output = await Handler().HandleAsync(Command(caller, removed), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.True(output.Data!.KeyReplacement.VaultKey);
+        Assert.Equal(new[] { personal.PublicId, project.PublicId }.Order(), output.Data.KeyReplacement.ContentKeyIds);
+        Assert.Equal(3, _account.PendingKeyReplacements.Count);
+    }
+
+    [UnitFact]
     public async Task GivenAnotherFullDeviceOfTheAccount_WhenRemoved_ThenItsSessionEndsItIsToldLiveAndTheVaultKeyIsDue()
     {
         // Arrange
@@ -117,6 +144,7 @@ public class RemoveDeviceCommandHandlerTests
         Assert.Equal(removed.PublicId, output.Data!.DeviceId);
         Assert.True(output.Data.KeyReplacement.VaultKey);
         Assert.Empty(output.Data.KeyReplacement.ContentKeyIds);
+        Assert.Empty(output.Data.KeyReplacement.RetiringKeyIds);
         var stored = _devices.Query().Single(x => x.PublicId == removed.PublicId);
         Assert.Equal(SignInTestBed.Now, stored.Session.EndedAt);
         Assert.Empty(stored.KeyGrants);
