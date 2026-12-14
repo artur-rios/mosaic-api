@@ -73,6 +73,7 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<ICommandHandlerAsync<ReplaceVaultKeyCommand, ReplaceVaultKeyCommandOutput>,
             ReplaceVaultKeyCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<SealKeysCommand, SealKeysCommandOutput>, SealKeysCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<TakeProjectCommand, TakeProjectCommandOutput>, TakeProjectCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<RetireContentKeyCommand, RetireContentKeyCommandOutput>,
             RetireContentKeyCommandHandler>();
         services.AddScoped<IItemDeleter, ItemDeleter>();

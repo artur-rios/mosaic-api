@@ -18,8 +18,7 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
 ///     The device endpoints (System Requirements Document §5.4): listing the account's devices and removing one (UC-14),
-///     and sealing keys to one during a key replacement (UC-59).
-///     Changing an agent device's projects (UC-60) joins them with its use case.
+///     sealing keys to one during a key replacement (UC-59), and changing an agent device's projects (UC-60).
 /// </summary>
 /// <remarks>
 ///     The account and the calling device are the ones the device's access token names: the request carries nothing else
@@ -101,14 +100,17 @@ public class DevicesController(CommandMediator commands, QueryMediator queries) 
     public const int MaximumSealBodyBytes = 512 * 1024;
 
     /// <summary>
-    ///     <c>PUT /api/devices/{id}/keys</c> (UC-59 step 3, FR-VK-18, FR-VK-19): seals keys to a remaining device of the
-    ///     account during a key replacement, <c>{ keys }</c>, each <c>{ contentKeyId, sealedKey }</c>: the vault key
-    ///     (no <c>contentKeyId</c>) to a full device, or to an agent device the successor of a project key it held. A key
-    ///     sealed to it already is sealed again. The calling device must hold the replacement's claim. 200 with
-    ///     <c>{ deviceId, sealed }</c>, and the account's devices are told <c>KeysChanged</c>; 400 when a key is not one
-    ///     Mosaic makes or not one the device may hold; 401 without a valid access token; 403 for an agent device; 404 when
-    ///     the account has no such device signed in, a removed or former one included; 409 when the device does not hold
-    ///     the claim; 413 for a body over <see cref="MaximumSealBodyBytes" />; 503 when it cannot be saved now.
+    ///     <c>PUT /api/devices/{id}/keys</c> (FR-VK-18): seals keys to a device of the account, <c>{ keys }</c>, each
+    ///     <c>{ contentKeyId, sealedKey }</c>. During a key replacement (UC-59 step 3, FR-VK-19), by the device holding its
+    ///     claim: the vault key (no <c>contentKeyId</c>) to a full device, or to an agent device the successor of a project key
+    ///     it held. At any time, with no claim (UC-60 step 2, FR-DV-06): a project's current key to an agent device, which
+    ///     gives it that project; it is saved under the claim for that moment, so it never races a replacement. A key sealed
+    ///     to it already is sealed again. 200 with <c>{ deviceId, sealed }</c>, and the account's devices are told
+    ///     <c>KeysChanged</c>; 400 when a key is not one Mosaic makes or not one the device may hold (the personal key, a key
+    ///     replaced or retired, any content key to a full device); 401 without a valid access token; 403 for an agent device;
+    ///     404 when the account has no such device signed in, a removed or former one included; 409 when the vault key or a
+    ///     successor is sealed without the claim, or when another device holds it while a project is given; 413 for a body
+    ///     over <see cref="MaximumSealBodyBytes" />; 503 when it cannot be saved now.
     /// </summary>
     [RefusedOnceMoved]
     [HttpPut]
@@ -143,5 +145,47 @@ public class DevicesController(CommandMediator commands, QueryMediator queries) 
             CancellationToken.None);
 
         return output.ToActionResult(statusMap: VaultMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>
+    ///     <c>DELETE /api/devices/{id}/keys/{keyId}</c> (UC-60 step 3, FR-DV-06): takes the project whose current content key
+    ///     is <c>keyId</c> from the agent device <c>id</c>. The key sealed to it goes, with those of the keys it replaced, the
+    ///     key is recorded as due to be replaced (UC-59), and the account's devices are told <c>KeysChanged</c>; from then on
+    ///     the server sends the device none of the project's items and refuses its uploads to it (FR-SY-22). It is saved under
+    ///     the replacement's claim for that moment, so it never races a replacement. 200 with
+    ///     <c>{ deviceId, keyId, removed, keyReplacement }</c>, <c>keyReplacement</c> as <c>GET /api/devices</c> gives it, and
+    ///     <c>removed</c> false when the device no longer held the key, nothing changing; 400 for a full device, which holds
+    ///     every project; 401 without a valid access token; 403 for an agent device; 404 when the account has no such device
+    ///     signed in, a removed one included, or no such content key; 409 when it is the device's last project (UC-60 AF-01:
+    ///     remove the device instead), when the key was replaced meanwhile, or while another device replaces the vault's
+    ///     keys; 503 when it cannot be saved now.
+    /// </summary>
+    [RefusedOnceMoved]
+    [HttpDelete]
+    [Route("{id:guid}/keys/{keyId}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<TakeProjectCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<TakeProjectCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<TakeProjectCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<TakeProjectCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<TakeProjectCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<TakeProjectCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> TakeProject([FromRoute] Guid id, [FromRoute] string keyId)
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        // Not with the request's token: a change that has begun is saved or refused as one unit.
+        var output = await commands.ExecuteCommandAsync<TakeProjectCommand, TakeProjectCommandOutput>(
+            new TakeProjectCommand
+            {
+                AccountId = device.AccountId,
+                DeviceId = device.DeviceId,
+                DeviceKind = device.Kind,
+                TargetDeviceId = id,
+                KeyId = keyId
+            }, CancellationToken.None);
+
+        return output.ToActionResult(statusMap: DeviceMessageMap.Statuses).Result!;
     }
 }

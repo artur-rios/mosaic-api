@@ -15,6 +15,18 @@ public static class DeviceMessageMap
         [DeviceMessages.CurrentDeviceCannotBeRemoved] = HttpStatusCodes.Conflict,
         [DeviceMessages.DeviceNotFound] = HttpStatusCodes.NotFound,
         [DeviceMessages.RemovalUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [DeviceMessages.ProjectsAdded] = HttpStatusCodes.Ok,
+        [DeviceMessages.ProjectTakenAway] = HttpStatusCodes.Ok,
+        [DeviceMessages.ProjectAlreadyTakenAway] = HttpStatusCodes.Ok,
+        [DeviceMessages.AgentDeviceCannotChangeProjects] = HttpStatusCodes.Forbidden,
+        // The device exists: it is not one whose projects change (UC-60 is an agent device's).
+        [DeviceMessages.FullDeviceHasNoProjects] = HttpStatusCodes.BadRequest,
+        // The app answers by offering to remove the device instead (UC-60 AF-01).
+        [DeviceMessages.AgentLastProject] = HttpStatusCodes.Conflict,
+        [DeviceMessages.ProjectKeyReplaced] = HttpStatusCodes.Conflict,
+        [DeviceMessages.ProjectsUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [VaultMessages.ContentKeyNotFound] = HttpStatusCodes.NotFound,
+        [VaultMessages.KeyReplacementHeldElsewhere] = HttpStatusCodes.Conflict,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
     };

@@ -24,7 +24,7 @@ public class KeyReplacementStepHandlerTests
         _bed.Bed.Logger<ClaimKeyReplacementCommandHandler>());
 
     private SealKeysCommandHandler SealHandler() => new(_bed.Bed.Devices, _bed.Claims, _bed.ContentKeys, _bed.Envelopes,
-        _bed.Grants, _bed.Live.Object, _bed.Bed.Clock, _bed.Bed.Logger<SealKeysCommandHandler>());
+        _bed.Grants, _bed.UnitOfWork, _bed.Live.Object, _bed.Bed.Clock, _bed.Bed.Logger<SealKeysCommandHandler>());
 
     private RetireContentKeyCommandHandler RetireHandler() => new(_bed.Bed.Devices, _bed.Claims, _bed.ContentKeys,
         _bed.Items, _bed.Grants, _bed.Pending, _bed.UnitOfWork, _bed.Bed.Clock,
