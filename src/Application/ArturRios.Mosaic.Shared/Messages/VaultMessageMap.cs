@@ -70,6 +70,9 @@ public static class VaultMessageMap
         [VaultMessages.ContentKeyNotReplaced] = HttpStatusCodes.Conflict,
         [VaultMessages.ContentKeyInUse] = HttpStatusCodes.Conflict,
         [DeviceMessages.DeviceNotFound] = HttpStatusCodes.NotFound,
+        [DeviceMessages.ProjectsAdded] = HttpStatusCodes.Ok,
+        [DeviceMessages.FullDeviceHasNoProjects] = HttpStatusCodes.BadRequest,
+        [DeviceMessages.ProjectsUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
     };
