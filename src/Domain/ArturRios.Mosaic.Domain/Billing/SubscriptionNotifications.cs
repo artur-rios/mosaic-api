@@ -46,7 +46,14 @@ public sealed record PaddleEventResult(
     bool Changed,
     bool Visible,
     bool AccountChanged,
-    bool Ended);
+    bool Ended)
+{
+    /// <summary>
+    ///     Whether Paddle renewed the subscription at its old price while a change waited for that renewal (UC-73): the
+    ///     change missed it and moves to the next one, which the caller logs.
+    /// </summary>
+    public bool MissedRenewal { get; init; }
+}
 
 /// <summary>
 ///     Applies Paddle's notifications to an account's subscription (UC-75 step 3, FR-BL-04, FR-BL-12): the rules, with
@@ -60,8 +67,14 @@ public sealed record PaddleEventResult(
 ///         AF-01); <c>past_due</c> is <see cref="SubscriptionStatus.PastDue" /> (AF-05); <c>canceled</c> and
 ///         <c>paused</c>, which Mosaic never asks for but Paddle's payment recovery may do, are
 ///         <see cref="SubscriptionStatus.Cancelled" /> with the period paid ending at the cancellation at the latest, so
-///         uploads stop then and UC-76 ends it. A scheduled downgrade is the server's own (UC-73): it is cleared once the
-///         subscription has that plan and period, or stops.
+///         uploads stop then and UC-76 ends it.
+///     </para>
+///     <para>
+///         <b>A scheduled change (UC-73)</b> is the server's own, as Paddle has no plan change at renewal. Once the server
+///         has told Paddle to bill it from the renewal, Paddle replaces the price at once: an event of that price before
+///         the renewal is held back, keeping the plan paid for, and the renewal's applies it. The schedule is cleared once
+///         the subscription has that plan and period, another price than the one paid for, or stops; when Paddle renews
+///         at the old price, the change missed the renewal and moves to the next one.
 ///     </para>
 ///     <para>
 ///         <b>Order (AF-03).</b> An event older than the last one applied is skipped. Only what cannot regress is taken
@@ -110,11 +123,11 @@ public static class SubscriptionNotifications
         var before = current is null ? null : State.Of(current);
         var vaultBefore = account.VaultDeletesAt;
 
-        var (outcome, subscription, ended) = paddleEvent switch
+        var (outcome, subscription, ended, missed) = paddleEvent switch
         {
             PaddleSubscriptionEvent e => ApplySubscription(account, current, e, prices, now),
-            PaddleTransactionEvent e => ApplyTransaction(account, current, e, prices, now),
-            PaddleAdjustmentEvent e => ApplyAdjustment(account, current, e, vaultRetention, now),
+            PaddleTransactionEvent e => WithoutSchedule(ApplyTransaction(account, current, e, prices, now)),
+            PaddleAdjustmentEvent e => WithoutSchedule(ApplyAdjustment(account, current, e, vaultRetention, now)),
             _ => throw new ArgumentException("An event the server does not apply.", nameof(paddleEvent))
         };
 
@@ -128,30 +141,34 @@ public static class SubscriptionNotifications
         }
 
         return new PaddleEventResult(outcome, subscription, current is null && subscription is not null, changed, visible,
-            account.VaultDeletesAt != vaultBefore, ended);
+            account.VaultDeletesAt != vaultBefore, ended) { MissedRenewal = missed };
     }
 
-    private static (PaddleEventOutcome, Subscription?, bool) ApplySubscription(Account account, Subscription? current,
+    private static (PaddleEventOutcome, Subscription?, bool, bool) WithoutSchedule(
+        (PaddleEventOutcome Outcome, Subscription? Subscription, bool Ended) result) =>
+        (result.Outcome, result.Subscription, result.Ended, false);
+
+    private static (PaddleEventOutcome, Subscription?, bool, bool) ApplySubscription(Account account, Subscription? current,
         PaddleSubscriptionEvent e, IReadOnlyDictionary<string, PlanChoice> prices, DateTimeOffset now)
     {
         if (current is not null && Holds(current, e.SubscriptionId) && current.Status == SubscriptionStatus.Ended)
         {
-            return (PaddleEventOutcome.Ended, current, false);
+            return (PaddleEventOutcome.Ended, current, false, false);
         }
 
         if (current is not null && !Holds(current, e.SubscriptionId) && IsLivePaid(current, now))
         {
-            return (PaddleEventOutcome.OtherSubscription, current, false);
+            return (PaddleEventOutcome.OtherSubscription, current, false, false);
         }
 
         if (e.PriceId is null || !prices.TryGetValue(e.PriceId, out var choice))
         {
-            return (PaddleEventOutcome.UnknownPrice, current, false);
+            return (PaddleEventOutcome.UnknownPrice, current, false, false);
         }
 
         if (StatusOf(e) is not { } mapped)
         {
-            return (PaddleEventOutcome.UnknownStatus, current, false);
+            return (PaddleEventOutcome.UnknownStatus, current, false, false);
         }
 
         var (status, stoppedAt) = mapped;
@@ -162,28 +179,33 @@ public static class SubscriptionNotifications
 
         if (subscription.LastEventAt is { } last && e.OccurredAt < last)
         {
-            return (PaddleEventOutcome.Older, subscription, false);
+            return (PaddleEventOutcome.Older, subscription, false, false);
         }
 
+        var before = new PlanChoice(subscription.Plan, subscription.Period ?? choice.Period);
+        var heldBack = IsHeldBack(subscription, choice, e);
+
         subscription.PaddleCustomerId = e.CustomerId ?? subscription.PaddleCustomerId;
-        subscription.Plan = choice.Plan;
-        subscription.Period = choice.Period;
         subscription.Status = status;
         subscription.LastEventAt = e.OccurredAt;
+
+        if (!heldBack)
+        {
+            subscription.Plan = choice.Plan;
+            subscription.Period = choice.Period;
+        }
+
+        var missed = false;
 
         if (stoppedAt is { } at)
         {
             subscription.CurrentPeriodEndsAt = subscription.CurrentPeriodEndsAt is { } paid && paid < at ? paid : at;
-            ClearSchedule(subscription);
+            subscription.ClearSchedule();
         }
         else
         {
             subscription.CurrentPeriodEndsAt = e.PeriodEndsAt ?? subscription.CurrentPeriodEndsAt;
-        }
-
-        if (subscription.ScheduledPlan == subscription.Plan && subscription.ScheduledPeriod == subscription.Period)
-        {
-            ClearSchedule(subscription);
+            missed = Reschedule(subscription, choice, before, heldBack, e);
         }
 
         if (status == SubscriptionStatus.Active)
@@ -191,7 +213,51 @@ public static class SubscriptionNotifications
             account.VaultDeletesAt = null;
         }
 
-        return (PaddleEventOutcome.Applied, subscription, false);
+        return (PaddleEventOutcome.Applied, subscription, false, missed);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="e" /> is Paddle's own account of the scheduled change the server told it of, before the
+    ///     renewal it waits for (UC-73 step 3): Paddle replaces the price at once, billing it from the renewal, so the plan
+    ///     paid for stays until then. Times are compared as PostgreSQL keeps them, to the microsecond.
+    /// </summary>
+    private static bool IsHeldBack(Subscription subscription, PlanChoice choice, PaddleSubscriptionEvent e) =>
+        subscription is { ScheduledSentAt: not null, ScheduledPlan: { } plan, ScheduledPeriod: { } period,
+            ScheduledAt: { } renewal }
+        && choice == new PlanChoice(plan, period)
+        && Microseconds(e.OccurredAt) < Microseconds(renewal)
+        && (e.PeriodEndsAt is not { } ends || Microseconds(ends) <= Microseconds(renewal));
+
+    /// <summary>
+    ///     What an event leaves of a scheduled change: cleared once the subscription has its plan and period, or another
+    ///     price than the one paid for; moved to the next renewal when Paddle renewed at the old price, the change having
+    ///     missed it (answered <see langword="true" />); kept otherwise.
+    /// </summary>
+    private static bool Reschedule(Subscription subscription, PlanChoice choice, PlanChoice before, bool heldBack,
+        PaddleSubscriptionEvent e)
+    {
+        if (subscription is not { ScheduledPlan: { } plan, ScheduledPeriod: { } period } || heldBack)
+        {
+            return false;
+        }
+
+        if (choice == new PlanChoice(plan, period) || choice != before)
+        {
+            subscription.ClearSchedule();
+
+            return false;
+        }
+
+        if (subscription.ScheduledAt is not { } renewal || e.PeriodEndsAt is not { } ends
+                                                        || Microseconds(ends) <= Microseconds(renewal))
+        {
+            return false;
+        }
+
+        subscription.ScheduledAt = ends;
+        subscription.ScheduledSentAt = null;
+
+        return true;
     }
 
     private static (PaddleEventOutcome, Subscription?, bool) ApplyTransaction(Account account, Subscription? current,
@@ -319,7 +385,7 @@ public static class SubscriptionNotifications
         subscription.LastEventAt = null;
         subscription.LastPaymentAt = null;
         subscription.PaddleCancelPending = false;
-        ClearSchedule(subscription);
+        subscription.ClearSchedule();
 
         return subscription;
     }
@@ -328,12 +394,6 @@ public static class SubscriptionNotifications
     {
         subscription.FirstTransactionId ??= transactionId;
         subscription.FirstPaidAt ??= paidAt;
-    }
-
-    private static void ClearSchedule(Subscription subscription)
-    {
-        subscription.ScheduledPlan = null;
-        subscription.ScheduledPeriod = null;
     }
 
     /// <summary>Everything kept of a subscription but its update time, to tell whether an event changed it.</summary>
@@ -345,21 +405,26 @@ public static class SubscriptionNotifications
         string? FirstTransactionId,
         DateTimeOffset? LastEventAt,
         DateTimeOffset? LastPaymentAt,
-        bool PaddleCancelPending)
+        bool PaddleCancelPending,
+        DateTimeOffset? ScheduledSentAt)
     {
         public static State Of(Subscription s) => new(
             new VisibleState(s.Source, s.Plan, s.Period, s.Status, Microseconds(s.CurrentPeriodEndsAt), s.ScheduledPlan,
-                s.ScheduledPeriod, s.PaysWithPix),
+                s.ScheduledPeriod, Microseconds(s.ScheduledAt), s.PaysWithPix),
             s.PaddleSubscriptionId, s.PaddleCustomerId, Microseconds(s.FirstPaidAt), s.FirstTransactionId,
-            Microseconds(s.LastEventAt), Microseconds(s.LastPaymentAt), s.PaddleCancelPending);
-
-        /// <summary>
-        ///     A time as PostgreSQL keeps it, to the microsecond: a subscription read back from the database is then equal
-        ///     to the one an event leaves with the same times in finer ticks, and nothing is announced twice.
-        /// </summary>
-        private static DateTimeOffset? Microseconds(DateTimeOffset? time) =>
-            time?.AddTicks(-(time.Value.Ticks % TimeSpan.TicksPerMicrosecond));
+            Microseconds(s.LastEventAt), Microseconds(s.LastPaymentAt), s.PaddleCancelPending,
+            Microseconds(s.ScheduledSentAt));
     }
+
+    /// <summary>
+    ///     A time as PostgreSQL keeps it, to the microsecond: a subscription read back from the database is then equal to
+    ///     the one an event leaves with the same times in finer ticks, and nothing is announced twice; and a time read back
+    ///     compares with an event's as it would have before it was saved.
+    /// </summary>
+    private static DateTimeOffset? Microseconds(DateTimeOffset? time) => time is { } value ? Microseconds(value) : null;
+
+    private static DateTimeOffset Microseconds(DateTimeOffset time) =>
+        time.AddTicks(-(time.Ticks % TimeSpan.TicksPerMicrosecond));
 
     /// <summary>What <c>SubscriptionChanged</c> tells the devices.</summary>
     private sealed record VisibleState(
@@ -370,5 +435,6 @@ public static class SubscriptionNotifications
         DateTimeOffset? CurrentPeriodEndsAt,
         Plan? ScheduledPlan,
         BillingPeriod? ScheduledPeriod,
+        DateTimeOffset? ScheduledAt,
         bool PaysWithPix);
 }

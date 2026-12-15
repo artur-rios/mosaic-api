@@ -807,6 +807,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("plan");
 
+                    b.Property<DateTimeOffset?>("ScheduledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_at");
+
                     b.Property<string>("ScheduledPeriod")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
@@ -816,6 +820,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("scheduled_plan");
+
+                    b.Property<DateTimeOffset?>("ScheduledSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_sent_at");
 
                     b.Property<string>("Source")
                         .IsRequired()

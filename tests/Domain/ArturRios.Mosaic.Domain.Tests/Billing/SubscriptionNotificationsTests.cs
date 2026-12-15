@@ -168,6 +168,134 @@ public class SubscriptionNotificationsTests
         Assert.Equal(BillingPeriod.Monthly, subscription.ScheduledPeriod);
     }
 
+    /// <summary>Subscribed to Sync Plus monthly, with Sync monthly scheduled for the renewal and Paddle told of it.</summary>
+    private Subscription WithDowngradeSent()
+    {
+        var subscription = Subscribed();
+        subscription.Schedule(new PlanChoice(Plan.Sync, BillingPeriod.Monthly), s_periodEnd);
+        subscription.ScheduledSentAt = s_now.AddMinutes(-10);
+
+        return subscription;
+    }
+
+    [UnitFact]
+    public void GivenADowngradeSentToPaddle_WhenItsNotificationArrivesBeforeTheRenewal_ThenTheCurrentPlanIsKept()
+    {
+        // Arrange
+        var subscription = WithDowngradeSent();
+
+        // Act
+        var result = Apply(subscription, Updated(s_now.AddMinutes(-9), price: SyncMonthly));
+
+        // Assert
+        Assert.Equal(PaddleEventOutcome.Applied, result.Outcome);
+        Assert.Equal(Plan.SyncPlus, subscription.Plan);
+        Assert.Equal(BillingPeriod.Monthly, subscription.Period);
+        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
+        Assert.Equal(s_periodEnd, subscription.ScheduledAt);
+        Assert.NotNull(subscription.ScheduledSentAt);
+        Assert.False(result.Visible);
+        Assert.False(result.MissedRenewal);
+    }
+
+    [UnitFact]
+    public void GivenScheduledAtReadBackAtTheMicrosecond_WhenTheHeldNotificationsPeriodEndHasFinerTicks_ThenItIsStillHeld()
+    {
+        // Arrange
+        var periodEnd = s_periodEnd.AddTicks(7);
+        var subscription = WithDowngradeSent();
+        // As PostgreSQL gives it back: to the microsecond, the finer ticks gone.
+        subscription.ScheduledAt = s_periodEnd;
+        subscription.CurrentPeriodEndsAt = s_periodEnd;
+
+        // Act
+        Apply(subscription, Updated(s_now.AddMinutes(-9), price: SyncMonthly, periodEndsAt: periodEnd));
+
+        // Assert
+        Assert.Equal(Plan.SyncPlus, subscription.Plan);
+        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
+    }
+
+    [UnitFact]
+    public void GivenADowngradeSentToPaddle_WhenTheRenewalArrivesWithThatPrice_ThenTheSmallerPlanAppliesAndTheScheduleClears()
+    {
+        // Arrange
+        var subscription = WithDowngradeSent();
+        Apply(subscription, Updated(s_now.AddMinutes(-9), price: SyncMonthly));
+
+        // Act
+        var result = Apply(subscription, Updated(s_periodEnd.AddMinutes(1), price: SyncMonthly,
+            periodEndsAt: s_periodEnd.AddMonths(1)));
+
+        // Assert
+        Assert.Equal(PaddleEventOutcome.Applied, result.Outcome);
+        Assert.Equal(Plan.Sync, subscription.Plan);
+        Assert.Equal(s_periodEnd.AddMonths(1), subscription.CurrentPeriodEndsAt);
+        Assert.Null(subscription.ScheduledPlan);
+        Assert.Null(subscription.ScheduledPeriod);
+        Assert.Null(subscription.ScheduledAt);
+        Assert.Null(subscription.ScheduledSentAt);
+        Assert.True(result.Visible);
+    }
+
+    [UnitTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GivenAScheduledChange_WhenTheRenewalArrivesWithTheOldPrice_ThenTheChangeMissedItAndMovesToTheNextOne(
+        bool sent)
+    {
+        // Arrange
+        var subscription = Subscribed();
+        subscription.Schedule(new PlanChoice(Plan.Sync, BillingPeriod.Monthly), s_periodEnd);
+        subscription.ScheduledSentAt = sent ? s_now.AddDays(-1) : null;
+
+        // Act
+        var result = Apply(subscription, Updated(s_periodEnd.AddMinutes(1), periodEndsAt: s_periodEnd.AddMonths(1)));
+
+        // Assert
+        Assert.True(result.MissedRenewal);
+        Assert.Equal(Plan.SyncPlus, subscription.Plan);
+        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
+        Assert.Equal(BillingPeriod.Monthly, subscription.ScheduledPeriod);
+        Assert.Equal(s_periodEnd.AddMonths(1), subscription.ScheduledAt);
+        Assert.Null(subscription.ScheduledSentAt);
+    }
+
+    [UnitFact]
+    public void GivenAScheduledChange_WhenPaddleMovesTheSubscriptionToAnotherPrice_ThenThatPriceAppliesAndTheScheduleClears()
+    {
+        // Arrange
+        var subscription = WithDowngradeSent();
+
+        // Act
+        var result = Apply(subscription, Updated(s_now.AddMinutes(-9), price: SyncProYearly));
+
+        // Assert
+        Assert.Equal(Plan.SyncPro, subscription.Plan);
+        Assert.Equal(BillingPeriod.Yearly, subscription.Period);
+        Assert.Null(subscription.ScheduledPlan);
+        Assert.Null(subscription.ScheduledAt);
+        Assert.False(result.MissedRenewal);
+    }
+
+    [UnitFact]
+    public void GivenAScheduledChange_WhenPaddleUpdatesTheSubscriptionWithinThePeriod_ThenTheScheduleStaysUnsent()
+    {
+        // Arrange
+        var subscription = Subscribed();
+        subscription.Schedule(new PlanChoice(Plan.Sync, BillingPeriod.Monthly), s_periodEnd);
+
+        // Act
+        var result = Apply(subscription, Updated(s_now.AddMinutes(-1), PaddleStatuses.PastDue));
+
+        // Assert
+        Assert.Equal(SubscriptionStatus.PastDue, subscription.Status);
+        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
+        Assert.Equal(s_periodEnd, subscription.ScheduledAt);
+        Assert.Null(subscription.ScheduledSentAt);
+        Assert.False(result.MissedRenewal);
+    }
+
     [UnitFact]
     public void GivenAnActiveSubscription_WhenItsCancellationIsScheduledForThePeriodsEnd_ThenItIsCancelledUntilThen()
     {
