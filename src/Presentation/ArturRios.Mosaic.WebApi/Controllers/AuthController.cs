@@ -80,7 +80,9 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
 
     /// <summary>
     ///     <c>POST /api/auth/login</c> (UC-02 steps 2–3, FR-AC-03, FR-AC-08, FR-AC-09): signs the device in with an
-    ///     email and a password; 200 with its device session, or with a two-factor challenge (AF-01).
+    ///     email and a password; 200 with its device session, or with a two-factor challenge (AF-01). With
+    ///     <c>owner: true</c> it is the server's owner's sign-in (UC-77): relayed to Heimdall without a scope, and only a
+    ///     Scope Admin of Mosaic's scope is signed in; a User's refused sign-in is never retried as the owner's.
     /// </summary>
     [HttpPost]
     [Route("login")]
@@ -99,7 +101,7 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
     /// <summary>
     ///     <c>POST /api/auth/google</c> (UC-03 steps 2–4, FR-AC-05, FR-AC-08, FR-AC-09): signs the device in with a
     ///     Google ID token, registering the identity on its first sign-in with the invitation code; 200 with its device
-    ///     session.
+    ///     session. 400 with <c>owner: true</c>: the server's owner signs in with a password.
     /// </summary>
     [HttpPost]
     [Route("google")]
@@ -119,7 +121,8 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
 
     /// <summary>
     ///     <c>POST /api/auth/2fa/verify</c> (UC-02 AF-01, FR-AC-04, FR-AC-09): answers a sign-in's challenge with a
-    ///     code or a recovery code; 200 with the device session.
+    ///     code or a recovery code; 200 with the device session. With <c>owner: true</c>, the owner's sign-in's
+    ///     challenge, as on <c>login</c>.
     /// </summary>
     [HttpPost]
     [Route("2fa/verify")]
@@ -154,7 +157,8 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
 
     /// <summary>
     ///     <c>POST /api/auth/password-recovery</c> (UC-04 steps 1–3, FR-AC-06): asks Heimdall to email a link to reset
-    ///     the password; 200 alike whether or not the address belongs to anyone.
+    ///     the password; 200 alike whether or not the address belongs to anyone. With <c>owner: true</c> the request
+    ///     names no scope, and Heimdall emails the server's owner a link to its own reset page (UC-77).
     /// </summary>
     [HttpPost]
     [Route("password-recovery")]

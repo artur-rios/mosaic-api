@@ -16,8 +16,9 @@ namespace ArturRios.Mosaic.Shared.Sync;
 ///     otherwise.
 /// </param>
 /// <param name="RenewsAt">When the plan renews or ends; <see langword="null" /> without a plan, or for a grant with no end.</param>
+/// <param name="Granted">Whether the plan is the owner's grant (UC-77), which ends at <paramref name="RenewsAt" /> and never renews.</param>
 public sealed record UploadAllowance(bool SubscriptionActive, bool PaymentsEnabled, long? ItemBytes, long? QuotaBytes,
-    string? Plan = null, DateTimeOffset? RenewsAt = null);
+    string? Plan = null, DateTimeOffset? RenewsAt = null, bool Granted = false);
 
 /// <summary>
 ///     Decides an account's <see cref="UploadAllowance" />: from the configuration on a server without payments, from the

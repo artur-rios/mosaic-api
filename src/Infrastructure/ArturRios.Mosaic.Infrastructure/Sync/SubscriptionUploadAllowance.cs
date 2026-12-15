@@ -1,6 +1,7 @@
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,6 +32,6 @@ public sealed class SubscriptionUploadAllowance(
         var terms = PlanCatalog.Of(subscription.Plan);
 
         return new UploadAllowance(true, true, terms.ItemBytes, terms.StorageBytes, subscription.Plan.ToString(),
-            subscription.CurrentPeriodEndsAt);
+            subscription.CurrentPeriodEndsAt, subscription.Source == SubscriptionSource.Grant);
     }
 }

@@ -88,6 +88,10 @@ public sealed class FakeHeimdall : IAsyncDisposable
     private readonly ConcurrentDictionary<string, (string Password, Guid PersonId, bool TwoFactor)> _people =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<Guid, (string Name, string Email)> _profiles = new();
+    private readonly ConcurrentDictionary<string, (string Password, Guid PersonId, bool TwoFactor)> _admins =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<Guid, AdminKind> _adminKinds = new();
+    private readonly ConcurrentDictionary<string, bool> _mailedAdminResets = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<Guid, bool> _googleUserIds = new();
     private readonly ConcurrentDictionary<Guid, bool> _restricted = new();
     private readonly ConcurrentDictionary<string, Guid> _challenges = new(StringComparer.Ordinal);
@@ -162,6 +166,34 @@ public sealed class FakeHeimdall : IAsyncDisposable
     }
 
     /// <summary>
+    ///     Registers an administrator directly, in Heimdall's administrators' namespace, apart from its Users (FR-PE-09
+    ///     there): signed in without a scope, with a token of a Scope Admin owning Mosaic's scope, of a Scope Admin of
+    ///     another scope, or of a System Admin.
+    /// </summary>
+    public Guid AddAdmin(string email, string password, AdminKind kind = AdminKind.Owner, bool twoFactor = false,
+        string name = DefaultName)
+    {
+        var id = Guid.NewGuid();
+        _admins[email] = (password, id, twoFactor);
+        _adminKinds[id] = kind;
+        _profiles[id] = (name, email);
+
+        return id;
+    }
+
+    /// <summary>Whether Heimdall mailed an administrator a link to its own reset page.</summary>
+    public bool MailedAdminReset(string email) => _mailedAdminResets.ContainsKey(email);
+
+    /// <summary>A Scope Admin's token claims, owning <paramref name="scopeId" />.</summary>
+    public static Dictionary<string, string> ScopeAdminClaims(Guid personId, Guid scopeId) => new()
+    {
+        ["id"] = personId.ToString(),
+        ["role"] = "2",
+        ["ownedScopeIds"] = scopeId.ToString(),
+        ["name"] = "Ada"
+    };
+
+    /// <summary>
     ///     Restricts the processing of <paramref name="identityId" /> (NFR-24 there): its sign-ins, by password, code or
     ///     Google, are answered with a subject-rights-only token and <c>processingRestricted: true</c>.
     /// </summary>
@@ -221,6 +253,32 @@ public sealed class FakeHeimdall : IAsyncDisposable
             SigningKeyId = _key.Id
         });
 
+    /// <summary>A token with <paramref name="claims" /> that this Heimdall did not sign: another key's.</summary>
+    public static string ForgedToken(Dictionary<string, string> claims)
+    {
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var key = JwtKey.FromEcPrivateKeyPem(ec.ExportPkcs8PrivateKeyPem());
+
+        return new JwtHandler().CreateToken(new JwtConfiguration(3600, Issuer, Audience, string.Empty, claims)
+        {
+            Algorithm = JwtAlgorithms.ES256,
+            Keys = [key],
+            SigningKeyId = key.Id
+        });
+    }
+
+    /// <summary>
+    ///     A token this Heimdall signed with <paramref name="claims" /> that lasts one second: expired for a server whose
+    ///     clock runs ahead.
+    /// </summary>
+    public string ExpiredToken(Dictionary<string, string> claims) =>
+        new JwtHandler().CreateToken(new JwtConfiguration(1, Issuer, Audience, string.Empty, claims)
+        {
+            Algorithm = JwtAlgorithms.ES256,
+            Keys = [_key],
+            SigningKeyId = _key.Id
+        });
+
     /// <summary>A User of Mosaic's scope's token claims.</summary>
     public static Dictionary<string, string> UserClaims(Guid personId) => new()
     {
@@ -245,6 +303,9 @@ public sealed class FakeHeimdall : IAsyncDisposable
         GoogleSignInEnabled = true;
         _people.Clear();
         _profiles.Clear();
+        _admins.Clear();
+        _adminKinds.Clear();
+        _mailedAdminResets.Clear();
         _googleUserIds.Clear();
         _restricted.Clear();
         _challenges.Clear();
@@ -445,8 +506,11 @@ public sealed class FakeHeimdall : IAsyncDisposable
     private IResult SignIn(JsonElement body)
     {
         var email = Text(body, "email") ?? string.Empty;
+        var admin = !body.TryGetProperty("scopeId", out _);
 
-        if (!InScope(body) || !_people.TryGetValue(email, out var person) || person.Password != Text(body, "password"))
+        // Without a scope it signs an administrator in, as Heimdall does (FR-AU-02 there); its Users never.
+        if ((admin ? !_admins.TryGetValue(email, out var person) : !InScope(body) || !_people.TryGetValue(email, out person))
+            || person.Password != Text(body, "password"))
         {
             return Errors(StatusCodes.Status401Unauthorized, InvalidCredentialsMessage);
         }
@@ -541,7 +605,10 @@ public sealed class FakeHeimdall : IAsyncDisposable
         return SignedIn(AddGoogleUser(claims.Subject, claims.Email, claims.Name ?? string.Empty));
     }
 
-    /// <summary>UC-12 there: the same answer for every well-formed address; a link only to a User of the scope.</summary>
+    /// <summary>
+    ///     UC-12 there: the same answer for every well-formed address; a link only to a User of the scope, or, asked
+    ///     without a scope, to an administrator, whose link opens Heimdall's own page (FR-SR-10 there).
+    /// </summary>
     private IResult RequestPasswordReset(JsonElement body)
     {
         var email = Text(body, "email") ?? string.Empty;
@@ -556,7 +623,14 @@ public sealed class FakeHeimdall : IAsyncDisposable
             return Errors(StatusCodes.Status400BadRequest, EmailInvalidMessage);
         }
 
-        if (InScope(body) && _people.ContainsKey(email))
+        if (!body.TryGetProperty("scopeId", out _))
+        {
+            if (_admins.ContainsKey(email))
+            {
+                _mailedAdminResets[email] = true;
+            }
+        }
+        else if (InScope(body) && _people.ContainsKey(email))
         {
             var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(36)).Replace('+', '-').Replace('/', '_');
             _resetTokens[token] = (email, false);
@@ -612,11 +686,20 @@ public sealed class FakeHeimdall : IAsyncDisposable
         return Data(new { }, StatusCodes.Status200OK, PasswordResetSuccessfulMessage);
     }
 
+    private Dictionary<string, string> ClaimsOf(Guid personId) => _adminKinds.TryGetValue(personId, out var kind)
+        ? kind switch
+        {
+            AdminKind.Owner => ScopeAdminClaims(personId, ScopeId),
+            AdminKind.OtherScope => ScopeAdminClaims(personId, Guid.NewGuid()),
+            _ => new Dictionary<string, string> { ["id"] = personId.ToString(), ["role"] = "1", ["name"] = "Ada" }
+        }
+        : UserClaims(personId);
+
     private IResult SignedIn(Guid personId) => _restricted.ContainsKey(personId)
         ? SignedInForSubjectRightsOnly(personId)
         : Data(new
         {
-            token = SignToken(UserClaims(personId)),
+            token = SignToken(ClaimsOf(personId)),
             expiresAt = DateTimeOffset.UtcNow.AddHours(1),
             emailVerified = false,
             requiresTwoFactor = false,
@@ -667,4 +750,17 @@ public sealed class FakeHeimdall : IAsyncDisposable
 
         _ec.Dispose();
     }
+}
+
+/// <summary>Which administrator <see cref="FakeHeimdall.AddAdmin" /> registers.</summary>
+public enum AdminKind
+{
+    /// <summary>A Scope Admin owning Mosaic's scope: the server's owner.</summary>
+    Owner,
+
+    /// <summary>A Scope Admin owning another scope.</summary>
+    OtherScope,
+
+    /// <summary>A System Admin, who owns no scope.</summary>
+    System
 }

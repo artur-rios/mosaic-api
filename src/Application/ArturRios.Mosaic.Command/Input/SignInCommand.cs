@@ -12,6 +12,12 @@ public class SignInCommand : BaseCommand
 
     public string? Password { get; set; }
 
+    /// <summary>
+    ///     Whether the server's owner signs in (UC-77's precondition): an explicit choice, relayed to Heimdall without a
+    ///     scope, and accepted only for a Scope Admin of Mosaic's scope. Never tried when a User's sign-in fails.
+    /// </summary>
+    public bool Owner { get; set; }
+
     /// <summary>The device signing in (FR-AC-09): always a full device, since agent devices join by pairing.</summary>
     public RegisterDeviceInput? Device { get; set; }
 }

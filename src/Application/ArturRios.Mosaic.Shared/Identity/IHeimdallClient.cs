@@ -29,6 +29,15 @@ public interface IHeimdallClient
         CancellationToken cancellationToken);
 
     /// <summary>
+    ///     Signs a Scope Admin or System Admin in with its email and password, without a scope (Heimdall FR-AU-02):
+    ///     <c>POST api/auth/login</c> with no <c>scopeId</c>, so Heimdall looks the address up among its administrators
+    ///     only. The Owner's sign-in and re-authentication (UC-77) use it; what the token speaks for is the caller's to
+    ///     check.
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> SignInAdminAsync(string email, string password,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     ///     Completes a sign-in's two-factor challenge with a code or a recovery code (FR-AC-04):
     ///     <c>POST api/auth/2fa/verify</c>. Heimdall answers with the full token, as a sign-in without a challenge does.
     /// </summary>
@@ -56,6 +65,14 @@ public interface IHeimdallClient
     ///     address belongs to anyone; the link's base is the scope's (IR-19).
     /// </summary>
     Task<HeimdallResult<HeimdallAnswer<object>>> RequestPasswordResetAsync(string email,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Asks Heimdall to email a password-reset link to an administrator, the Owner among them (UC-04, UC-77):
+    ///     <c>POST api/auth/password-recovery</c> with no <c>scopeId</c>. Heimdall answers alike whether or not the address
+    ///     belongs to anyone; an administrator's link opens Heimdall's own page, never Mosaic's.
+    /// </summary>
+    Task<HeimdallResult<HeimdallAnswer<object>>> RequestAdminPasswordResetAsync(string email,
         CancellationToken cancellationToken);
 
     /// <summary>

@@ -90,7 +90,8 @@ public sealed record PaddleEventResult(
 ///     </para>
 ///     <para>
 ///         <b>Another subscription.</b> An account holds one subscription. Events of another Paddle subscription replace it
-///         only when it is not live: ended, cancelled past its period, or a grant, which a payment supersedes.
+///         only when it is not live: ended, cancelled past its period, or a grant, which a payment supersedes; never a
+///         live grant with a subscription that stopped, cancelled or paused.
 ///     </para>
 /// </remarks>
 public static class SubscriptionNotifications
@@ -170,6 +171,13 @@ public static class SubscriptionNotifications
         }
 
         var (status, stoppedAt) = mapped;
+
+        // A paid subscription that stopped never takes a live grant's place: it is the one the grant replaced (UC-77),
+        // whose cancellation Paddle tells of afterwards.
+        if (stoppedAt is not null && current is { Source: SubscriptionSource.Grant } && current.AcceptsUploads(now))
+        {
+            return (PaddleEventOutcome.OtherSubscription, current, false, false);
+        }
 
         var subscription = Held(account, current, e.SubscriptionId);
 

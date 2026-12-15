@@ -62,7 +62,12 @@ public class GetAccountQueryHandler(IAsyncReadOnlyRepository<Account, long> acco
                 Email = account.Email,
                 CreatedAt = account.CreatedAt,
                 Plan = allowance.PaymentsEnabled
-                    ? new AccountPlanOutput { Plan = allowance.Plan, RenewsAt = allowance.RenewsAt }
+                    ? new AccountPlanOutput
+                    {
+                        Plan = allowance.Plan,
+                        RenewsAt = allowance.RenewsAt,
+                        Granted = allowance.Granted
+                    }
                     : null,
                 Storage = new AccountStorageOutput
                 {

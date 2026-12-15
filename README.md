@@ -28,6 +28,8 @@ The requirements, use cases and operations of the whole product live in
 | `POST /api/subscription/change` | 8080 | A full device | Changes the plan to `{ plan, period }`, at once or at the renewal (UC-73) |
 | `DELETE /api/subscription/change` | 8080 | A full device | Keeps the plan, clearing a scheduled change (UC-73 AF-04) |
 | `POST /api/subscription/portal` | 8080 | A full device | Links to Paddle's customer portal for the account's paid subscription (UC-74); see [Managing billing](#managing-billing) |
+| `POST /api/admin/grants` | 8080 | The Owner's full device | Grants the account an email names a plan, until a date or with no end (UC-77); see [Granting a plan](#granting-a-plan) |
+| `POST /api/admin/grants/removal` | 8080 | The Owner's full device | Removes the account's grant: it ends now (UC-77) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
@@ -72,7 +74,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_QUOTA_ACCOUNT_BYTES` | No | | Every account's storage quota in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's quota applies |
 | `MOSAIC_QUOTA_ITEM_BYTES` | No | | The largest item a device may upload, in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's item limit applies |
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
-| `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code); account closures, vault passphrase changes and device removals, per account |
+| `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code); account closures, vault passphrase changes, device removals and the owner's grants, per account |
 | `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
 | `MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Session renewals, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `10` / `60` | Session renewals, per device session, from any address |
@@ -333,6 +335,53 @@ refuses, or answers no usable overview. `mosaic.billing.portal_sessions` counts 
 open the customer portal once from the app against the sandbox, and confirm the host of the link it opens. Should
 Paddle use another, the server answers `503` and logs that host, and the hosts above change with it (here, and in the
 apps' opener).
+
+## Granting a plan
+
+The server's owner, the Scope Admin who owns Heimdall's Mosaic scope, grants a plan for free (UC-77, FR-BL-11).
+
+**Signing in as the owner.** The owner's account is an ordinary one, with a vault, devices and sync, opened by a
+sign-in the owner chooses: `owner: true` on `POST /api/auth/login` and on its `POST /api/auth/2fa/verify`. The server
+then relays the sign-in to Heimdall without a scope, as Heimdall signs administrators in, and accepts only a token of
+a Scope Admin owning Mosaic's scope; a Scope Admin of another scope, a System Admin, or a User's token on that path is
+answered `401` as wrong credentials, and logged by its kind alone. A User's sign-in that fails is never retried as the
+owner's. There is no Google path for the owner: `owner: true` on `POST /api/auth/google` is `400`. With `owner: true`,
+`POST /api/auth/password-recovery` asks Heimdall without a scope too; Heimdall emails an administrator a link to its
+own reset page, not the web version's, and the answer says so.
+
+**Granting.** `POST /api/admin/grants` takes `{ email, plan, endsAt?, password }`: `plan` is `Sync`, `SyncPlus` or
+`SyncPro`, and `endsAt` a future instant, or none for a grant with no end. The account is the one that keeps the email
+(the copy taken at its last sign-in, compared ignoring case). It then has the plan as an active `Grant` subscription
+that accepts uploads, its vault deletion date is cleared, and its devices are told `SubscriptionChanged`. A grant
+replaces a grant's plan and end, and takes the place of a paid subscription that ended (one Paddle has yet to confirm
+it stopped billing is cancelled in Paddle first; `503` `paddle-unavailable` when Paddle cannot be reached, and nothing
+is granted). The answer is the subscription as the devices see it, and `replaced`: `None`, `Grant` or `Subscription`.
+
+**Removing.** `POST /api/admin/grants/removal` takes `{ email, password }` and ends the account's grant now, the one
+way any subscription ends ([Ending a subscription](#ending-a-subscription)): uploads stop, the answer has
+`vaultDeletesAt`, and the devices are told. A grant whose end date passes ends the same way, through the daily job.
+
+**The owner's re-authentication.** Both need a full device's session, and on top of it, on every request, the
+owner's password in the body: the server signs in to Heimdall without a scope under the email the calling account
+keeps, and goes on only when Heimdall answers a token of a Scope Admin owning Mosaic's scope whose identity is that
+account's. The token is then dropped; nothing is stored, and the device's session alone grants nothing, so a device
+left signed in cannot. With two-factor authentication Heimdall's challenge comes back as `200` with
+`requiresTwoFactor`, `challengeToken` and `twoFactorMethods`, and the same request is sent again with
+`{ challengeToken, code }` or `{ challengeToken, recoveryCode }` instead of the password. Each attempt spends the
+account's `MOSAIC_RATE_LIMIT_TARGET_*` budget (5 in 5 minutes) before Heimdall is asked; Heimdall's lockout applies
+on top.
+
+**Refusals** name their code in `data.refusal.code`: `400` for a plan, end, email or re-authentication that cannot be
+(`plan-invalid`, `grant-end-past`, `email-invalid`, `reauthentication-invalid`); `403` from an agent device
+(`agent-device-refused`), for a wrong password or code (`credentials-wrong`, `code-wrong`, `challenge-expired`; never
+`401`, which would read as the device's session ending), and for a caller who is not the owner (`not-owner`); `404`
+with payments off, or for an email no account keeps (`account-not-found`, and nothing more); `409` while the account
+pays through Paddle, active, past due or cancelled within its period (`paid-subscription-live`: it must be cancelled
+first), when two accounts keep the email (`email-ambiguous`), and for a removal without a grant (`no-grant`); `429`
+with `Retry-After`; `503` when Heimdall cannot be reached (`grant-unavailable`). The log says what was granted, until
+a date or with no end, and what it replaced, never to whom; `mosaic.billing.grants` counts grants and removals by
+outcome. A Paddle notification of the paid subscription a grant replaced, telling of its cancellation afterwards,
+leaves the grant as it is.
 
 ## Heimdall's Mosaic scope
 

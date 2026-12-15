@@ -21,11 +21,13 @@ public abstract class SignInHandler(DeviceSignIn deviceSignIn, ILogger logger)
     ///     Signs the device in with the full token Heimdall answered with. A restricted identity's token is
     ///     subject-rights-only, which no sign-in accepts: sign-in is unavailable to it (AF-06). A token of someone
     ///     who is not a User of Mosaic's scope is answered with <paramref name="outsideScope" />, wrong credentials by
-    ///     default. <paramref name="kind" /> says which kind of identity signed in, for reading its name and email.
+    ///     default. <paramref name="kind" /> says which kind of identity signed in, for reading its name and email;
+    ///     <paramref name="owner" /> whether it is the owner's sign-in, which accepts a Scope Admin of Mosaic's scope only.
     /// </summary>
     protected async Task<DataOutput<SignInCommandOutput?>> CompleteAsync(HeimdallSignIn answer,
         RegisterDeviceInput device, CancellationToken cancellationToken,
-        string outsideScope = IdentityMessages.CredentialsWrong, HeimdallIdentityKind kind = HeimdallIdentityKind.Person)
+        string outsideScope = IdentityMessages.CredentialsWrong, HeimdallIdentityKind kind = HeimdallIdentityKind.Person,
+        bool owner = false)
     {
         if (answer.ProcessingRestricted)
         {
@@ -37,7 +39,7 @@ public abstract class SignInHandler(DeviceSignIn deviceSignIn, ILogger logger)
             return Unavailable("Heimdall answered without a token");
         }
 
-        var result = await deviceSignIn.SignInUserAsync(token, device, cancellationToken, kind);
+        var result = await deviceSignIn.SignInUserAsync(token, device, cancellationToken, kind, owner);
 
         return result.Outcome switch
         {

@@ -25,6 +25,10 @@ namespace ArturRios.Mosaic.Command.Handlers;
 ///         Too many requests for one address, or from one caller, are AF-04's 429; Heimdall unavailable or answering
 ///         outside its contract is AF-03's 503. The address is never logged (NFR-10).
 ///     </para>
+///     <para>
+///         The server's owner asks by choosing to (<see cref="PasswordRecoveryCommand.Owner" />): the request names no
+///         scope, and Heimdall emails an administrator a link to its own reset page, which the answer says (UC-77).
+///     </para>
 /// </remarks>
 public class PasswordRecoveryCommandHandler(
     IHeimdallClient heimdall,
@@ -56,14 +60,18 @@ public class PasswordRecoveryCommandHandler(
                 limiter.Window);
         }
 
-        var result = await heimdall.RequestPasswordResetAsync(email, cancellationToken);
+        var result = command.Owner
+            ? await heimdall.RequestAdminPasswordResetAsync(email, cancellationToken)
+            : await heimdall.RequestPasswordResetAsync(email, cancellationToken);
 
         switch (result)
         {
             case { Answered: true, StatusCode: 200 }:
                 return DataOutput<PasswordRecoveryCommandOutput?>.New
                     .WithData(new PasswordRecoveryCommandOutput())
-                    .WithMessage(IdentityMessages.PasswordResetRequested);
+                    .WithMessage(command.Owner
+                        ? IdentityMessages.OwnerPasswordResetRequested
+                        : IdentityMessages.PasswordResetRequested);
             case { Answered: true, StatusCode: 429 }:
                 return RateLimitedOutput.Refuse<PasswordRecoveryCommandOutput?>(IdentityMessages.TooManyAttempts,
                     result.RetryAfter);

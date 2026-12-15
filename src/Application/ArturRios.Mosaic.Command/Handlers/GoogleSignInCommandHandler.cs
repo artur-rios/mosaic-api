@@ -53,6 +53,11 @@ public class GoogleSignInCommandHandler(
     public async Task<DataOutput<SignInCommandOutput?>> HandleAsync(GoogleSignInCommand command,
         CancellationToken cancellationToken = default)
     {
+        if (command.Owner)
+        {
+            return Failure(IdentityMessages.OwnerSignsInWithPassword);
+        }
+
         var validation = await s_validator.ValidateAsync(command, cancellationToken);
 
         if (!validation.IsValid)

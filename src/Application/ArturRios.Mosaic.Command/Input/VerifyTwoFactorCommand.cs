@@ -20,4 +20,7 @@ public class VerifyTwoFactorCommand : BaseCommand
 
     /// <summary>The device signing in, as <see cref="SignInCommand.Device" />.</summary>
     public RegisterDeviceInput? Device { get; set; }
+
+    /// <summary>Whether the challenge is the owner's sign-in's, as <see cref="SignInCommand.Owner" />.</summary>
+    public bool Owner { get; set; }
 }

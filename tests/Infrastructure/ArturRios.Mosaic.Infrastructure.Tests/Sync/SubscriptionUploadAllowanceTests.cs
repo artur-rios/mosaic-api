@@ -78,6 +78,32 @@ public class SubscriptionUploadAllowanceTests
         Assert.Equal(new UploadAllowance(false, true, null, null), allowance);
     }
 
+    [UnitTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GivenALiveGrant_WhenItsAllowanceIsAsked_ThenItSaysItIsGrantedWithItsEndOrNone(bool ends)
+    {
+        // Arrange
+        DateTimeOffset? endsAt = ends ? s_now.AddDays(400) : null;
+        await _subscriptions.CreateAsync(new Subscription
+        {
+            Account = _account,
+            Source = SubscriptionSource.Grant,
+            Plan = Plan.SyncPro,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodEndsAt = endsAt
+        }, Token);
+
+        // Act
+        var allowance = await Allowance().ForAccountAsync(_account.PublicId, Token);
+
+        // Assert
+        Assert.True(allowance.SubscriptionActive);
+        Assert.True(allowance.Granted);
+        Assert.Equal("SyncPro", allowance.Plan);
+        Assert.Equal(endsAt, allowance.RenewsAt);
+    }
+
     [UnitFact]
     public async Task GivenTheSmallestPlan_WhenItsAllowanceIsAsked_ThenItsItemLimitIsFiftyMegabytes()
     {

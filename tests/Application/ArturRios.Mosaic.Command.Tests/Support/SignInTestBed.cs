@@ -36,6 +36,7 @@ public sealed class SignInTestBed
         RenewalTokens.Setup(x => x.Issue()).Returns(Renewal);
         AccessTokens.Setup(x => x.Issue(It.IsAny<DeviceSessionIdentity>())).Returns(Access);
         HeimdallSignsIn(SignedIn(HeimdallToken));
+        HeimdallSignsInAsAdmin(SignedIn(HeimdallToken));
         HeimdallVerifies(SignedIn(HeimdallToken));
         HeimdallSignsInWithGoogle(SignedIn(HeimdallToken));
         TokenReads(HeimdallTokenReading.Trusted(new HeimdallIdentity(Person, HeimdallRole.User)));
@@ -64,6 +65,10 @@ public sealed class SignInTestBed
 
     public void HeimdallSignsIn(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>
         Heimdall.Setup(x => x.SignInAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+
+    public void HeimdallSignsInAsAdmin(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>
+        Heimdall.Setup(x => x.SignInAdminAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
     public void HeimdallVerifies(HeimdallResult<HeimdallAnswer<HeimdallSignIn>> result) =>

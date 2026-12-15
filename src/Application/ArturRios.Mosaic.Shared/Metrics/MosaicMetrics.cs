@@ -65,6 +65,11 @@ public static class MosaicMetrics
         description: "Sessions of Paddle's customer portal (UC-74), by outcome: opened, payments-disabled, "
                      + "no-paid-subscription, rate-limited or unavailable.");
 
+    private static readonly Counter<long> s_grants = s_meter.CreateCounter<long>(
+        "mosaic.billing.grants",
+        description: "The Owner's grants and their removals (UC-77), by operation (grant or removal) and outcome: granted, "
+                     + "removed, or the refusal's code, such as not-owner, account-not-found or paid-subscription-live.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -129,4 +134,13 @@ public static class MosaicMetrics
     /// </param>
     public static void PortalSession(string outcome) =>
         s_portalSessions.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="operation"><c>grant</c> or <c>removal</c>.</param>
+    /// <param name="outcome">
+    ///     <c>granted</c>, <c>removed</c>, or the refusal's code, such as <c>not-owner</c>. Never the account, the email
+    ///     or the identity.
+    /// </param>
+    public static void OwnerCommand(string operation, string outcome) =>
+        s_grants.Add(1, new KeyValuePair<string, object?>("operation", operation),
+            new KeyValuePair<string, object?>("outcome", outcome));
 }

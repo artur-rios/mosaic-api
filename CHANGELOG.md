@@ -316,6 +316,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   from a device that holds it, once a subscription accepts uploads (`402` before), keeping the `vaultKeyVersion` the
   device sends.
 - The migration `VaultDeletedAt` adds when the server deleted an account's vault.
+- Granting a plan (UC-77): the server's owner signs a device in as the owner with `owner: true` on
+  `POST /api/auth/login` and `POST /api/auth/2fa/verify`, relayed to Heimdall without a scope and accepted only for a
+  Scope Admin owning Mosaic's scope, and asks for a password reset the same way on
+  `POST /api/auth/password-recovery`, which Heimdall answers with a link to its own page. `POST /api/admin/grants`
+  grants the account an email names a plan until a date or with no end, replacing a grant or a paid subscription that
+  ended, clearing the vault deletion date and telling its devices; `POST /api/admin/grants/removal` ends a grant now,
+  as any subscription ends. Each request re-authenticates the owner with Heimdall under the calling account's email
+  (`403` `not-owner` for anyone else), within the account's `admin-sign-in` budget. A paid subscription that accepts
+  uploads is refused `409` until cancelled, an email no account keeps is `404`, and a removal without a grant `409`.
+  The log never names the account; `mosaic.billing.grants` counts grants and removals by outcome.
+  `GET /api/accounts/me` says `plan.granted: true` for a grant, whose `renewsAt` is when it ends, or null for none.
 
 ### Changed
 
@@ -323,6 +334,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   its paid period running, within its plan's storage and item limits (FR-BL-02), instead of never;
   `GET /api/accounts/me` names the plan and when it renews.
 - Closing an account with a live Paddle subscription now cancels it in Paddle at once first.
+- A Paddle notification that another paid subscription of the account was cancelled or paused no longer takes the
+  place of a live grant.
 - Removing a full device now records each content key the vault keeps as due with the vault key, and
   `keyReplacement.contentKeyIds` lists the keys due without a successor in every case; `retiringKeyIds` lists those
   with one that are not retired yet. Uploads, and opening an agent device's pairing, refuse a replaced key as unknown.

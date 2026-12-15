@@ -554,6 +554,33 @@ public class SubscriptionNotificationsTests
         Assert.Equal(SubscriptionId, grant.PaddleSubscriptionId);
     }
 
+    [UnitTheory]
+    [InlineData(PaddleStatuses.Canceled)]
+    [InlineData(PaddleStatuses.Paused)]
+    public void GivenALiveGrant_WhenPaddleTellsOfAnotherSubscriptionStopping_ThenTheGrantStays(string status)
+    {
+        // Arrange: the paid subscription the grant replaced (UC-77), whose cancellation Paddle tells of afterwards.
+        var grant = new Subscription
+        {
+            AccountId = _account.Id,
+            Source = SubscriptionSource.Grant,
+            Plan = Plan.Sync,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodEndsAt = s_now.AddDays(60)
+        };
+
+        // Act
+        var result = Apply(grant, Updated(s_now.AddMinutes(-1), status, canceledAt: s_now.AddMinutes(-2),
+            pausedAt: s_now.AddMinutes(-2), subscriptionId: OtherSubscriptionId));
+
+        // Assert
+        Assert.Equal(PaddleEventOutcome.OtherSubscription, result.Outcome);
+        Assert.False(result.Changed);
+        Assert.Equal(SubscriptionSource.Grant, grant.Source);
+        Assert.Equal(SubscriptionStatus.Active, grant.Status);
+        Assert.Null(grant.PaddleSubscriptionId);
+    }
+
     [UnitFact]
     public void GivenNoSubscriptionYet_WhenTheCheckoutsTransactionCompletesFirst_ThenItCreatesAnActiveOneWithItsPayment()
     {

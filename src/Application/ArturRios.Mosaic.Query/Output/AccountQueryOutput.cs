@@ -34,6 +34,12 @@ public class AccountPlanOutput
 
     /// <summary>When the plan renews or ends; <see langword="null" /> without a plan or for a grant with no end.</summary>
     public DateTimeOffset? RenewsAt { get; init; }
+
+    /// <summary>
+    ///     Whether the plan is the server's owner's grant (UC-77): it ends at <see cref="RenewsAt" />, or never, and does
+    ///     not renew.
+    /// </summary>
+    public bool Granted { get; init; }
 }
 
 /// <summary>
