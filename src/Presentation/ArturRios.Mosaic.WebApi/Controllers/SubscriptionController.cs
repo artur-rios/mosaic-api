@@ -17,7 +17,8 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 
 /// <summary>
 ///     The account's subscription (System Requirements Document §5.7): reading it, as the app does after a checkout and
-///     whenever <c>SubscriptionChanged</c> arrives (UC-72 AF-03), and starting a checkout for a plan (UC-72 step 2).
+///     whenever <c>SubscriptionChanged</c> arrives (UC-72 AF-03), starting a checkout for a plan (UC-72 step 2), and
+///     changing the plan, previewing the change first and keeping the plan instead (UC-73).
 /// </summary>
 /// <remarks>The account is the one the device's access token names; the answers are never stored by a cache.</remarks>
 [Route("api/subscription")]
@@ -87,6 +88,125 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
         var output = await commands.ExecuteCommandAsync<StartCheckoutCommand, StartCheckoutCommandOutput>(command,
             HttpContext.RequestAborted);
 
+        if (output is IRateLimitedOutput limited)
+        {
+            Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))
+                .ToString(CultureInfo.InvariantCulture);
+        }
+
+        return output.ToActionResult(statusMap: SubscriptionMessageMap.Statuses).Result!;
+    }
+
+    /// <summary>
+    ///     <c>POST /api/subscription/change/preview</c> with <c>{ plan, period }</c> (UC-73 step 1): when the change applies
+    ///     (<c>Now</c>, or <c>Renewal</c> with <c>effectiveAt</c>) and what Paddle charges now and from the renewal, tax
+    ///     included, in the subscription's currency. Refused as the change is, with <c>refusal</c> naming why; 429 with
+    ///     <c>Retry-After</c> past the account's budget; 503 when Paddle cannot be reached.
+    /// </summary>
+    [HttpPost]
+    [Route("change/preview")]
+    [RequestSizeLimit(MaximumCheckoutBodyBytes)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<PreviewPlanChangeQueryOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> PreviewChange([FromBody] PreviewPlanChangeQuery? query)
+    {
+        if (Request.ContentLength > MaximumCheckoutBodyBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                DataOutput<object?>.New.WithError(AuthController.BodyTooLarge));
+        }
+
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+        query ??= new PreviewPlanChangeQuery();
+        query.AccountId = device.AccountId;
+        query.DeviceKind = device.Kind;
+
+        var output = await queries.ExecuteQueryAsync<PreviewPlanChangeQuery, PreviewPlanChangeQueryOutput>(query,
+            HttpContext.RequestAborted);
+
+        return Answer(output);
+    }
+
+    /// <summary>
+    ///     <c>POST /api/subscription/change</c> with <c>{ plan, period }</c> (UC-73, FR-BL-05, FR-BL-06): a change that makes
+    ///     nothing smaller is asked of Paddle at once (<c>when</c> <c>Now</c>; Paddle's notification applies the plan), and
+    ///     one that makes anything smaller, or any change paid with Pix, is scheduled for the renewal (<c>Renewal</c>, with
+    ///     the subscription). 400 for a plan or period the server does not sell; 401 without a valid access token; 402 when
+    ///     Paddle declined the payment; 403 for an agent device; 404 with payments off; 409 with <c>refusal</c> naming why
+    ///     (no paid subscription, a grant, past due, cancelled, a change already scheduled, the current plan, data that does
+    ///     not fit the smaller plan with how much to delete, or Paddle's renewal under way); 429 with <c>Retry-After</c>; 503
+    ///     when Paddle cannot be reached; 413 for a body over its limit.
+    /// </summary>
+    [HttpPost]
+    [Route("change")]
+    [RequestSizeLimit(MaximumCheckoutBodyBytes)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status402PaymentRequired)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<ChangePlanCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Change([FromBody] ChangePlanCommand? command)
+    {
+        if (Request.ContentLength > MaximumCheckoutBodyBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                DataOutput<object?>.New.WithError(AuthController.BodyTooLarge));
+        }
+
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+        command ??= new ChangePlanCommand();
+        command.AccountId = device.AccountId;
+        command.DeviceKind = device.Kind;
+
+        var output = await commands.ExecuteCommandAsync<ChangePlanCommand, ChangePlanCommandOutput>(command,
+            HttpContext.RequestAborted);
+
+        return Answer(output);
+    }
+
+    /// <summary>
+    ///     <c>DELETE /api/subscription/change</c> (UC-73 AF-04): keeps the plan, clearing a scheduled change, and undoing it
+    ///     in Paddle when Paddle was told of it; the same answer when nothing is scheduled. 401, 403 and 404 as the change;
+    ///     409 with <c>refusal</c> when Paddle cannot undo it now (past due, cancelled, its renewal under way); 429; 503 when
+    ///     Paddle cannot be reached, the change staying scheduled.
+    /// </summary>
+    [HttpDelete]
+    [Route("change")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<KeepPlanCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<KeepPlanCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<KeepPlanCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<KeepPlanCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<KeepPlanCommandOutput>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<KeepPlanCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Keep()
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        var output = await commands.ExecuteCommandAsync<KeepPlanCommand, KeepPlanCommandOutput>(
+            new KeepPlanCommand { AccountId = device.AccountId, DeviceKind = device.Kind }, HttpContext.RequestAborted);
+
+        return Answer(output);
+    }
+
+    /// <summary>The answer of <paramref name="output" />, with <c>Retry-After</c> when it was refused for its rate.</summary>
+    private IActionResult Answer<T>(DataOutput<T?> output) where T : class
+    {
         if (output is IRateLimitedOutput limited)
         {
             Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds))

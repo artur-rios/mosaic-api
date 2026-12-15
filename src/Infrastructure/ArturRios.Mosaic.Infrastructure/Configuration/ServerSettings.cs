@@ -134,9 +134,13 @@ public sealed class ServerSettings
             Trash = new TrashSettings(TimeSpan.FromDays(settings.Number(TrashSettings.RetentionDaysVariable,
                 TrashSettings.DefaultRetentionDays, TrashSettings.MinimumRetentionDays,
                 TrashSettings.MaximumRetentionDays))),
-            Subscriptions = new SubscriptionSettings(TimeSpan.FromDays(settings.Number(
-                SubscriptionSettings.VaultRetentionDaysVariable, SubscriptionSettings.DefaultVaultRetentionDays,
-                SubscriptionSettings.MinimumVaultRetentionDays, SubscriptionSettings.MaximumVaultRetentionDays))),
+            Subscriptions = new SubscriptionSettings(
+                TimeSpan.FromDays(settings.Number(SubscriptionSettings.VaultRetentionDaysVariable,
+                    SubscriptionSettings.DefaultVaultRetentionDays, SubscriptionSettings.MinimumVaultRetentionDays,
+                    SubscriptionSettings.MaximumVaultRetentionDays)),
+                TimeSpan.FromDays(settings.Number(SubscriptionSettings.DowngradeWarningDaysVariable,
+                    SubscriptionSettings.DefaultDowngradeWarningDays, SubscriptionSettings.MinimumDowngradeWarningDays,
+                    SubscriptionSettings.MaximumDowngradeWarningDays))),
             CalendarFeed = calendarFeed,
             LogPath = logPath,
             LogRetention = logRetention,

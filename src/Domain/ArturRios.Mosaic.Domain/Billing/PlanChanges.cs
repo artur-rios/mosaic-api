@@ -25,6 +25,12 @@ public enum PlanChangeTiming
 /// </remarks>
 public static class PlanChanges
 {
+    /// <summary>
+    ///     How long before the renewal the server tells Paddle to bill a scheduled change from it: the daily job then has
+    ///     three runs to reach Paddle before the renewal, and Paddle refuses any change within 30 minutes of it.
+    /// </summary>
+    public static readonly TimeSpan PaddleNotice = TimeSpan.FromDays(3);
+
     /// <summary>When the change from <paramref name="from" /> to <paramref name="to" /> applies.</summary>
     public static PlanChangeTiming TimingOf(PlanChoice from, PlanChoice to, bool paysWithPix)
     {

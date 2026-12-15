@@ -63,6 +63,12 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             (3600): an account's checkouts (UC-72), from any of its devices. Each creates a transaction in Paddle, whose
 ///             API allows 240 requests a minute for the whole server: a User picks a plan a few times, not twenty.
 ///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT</c> (30) per
+///             <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_WINDOW_SECONDS</c> (3600): an account's previews, changes and cancelled
+///             changes of its plan (UC-73), from any of its devices, each of which asks Paddle: a User looks at a few
+///             changes and confirms one, not thirty.
+///         </item>
 ///     </list>
 /// </remarks>
 public sealed class RateLimitOptions
@@ -87,6 +93,8 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget Checkout { get; init; } = new(20, TimeSpan.FromSeconds(3600));
 
+    public RateLimitBudget PlanChange { get; init; } = new(30, TimeSpan.FromSeconds(3600));
+
     /// <summary>The budget <see cref="ITargetRateLimiter" /> spends for <paramref name="scope" />.</summary>
     public RateLimitBudget BudgetOf(string scope) => scope switch
     {
@@ -94,6 +102,7 @@ public sealed class RateLimitOptions
         RateLimitScopes.PairingClaim => Claim,
         RateLimitScopes.CalendarFeed => CalendarFeed,
         RateLimitScopes.Checkout => Checkout,
+        RateLimitScopes.PlanChange => PlanChange,
         _ => Target
     };
 
@@ -111,7 +120,8 @@ public sealed class RateLimitOptions
             Pairing = ReadBudget(settings, "PAIRING", defaults.Pairing),
             Claim = ReadBudget(settings, "CLAIM", defaults.Claim),
             CalendarFeed = ReadBudget(settings, "CALENDAR_FEED", defaults.CalendarFeed),
-            Checkout = ReadBudget(settings, "CHECKOUT", defaults.Checkout)
+            Checkout = ReadBudget(settings, "CHECKOUT", defaults.Checkout),
+            PlanChange = ReadBudget(settings, "PLAN_CHANGE", defaults.PlanChange)
         };
     }
 

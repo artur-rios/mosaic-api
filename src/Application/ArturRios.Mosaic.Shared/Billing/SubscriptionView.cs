@@ -1,3 +1,4 @@
+using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Entities;
 
 namespace ArturRios.Mosaic.Shared.Billing;
@@ -12,7 +13,7 @@ namespace ArturRios.Mosaic.Shared.Billing;
 /// <param name="Status"><c>Active</c>, <c>PastDue</c>, <c>Cancelled</c> or <c>Ended</c>.</param>
 /// <param name="Active">Whether the server accepts the account's uploads now (FR-BL-02).</param>
 /// <param name="CurrentPeriodEndsAt">When the period paid renews or ends; a grant's end date, if any.</param>
-/// <param name="ScheduledChange">A downgrade waiting for the renewal (UC-73); <see langword="null" /> without one.</param>
+/// <param name="ScheduledChange">A change waiting for the renewal (UC-73); <see langword="null" /> without one.</param>
 /// <param name="PaysWithPix">Whether it is paid with Pix, where an upgrade waits for the renewal (BR-63).</param>
 public sealed record SubscriptionView(
     string Source,
@@ -24,8 +25,13 @@ public sealed record SubscriptionView(
     ScheduledChangeView? ScheduledChange,
     bool PaysWithPix)
 {
-    /// <summary>The view of <paramref name="subscription" /> at <paramref name="now" />.</summary>
-    public static SubscriptionView Of(Subscription subscription, DateTimeOffset now)
+    /// <summary>
+    ///     The view of <paramref name="subscription" /> at <paramref name="now" />. A scheduled downgrade the account's
+    ///     <paramref name="storedBytes" /> no longer fit says by how much once its renewal is within
+    ///     <paramref name="downgradeWarning" /> (UC-73 AF-03, FR-BL-07).
+    /// </summary>
+    public static SubscriptionView Of(Subscription subscription, DateTimeOffset now, long storedBytes,
+        TimeSpan downgradeWarning)
     {
         ArgumentNullException.ThrowIfNull(subscription);
 
@@ -38,9 +44,27 @@ public sealed record SubscriptionView(
             subscription.CurrentPeriodEndsAt,
             subscription.ScheduledPlan is { } plan
                 ? new ScheduledChangeView(plan.ToString(), subscription.ScheduledPeriod?.ToString(),
-                    subscription.CurrentPeriodEndsAt)
+                    subscription.ScheduledAt ?? subscription.CurrentPeriodEndsAt,
+                    ExcessBytes(subscription, now, storedBytes, downgradeWarning))
                 : null,
             subscription.PaysWithPix);
+    }
+
+    /// <summary>
+    ///     What must be deleted for the data to fit a scheduled downgrade whose renewal is within
+    ///     <paramref name="warning" /> of <paramref name="now" />; <see langword="null" /> when it fits, is no downgrade, or
+    ///     is further away.
+    /// </summary>
+    public static long? ExcessBytes(Subscription subscription, DateTimeOffset now, long storedBytes, TimeSpan warning)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+
+        return subscription.ScheduledPlan is { } plan
+               && (subscription.ScheduledAt ?? subscription.CurrentPeriodEndsAt) is { } renewal
+               && renewal - now <= warning
+               && PlanChanges.ShrinksStorage(subscription.Plan, plan)
+            ? PlanChanges.ExcessBytes(storedBytes, plan)
+            : null;
     }
 }
 
@@ -48,4 +72,8 @@ public sealed record SubscriptionView(
 /// <param name="Plan">The plan it moves to.</param>
 /// <param name="Period">The period it moves to.</param>
 /// <param name="EffectiveAt">When it applies: the renewal.</param>
-public sealed record ScheduledChangeView(string Plan, string? Period, DateTimeOffset? EffectiveAt);
+/// <param name="ExcessBytes">
+///     How much must be deleted for the data to fit the smaller plan, once the renewal is close (UC-73 AF-03);
+///     <see langword="null" /> otherwise.
+/// </param>
+public sealed record ScheduledChangeView(string Plan, string? Period, DateTimeOffset? EffectiveAt, long? ExcessBytes = null);

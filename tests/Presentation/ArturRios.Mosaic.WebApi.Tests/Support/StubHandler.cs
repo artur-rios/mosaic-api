@@ -25,6 +25,9 @@ public sealed class StubHandler(HttpStatusCode status, string body = """{"data":
     /// <summary>Each request as <c>METHOD /path</c>, in the order they came.</summary>
     public ConcurrentQueue<string> Calls { get; } = new();
 
+    /// <summary>Each request as <c>METHOD /path</c> with its body, in the order they came.</summary>
+    public ConcurrentQueue<(string Call, string? Body)> Sent { get; } = new();
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
@@ -32,6 +35,7 @@ public sealed class StubHandler(HttpStatusCode status, string body = """{"data":
         LastAuthorization = request.Headers.Authorization?.ToString();
         LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         Calls.Enqueue($"{request.Method} {request.RequestUri!.AbsolutePath}");
+        Sent.Enqueue(($"{request.Method} {request.RequestUri!.AbsolutePath}", LastBody));
 
         return new HttpResponseMessage(Status) { Content = new StringContent(Body) };
     }
