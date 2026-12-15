@@ -27,6 +27,7 @@ The requirements, use cases and operations of the whole product live in
 | `POST /api/subscription/change/preview` | 8080 | A full device | When a change to `{ plan, period }` applies and what Paddle charges for it (UC-73); see [Changing the plan](#changing-the-plan) |
 | `POST /api/subscription/change` | 8080 | A full device | Changes the plan to `{ plan, period }`, at once or at the renewal (UC-73) |
 | `DELETE /api/subscription/change` | 8080 | A full device | Keeps the plan, clearing a scheduled change (UC-73 AF-04) |
+| `POST /api/subscription/portal` | 8080 | A full device | Links to Paddle's customer portal for the account's paid subscription (UC-74); see [Managing billing](#managing-billing) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
@@ -80,6 +81,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `3600` | Fetches through the calendar pass-through, per account, from any of its devices |
 | `MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Checkouts started, per account, from any of its devices |
 | `MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `30` / `3600` | Plan changes previewed, made, or undone in Paddle, per account, from any of its devices |
+| `MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Sessions of Paddle's customer portal, per account, from any of its devices |
 | `MOSAIC_CALENDAR_FEED_MAX_BYTES` | No | `10485760` | The largest feed the calendar pass-through answers, after decompression: 1024 to 104857600 bytes (10 MiB by default, the installed apps' own bound) |
 | `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` | No | `20` | How long one fetch through the calendar pass-through may take, its redirects and its body included: 1 to 120 |
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
@@ -261,6 +263,40 @@ reached or refuses. Also `404` with payments off, `403` from an agent device, an
 period changes. Before taking payments, check it once in the sandbox: schedule a yearly to monthly change, let the
 `scheduled-change` job tell Paddle (or move the renewal within three days), and confirm in the subscription that the
 `items` show the monthly price, `next_billed_at` is still the yearly renewal, and nothing was billed.
+
+## Managing billing
+
+`POST /api/subscription/portal` (a full device, no body; never cached) opens Paddle's customer portal for the
+account's paid subscription (UC-74), where the User updates the payment method, downloads invoices or cancels. The
+server asks Paddle for a portal session (`POST /customers/{customer_id}/portal-sessions` with
+`{ "subscription_ids": ["sub_…"] }`), sending Paddle's own identifiers of the customer and the subscription and
+nothing else, and answers its links:
+
+```json
+{ "overview": "https://customer-portal.paddle.com/cpl_…?action=overview&token=pga_…",
+  "cancel": "https://customer-portal.paddle.com/cpl_…?action=cancel_subscription&subscription_id=sub_…&token=pga_…",
+  "updatePaymentMethod": "https://customer-portal.paddle.com/cpl_…?action=update_subscription_payment_method&subscription_id=sub_…&token=pga_…" }
+```
+
+`cancel` and `updatePaymentMethod` are `null` when Paddle answered none for the subscription. Each link carries a token
+that lets its holder into the customer's portal until Paddle expires it: the server never logs or stores them, and
+the apps open them at once. A link is taken only when it is `https` on Paddle's portal hosts,
+`customer-portal.paddle.com` or `sandbox-customer-portal.paddle.com`, without credentials and at most 4096 characters;
+an overview on any other host is answered `503`, and the log names its host alone (*Paddle answered a customer portal
+link on an unexpected host …*). What the User does in the portal reaches the server as Paddle's notifications
+(UC-75): a cancellation there is scheduled by Paddle for the end of the period, and the subscription shows as
+`Cancelled`, still accepting uploads, until then (AF-01).
+
+The subscription must be Paddle's and live: active, past due, or cancelled within the period paid. Refusals: `404`
+with payments off; `403` from an agent device; `409` without a paid subscription to manage (none, a grant, or one that
+ended); `429` with `Retry-After` past `MOSAIC_RATE_LIMIT_PORTAL_*` (20 an hour); `503` when Paddle cannot be reached,
+refuses, or answers no usable overview. `mosaic.billing.portal_sessions` counts them by outcome.
+
+**Owner task.** Paddle's documentation shows only the live portal's host, `customer-portal.paddle.com`; the sandbox's,
+`sandbox-customer-portal.paddle.com`, is inferred from Paddle's other sandbox hosts. Before the hosted service opens,
+open the customer portal once from the app against the sandbox, and confirm the host of the link it opens. Should
+Paddle use another, the server answers `503` and logs that host, and the hosts above change with it (here, and in the
+apps' opener).
 
 ## Heimdall's Mosaic scope
 
