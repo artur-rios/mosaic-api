@@ -1,5 +1,6 @@
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Mosaic.Command.Admin;
 using ArturRios.Mosaic.Command.Billing;
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
@@ -60,6 +61,11 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<ICommandHandlerAsync<ChangePlanCommand, ChangePlanCommandOutput>, ChangePlanCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<KeepPlanCommand, KeepPlanCommandOutput>, KeepPlanCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<OpenPortalCommand, OpenPortalCommandOutput>, OpenPortalCommandHandler>();
+        services.AddScoped<OwnerCheck>();
+        services.AddScoped<OwnerCommandServices>();
+        services.AddScoped<ICommandHandlerAsync<GrantPlanCommand, GrantPlanCommandOutput>, GrantPlanCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<RemoveGrantCommand, RemoveGrantCommandOutput>,
+            RemoveGrantCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<CreateContentKeyCommand, CreateContentKeyCommandOutput>,
             CreateContentKeyCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<OpenPairingCommand, OpenPairingCommandOutput>,
