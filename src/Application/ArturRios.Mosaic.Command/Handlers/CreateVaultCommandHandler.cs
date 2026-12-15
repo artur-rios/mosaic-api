@@ -95,6 +95,16 @@ public class CreateVaultCommandHandler(
         // which is what then keeps it; until then its devices hold it alone.
         if (account.VaultDeletedAt is not null)
         {
+            // Only a device that holds the vault uploads it again, naming the key version it holds: a device creating a
+            // new vault, as a device new to the account would, is told the vault was deleted instead, so it never takes
+            // the place of the one the other devices hold.
+            if (command.VaultKeyVersion is null)
+            {
+                logger.LogInformation("Refused a new vault over one the server deleted: no key version was named");
+
+                return Failure(VaultMessages.VaultDeleted);
+            }
+
             var allowance = await allowances.ForAccountAsync(command.AccountId, cancellationToken);
 
             if (allowance.PaymentsEnabled && !allowance.SubscriptionActive)

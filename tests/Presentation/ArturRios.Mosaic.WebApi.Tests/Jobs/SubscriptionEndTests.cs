@@ -374,12 +374,14 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         var key = Guid.NewGuid();
 
         // Act
+        var created = await SendAsync(server, HttpMethod.Post, "/api/vault", device.Access.Token, NewVault(key));
         var unsubscribed = await SendAsync(server, HttpMethod.Post, "/api/vault", device.Access.Token, NewVault(key, 2));
         await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.Active, Now.AddMonths(1));
         var uploaded = await SendAsync(server, HttpMethod.Post, "/api/vault", device.Access.Token, NewVault(key, 2));
         var again = await SendAsync(server, HttpMethod.Post, "/api/vault", device.Access.Token, NewVault(Guid.NewGuid(), 2));
 
-        // Assert
+        // Assert: a new vault, which names no key version, never takes the deleted one's place.
+        Assert.Equal(HttpStatusCode.Gone, created.Status);
         Assert.Equal(HttpStatusCode.PaymentRequired, unsubscribed.Status);
         Assert.Equal(VaultMessages.SubscriptionRequiredToUpload, unsubscribed.Body.GetProperty("errors")[0].GetString());
         Assert.Equal(HttpStatusCode.Created, uploaded.Status);

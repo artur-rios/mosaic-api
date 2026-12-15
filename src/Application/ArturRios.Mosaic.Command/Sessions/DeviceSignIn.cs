@@ -164,8 +164,10 @@ public class DeviceSignIn(
             account.RefreshIdentity(profile.Name, profile.Email);
         }
 
-        // A new account has no vault; an existing one has once a device stored its envelopes (UC-09).
-        var hasVault = !opened && await envelopes.Query().AnyAsync(x => x.AccountId == account.Id, cancellationToken);
+        // A new account has no vault; an existing one has once a device stored its envelopes (UC-09), and still has one
+        // the server deleted after its subscription ended (UC-76): the device joins it, never creates another.
+        var hasVault = !opened && (account.VaultDeletedAt is not null ||
+                                   await envelopes.Query().AnyAsync(x => x.AccountId == account.Id, cancellationToken));
 
         if (opened)
         {

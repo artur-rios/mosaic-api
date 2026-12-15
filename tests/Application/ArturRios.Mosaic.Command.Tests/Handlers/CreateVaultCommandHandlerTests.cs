@@ -306,12 +306,29 @@ public class CreateVaultCommandHandlerTests
         SubscriptionIs(active: false);
 
         // Act
-        var output = await Handler().HandleAsync(Command(_account), Token);
+        var output = await Handler().HandleAsync(Command(_account, x => x.VaultKeyVersion = 1), Token);
 
         // Assert
         Assert.False(output.Success);
         Assert.Equal([VaultMessages.SubscriptionRequiredToUpload], output.Errors);
         Assert.Equal(deletedAt, _account.VaultDeletedAt);
+        Assert.Empty(_envelopes.Query());
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultTheServerDeleted_WhenADeviceCreatesANewVaultNamingNoKeyVersion_ThenItIsToldTheVaultWasDeleted()
+    {
+        // Arrange
+        _account.VaultDeletedAt = SignInTestBed.Now.AddDays(-3);
+        SubscriptionIs(active: true);
+
+        // Act
+        var output = await Handler().HandleAsync(Command(_account), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.VaultDeleted], output.Errors);
+        Assert.NotNull(_account.VaultDeletedAt);
         Assert.Empty(_envelopes.Query());
     }
 

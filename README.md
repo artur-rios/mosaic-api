@@ -207,8 +207,10 @@ After the deletion `GET /api/vault`, `GET /api/keys` and `GET /api/changes` answ
 alike (a vault moved elsewhere answers its move first); `GET /api/subscription` shows `vaultDeletedAt`. A device that
 holds the vault uploads it again with `POST /api/vault`, as a vault is created, once a subscription accepts uploads
 (`402` before), sending `vaultKeyVersion`, the vault key version it holds, which the vault keeps (the server keeps no
-version of a deleted vault, so it takes the device's; a new vault always starts at 1). The first upload wins; another
-device's is `409`, as for any vault that exists. Agent devices' projects went with the content keys: the User gives
+version of a deleted vault, so it takes the device's; a new vault always starts at 1). A `POST /api/vault` that names
+no version is a device creating a new vault, and is answered `410` as above, so it never takes the place of the vault
+the other devices hold; signing in to such an account answers `hasVault: true`, so a new device joins rather than
+creates. The first upload wins; another device's is `409`, as for any vault that exists. Agent devices' projects went with the content keys: the User gives
 them their projects again from a full device (UC-60).
 
 ## Subscribing
