@@ -326,6 +326,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`403` `not-owner` for anyone else), within the account's `admin-sign-in` budget. A paid subscription that accepts
   uploads is refused `409` until cancelled, an email no account keeps is `404`, and a removal without a grant `409`.
   The log never names the account; `mosaic.billing.grants` counts grants and removals by outcome.
+  `GET /api/accounts/me` says `plan.granted: true` for a grant, whose `renewsAt` is when it ends, or null for none.
 
 ### Changed
 
