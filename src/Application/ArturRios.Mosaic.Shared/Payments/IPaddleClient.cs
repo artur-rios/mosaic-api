@@ -30,4 +30,16 @@ public interface IPaddleClient
     ///     refused, or answered no usable checkout address. Never throws for Paddle's answer or its absence.
     /// </summary>
     Task<PaddleCheckout?> CreateCheckoutAsync(string priceId, Guid accountId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Changes the price of the Paddle subscription <paramref name="change" /> names (UC-73), billed as it says. Answers
+    ///     what Paddle did; never throws for Paddle's answer or its absence.
+    /// </summary>
+    Task<PaddleUpdate> ChangeItemsAsync(PaddleItemsChange change, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Previews the change <paramref name="change" /> describes without making it (UC-73 step 1): what Paddle would
+    ///     charge now and from the renewal. Never throws for Paddle's answer or its absence.
+    /// </summary>
+    Task<PaddleUpdatePreview> PreviewItemsChangeAsync(PaddleItemsChange change, CancellationToken cancellationToken);
 }

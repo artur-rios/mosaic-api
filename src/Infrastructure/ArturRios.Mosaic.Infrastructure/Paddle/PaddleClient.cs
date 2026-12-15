@@ -63,8 +63,7 @@ public sealed class PaddleClient(HttpClient http, ILogger<PaddleClient> logger) 
     /// </summary>
     public async Task<bool> CancelSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(subscriptionId) || subscriptionId.Length > 64
-                                                 || !subscriptionId.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        if (!IsSubscriptionId(subscriptionId))
         {
             logger.LogWarning("Did not ask Paddle to cancel a subscription whose identifier is not one of Paddle's");
 
@@ -101,6 +100,192 @@ public sealed class PaddleClient(HttpClient http, ILogger<PaddleClient> logger) 
             return false;
         }
     }
+
+    /// <summary>
+    ///     Whether <paramref name="value" /> may be one of Paddle's subscription identifiers (<c>sub_…</c>), and so may be
+    ///     put in a request's path.
+    /// </summary>
+    private static bool IsSubscriptionId(string? value) =>
+        value is { Length: > 4 and <= 64 } && value.StartsWith("sub_", StringComparison.Ordinal)
+                                          && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    /// <summary>
+    ///     Replaces a subscription's item with another price (developer.paddle.com, API reference: <i>Update a
+    ///     subscription</i>): <c>PATCH /subscriptions/{id}</c> with the one item, the proration billing mode, and, for a
+    ///     charge now, <c>on_payment_failure</c> <c>prevent_change</c>, so an upgrade not paid changes nothing. Paddle's
+    ///     refusals are told by their error code; Paddle's body is never logged, only its status and code.
+    /// </summary>
+    public async Task<PaddleUpdate> ChangeItemsAsync(PaddleItemsChange change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        var (outcome, data) = await PatchAsync(change, $"subscriptions/{change.SubscriptionId}", "a subscription's change",
+            cancellationToken);
+
+        return new PaddleUpdate(outcome, outcome == PaddleUpdateOutcome.Updated ? Time(data, "updated_at") : null);
+    }
+
+    /// <summary>
+    ///     Previews a change of a subscription's item (<i>Preview an update to a subscription</i>):
+    ///     <c>PATCH /subscriptions/{id}/preview</c> with the body the change would have. What is charged now is
+    ///     <c>update_summary.result</c> when its action is <c>charge</c>; what each renewal bills is
+    ///     <c>recurring_transaction_details.totals.grand_total</c>, tax included, from <c>next_billed_at</c>. Amounts are
+    ///     strings in the currency's lowest denomination.
+    /// </summary>
+    public async Task<PaddleUpdatePreview> PreviewItemsChangeAsync(PaddleItemsChange change,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        var (outcome, data) = await PatchAsync(change, $"subscriptions/{change.SubscriptionId}/preview",
+            "a subscription change's preview", cancellationToken);
+
+        if (outcome != PaddleUpdateOutcome.Updated)
+        {
+            return new PaddleUpdatePreview(outcome);
+        }
+
+        var currency = Text(data, "currency_code");
+        PaddleAmount? chargeNow = null;
+
+        if (Child(Child(data, "update_summary"), "result") is { } result && Text(result, "action") == "charge"
+            && Minor(result, "amount") is > 0 and var charged && Text(result, "currency_code") is { } chargedIn)
+        {
+            chargeNow = new PaddleAmount(charged, chargedIn);
+        }
+
+        var totals = Child(Child(data, "recurring_transaction_details"), "totals");
+        var renewal = Minor(totals, "grand_total") is { } total && (Text(totals, "currency_code") ?? currency) is { } code
+            ? new PaddleAmount(total, code)
+            : null;
+
+        return new PaddleUpdatePreview(outcome, chargeNow, renewal, Time(data, "next_billed_at"));
+    }
+
+    /// <summary>The body of a change of a subscription's item, as Paddle names its fields.</summary>
+    private static Dictionary<string, object> ChangeBody(PaddleItemsChange change)
+    {
+        var body = new Dictionary<string, object>
+        {
+            ["items"] = new[] { new { price_id = change.PriceId, quantity = 1 } },
+            ["proration_billing_mode"] = change.Billing switch
+            {
+                PaddleBilling.ProratedImmediately => "prorated_immediately",
+                _ => "do_not_bill"
+            }
+        };
+
+        if (change.Billing == PaddleBilling.ProratedImmediately)
+        {
+            body["on_payment_failure"] = "prevent_change";
+        }
+
+        if (change.NextBilledAt is { } next)
+        {
+            body["next_billed_at"] = next.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFF'Z'",
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return body;
+    }
+
+    /// <summary>
+    ///     Sends a change of a subscription's item to <paramref name="path" />, answering what Paddle did and its
+    ///     <c>data</c>, cloned, when it did it.
+    /// </summary>
+    private async Task<(PaddleUpdateOutcome, JsonElement?)> PatchAsync(PaddleItemsChange change, string path,
+        string what, CancellationToken cancellationToken)
+    {
+        if (!IsSubscriptionId(change.SubscriptionId))
+        {
+            logger.LogWarning("Did not ask Paddle for {What} of a subscription whose identifier is not one of Paddle's",
+                what);
+
+            return (PaddleUpdateOutcome.Refused, null);
+        }
+
+        try
+        {
+            using var response = await http.PatchAsJsonAsync(path, ChangeBody(change), cancellationToken);
+            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            var root = Parse(text);
+
+            if (response.IsSuccessStatusCode)
+            {
+                return (PaddleUpdateOutcome.Updated, Child(root, "data"));
+            }
+
+            var code = Text(Child(root, "error"), "code");
+            var outcome = OutcomeOf(response.StatusCode, code);
+
+            logger.LogWarning("Paddle's API answered {StatusCode} ({Code}) to {What}", (int)response.StatusCode,
+                code is not null && code.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+                    ? code
+                    : "no code", what);
+
+            return (outcome, null);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning("Paddle's API could not be reached for {What}: {Reason}", what, exception.GetType().Name);
+
+            return (PaddleUpdateOutcome.Unavailable, null);
+        }
+    }
+
+    /// <summary>What a refusal of a change means, by Paddle's error code (developer.paddle.com, <i>Errors</i>).</summary>
+    private static PaddleUpdateOutcome OutcomeOf(HttpStatusCode status, string? code) => code switch
+    {
+        "subscription_payment_declined" => PaddleUpdateOutcome.PaymentDeclined,
+        "subscription_update_when_past_due" => PaddleUpdateOutcome.PastDue,
+        "subscription_locked_pending_changes" or "subscription_update_when_canceled"
+            or "subscription_is_canceled_action_invalid" => PaddleUpdateOutcome.Cancelled,
+        "subscription_locked_renewal" or "subscription_locked_processing"
+            or "subscription_next_billed_at_too_soon" => PaddleUpdateOutcome.RenewalLocked,
+        _ when (int)status is >= 400 and < 500 && status is not (HttpStatusCode.Unauthorized
+            or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout) =>
+            PaddleUpdateOutcome.Refused,
+        _ => PaddleUpdateOutcome.Unavailable
+    };
+
+    /// <summary>The JSON in <paramref name="text" />, cloned; null when it is not JSON.</summary>
+    private static JsonElement? Parse(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static JsonElement? Child(JsonElement? element, string name) =>
+        element is { ValueKind: JsonValueKind.Object } value && value.TryGetProperty(name, out var child)
+                                                             && child.ValueKind == JsonValueKind.Object
+            ? child
+            : null;
+
+    private static string? Text(JsonElement? element, string name) =>
+        element is { ValueKind: JsonValueKind.Object } value && value.TryGetProperty(name, out var child)
+                                                             && child.ValueKind == JsonValueKind.String
+            ? child.GetString()
+            : null;
+
+    /// <summary>An amount in the lowest denomination, which Paddle sends as a string of digits.</summary>
+    private static long? Minor(JsonElement? element, string name) =>
+        Text(element, name) is { Length: > 0 and <= 18 } digits && digits.All(char.IsAsciiDigit)
+            ? long.Parse(digits, System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+
+    private static DateTimeOffset? Time(JsonElement? element, string name) =>
+        Text(element, name) is { } text && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var time)
+            ? time.ToUniversalTime()
+            : null;
 
     /// <summary>Where transactions are created (developer.paddle.com, API reference: <i>Create a transaction</i>).</summary>
     public const string TransactionsPath = "transactions";
