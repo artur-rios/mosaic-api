@@ -103,6 +103,22 @@ public class SubscriptionNotificationsTests
     }
 
     [UnitFact]
+    public void GivenASubscriptionReadBackAtMicroseconds_WhenPaddleSendsTheSamePeriodEndInFinerTicks_ThenNothingIsAnnounced()
+    {
+        // Arrange: PostgreSQL keeps microseconds, so a period end with finer ticks comes back from it truncated.
+        var periodEnd = s_periodEnd.AddTicks(1234567);
+        var subscription = Apply(null, Updated(s_paidAt.AddSeconds(5), periodEndsAt: periodEnd)).Subscription!;
+        subscription.CurrentPeriodEndsAt = periodEnd.AddTicks(-(periodEnd.Ticks % 10));
+
+        // Act
+        var result = Apply(subscription, Updated(s_paidAt.AddSeconds(10), periodEndsAt: periodEnd));
+
+        // Assert
+        Assert.Equal(PaddleEventOutcome.Applied, result.Outcome);
+        Assert.False(result.Visible);
+    }
+
+    [UnitFact]
     public void GivenAnActiveSubscription_WhenPaddleUpdatesItToAnotherPriceAndPeriodEnd_ThenThePlanPeriodAndEndFollow()
     {
         // Arrange

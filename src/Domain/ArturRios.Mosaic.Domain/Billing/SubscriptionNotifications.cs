@@ -348,10 +348,17 @@ public static class SubscriptionNotifications
         bool PaddleCancelPending)
     {
         public static State Of(Subscription s) => new(
-            new VisibleState(s.Source, s.Plan, s.Period, s.Status, s.CurrentPeriodEndsAt, s.ScheduledPlan,
+            new VisibleState(s.Source, s.Plan, s.Period, s.Status, Microseconds(s.CurrentPeriodEndsAt), s.ScheduledPlan,
                 s.ScheduledPeriod, s.PaysWithPix),
-            s.PaddleSubscriptionId, s.PaddleCustomerId, s.FirstPaidAt, s.FirstTransactionId, s.LastEventAt,
-            s.LastPaymentAt, s.PaddleCancelPending);
+            s.PaddleSubscriptionId, s.PaddleCustomerId, Microseconds(s.FirstPaidAt), s.FirstTransactionId,
+            Microseconds(s.LastEventAt), Microseconds(s.LastPaymentAt), s.PaddleCancelPending);
+
+        /// <summary>
+        ///     A time as PostgreSQL keeps it, to the microsecond: a subscription read back from the database is then equal
+        ///     to the one an event leaves with the same times in finer ticks, and nothing is announced twice.
+        /// </summary>
+        private static DateTimeOffset? Microseconds(DateTimeOffset? time) =>
+            time?.AddTicks(-(time.Value.Ticks % TimeSpan.TicksPerMicrosecond));
     }
 
     /// <summary>What <c>SubscriptionChanged</c> tells the devices.</summary>
