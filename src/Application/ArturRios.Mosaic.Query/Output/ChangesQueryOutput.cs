@@ -16,6 +16,12 @@ public class ChangesQueryOutput : QueryOutput
 
     /// <summary>Whether more changes follow this page.</summary>
     public bool More { get; init; }
+
+    /// <summary>
+    ///     When the server deleted the vault after its subscription ended (UC-76 step 3), answered with 410 instead of the
+    ///     feed; <see langword="null" /> otherwise.
+    /// </summary>
+    public DateTimeOffset? VaultDeletedAt { get; init; }
 }
 
 /// <summary>

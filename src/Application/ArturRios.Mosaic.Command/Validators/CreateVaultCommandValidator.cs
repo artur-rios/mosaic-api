@@ -51,6 +51,11 @@ public class CreateVaultCommandValidator : AbstractValidator<CreateVaultCommand>
                              devices!.Count)
             .WithMessage(VaultMessages.FormerDeviceRepeated)
             .When(x => x.FormerDevices is not null);
+
+        RuleFor(x => x.VaultKeyVersion)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage(VaultMessages.VaultKeyVersionInvalid)
+            .When(x => x.VaultKeyVersion is not null);
     }
 
     /// <summary>The former device <paramref name="input" /> holds, when it is one Mosaic carries.</summary>

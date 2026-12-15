@@ -139,4 +139,20 @@ public class GetVaultQueryHandlerTests
         Assert.False(output.Success);
         Assert.Equal([AccountMessages.AccountNotFound], output.Errors);
     }
+
+    [UnitFact]
+    public async Task GivenAnAccountWhoseVaultTheServerDeleted_WhenAFullDeviceReadsIt_ThenItIsGoneWithWhenItWasDeleted()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        account.VaultDeletedAt = s_now.AddDays(-2);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(account), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.VaultDeleted], output.Errors);
+        Assert.Equal(s_now.AddDays(-2), output.Data!.VaultDeletedAt);
+    }
 }

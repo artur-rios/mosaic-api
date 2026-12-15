@@ -33,7 +33,9 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
     ///     <c>GET /api/vault</c> (UC-10 step 2, FR-VK-07): the calling device's account's envelopes,
     ///     <c>{ passphraseEnvelope, recoveryEnvelope }</c>, each <c>{ wrappedKey, salt, opsLimit, memLimit }</c> with bytes in
     ///     base64, as the device that created the vault sent them; the device opens them itself. 401 without a valid access
-    ///     token; 403 for an agent device, which never receives the vault key; 404 when the account has no vault yet.
+    ///     token; 403 for an agent device, which never receives the vault key; 404 when the account has no vault yet; 410
+    ///     with <c>vaultDeletedAt</c> when the server deleted it after its subscription ended (UC-76), until a device
+    ///     uploads it again.
     /// </summary>
     [HttpGet]
     [Route("")]
@@ -42,6 +44,7 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<DataOutput<VaultQueryOutput>>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<DataOutput<VaultQueryOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<VaultQueryOutput>>(StatusCodes.Status410Gone)]
     public async Task<IActionResult> Get()
     {
         var device = HttpContext.GetUser<DeviceSessionUser>()!;
@@ -68,7 +71,9 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
     ///     <c>{ wrappedKey, salt, opsLimit, memLimit }</c> and each content key <c>{ id, wrappedKey }</c>, bytes in base64.
     ///     201 when they are stored; 400 when a key is missing or not one Mosaic makes; 401 without a valid access token;
     ///     403 for an agent device; 409 when the account already has a vault, created meanwhile by another device
-    ///     included (AF-03); 413 for a body over <see cref="MaximumBodyBytes" />; 503 when they cannot be stored now.
+    ///     included (AF-03); 413 for a body over <see cref="MaximumBodyBytes" />; 503 when they cannot be stored now. A vault
+    ///     the server deleted after its subscription ended (UC-76) is uploaded again the same way, with the
+    ///     <c>vaultKeyVersion</c> the device holds, once a subscription accepts uploads: 402 before.
     /// </summary>
     [HttpPost]
     [Route("")]
@@ -77,6 +82,7 @@ public class VaultController(CommandMediator commands, QueryMediator queries) : 
     [ProducesResponseType<DataOutput<CreateVaultCommandOutput>>(StatusCodes.Status201Created)]
     [ProducesResponseType<DataOutput<CreateVaultCommandOutput>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<CreateVaultCommandOutput>>(StatusCodes.Status402PaymentRequired)]
     [ProducesResponseType<DataOutput<CreateVaultCommandOutput>>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<DataOutput<CreateVaultCommandOutput>>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<DataOutput<CreateVaultCommandOutput>>(StatusCodes.Status409Conflict)]

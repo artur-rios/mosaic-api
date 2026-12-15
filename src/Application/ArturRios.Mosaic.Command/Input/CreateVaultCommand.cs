@@ -35,6 +35,13 @@ public class CreateVaultCommand : BaseCommand
     ///     public keys still check the history entries and comments they signed there; none for a vault made here.
     /// </summary>
     public List<FormerDeviceInput>? FormerDevices { get; set; }
+
+    /// <summary>
+    ///     The version of the vault key the envelopes hold (UC-59), as the device uploading a vault the server deleted
+    ///     knows it (UC-76): its devices hold that version, which the vault keeps. Only taken for such a vault; a new one
+    ///     starts at 1.
+    /// </summary>
+    public int? VaultKeyVersion { get; set; }
 }
 
 /// <summary>A device of the vault's previous remote, as the device moving the vault carries it (UC-55 step 2).</summary>

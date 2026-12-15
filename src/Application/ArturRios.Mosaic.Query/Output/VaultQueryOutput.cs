@@ -21,6 +21,12 @@ public class VaultQueryOutput : QueryOutput
     ///     replacement. A replacement names it, so of two only one is stored.
     /// </summary>
     public int VaultKeyVersion { get; init; }
+
+    /// <summary>
+    ///     When the server deleted the vault after its subscription ended (UC-76 step 3), answered with 410 instead of the
+    ///     envelopes; <see langword="null" /> otherwise.
+    /// </summary>
+    public DateTimeOffset? VaultDeletedAt { get; init; }
 }
 
 /// <summary>An envelope as the device sent it: the wrapped vault key, in base64, and the derivation's salt and limits.</summary>

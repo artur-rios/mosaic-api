@@ -5,7 +5,10 @@ namespace ArturRios.Mosaic.Shared.Messages;
 /// <summary>The HTTP status each <see cref="VaultMessages" /> message answers with.</summary>
 public static class VaultMessageMap
 {
-    /// <summary>410: the vault was moved to another remote (UC-55 step 5), so it changes here no more.</summary>
+    /// <summary>
+    ///     410: the vault was moved to another remote (UC-55 step 5), so it changes here no more; or deleted after its
+    ///     subscription ended (UC-76 step 3), until a device uploads it again.
+    /// </summary>
     public const int Gone = 410;
 
     public static IReadOnlyDictionary<string, int> Statuses { get; } = new Dictionary<string, int>
@@ -27,6 +30,9 @@ public static class VaultMessageMap
         [VaultMessages.FormerDeviceIsListed] = HttpStatusCodes.BadRequest,
         [VaultMessages.VaultRead] = HttpStatusCodes.Ok,
         [VaultMessages.VaultNotFound] = HttpStatusCodes.NotFound,
+        [VaultMessages.VaultDeleted] = Gone,
+        [VaultMessages.VaultKeyVersionInvalid] = HttpStatusCodes.BadRequest,
+        [VaultMessages.SubscriptionRequiredToUpload] = ItemMessageMap.PaymentRequired,
         [VaultMessages.AgentDeviceCannotReadVault] = HttpStatusCodes.Forbidden,
         [VaultMessages.ContentKeysRead] = HttpStatusCodes.Ok,
         [VaultMessages.PassphraseEnvelopeReplaced] = HttpStatusCodes.Ok,
