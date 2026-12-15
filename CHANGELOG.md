@@ -286,6 +286,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   warning with both Paddle subscription identifiers, and counts `duplicate-subscription`, so the Owner can refund it.
 - `MOSAIC_PADDLE_TEST_API_URL`, for the end-to-end tests only: the Paddle API address the server calls, honoured only
   in the `E2E` environment; in any other the server refuses to start.
+- Changing the plan (UC-73): `POST /api/subscription/change/preview` and `POST /api/subscription/change` with
+  `{ plan, period }`. A change that makes nothing smaller is asked of Paddle at once, charging the difference, and its
+  notification applies it; one that makes anything smaller, and any change paid with Pix, is scheduled for the
+  renewal, which the daily `scheduled-change` job tells Paddle within three days of. A downgrade the data does not fit
+  is refused `409` with how much to delete. `DELETE /api/subscription/change` keeps the plan, undoing a change Paddle
+  was told of. Every preview, change and undoing spends the account's `MOSAIC_RATE_LIMIT_PLAN_CHANGE_*` budget (30 an
+  hour); `mosaic.billing.plan_changes` counts them by operation and outcome.
+- `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` (default 7, 1 to 60): from then before the renewal, a scheduled
+  downgrade the data outgrew shows `scheduledChange.excessBytes`, and the daily `downgrade-warning` job tells the
+  devices `SubscriptionChanged`.
+- The migration `AddScheduledChanges` adds when a scheduled change applies and when Paddle was told of it.
 
 ### Changed
 

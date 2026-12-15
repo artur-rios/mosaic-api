@@ -24,6 +24,9 @@ The requirements, use cases and operations of the whole product live in
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
 | `GET /api/subscription` | 8080 | A full device | The account's subscription, scheduled change, first payment, vault deletion date and limits; see [Subscriptions](#subscriptions) |
 | `POST /api/subscription/checkout` | 8080 | A full device | Starts Paddle's checkout for `{ plan, period }` (UC-72); see [Subscribing](#subscribing) |
+| `POST /api/subscription/change/preview` | 8080 | A full device | When a change to `{ plan, period }` applies and what Paddle charges for it (UC-73); see [Changing the plan](#changing-the-plan) |
+| `POST /api/subscription/change` | 8080 | A full device | Changes the plan to `{ plan, period }`, at once or at the renewal (UC-73) |
+| `DELETE /api/subscription/change` | 8080 | A full device | Keeps the plan, clearing a scheduled change (UC-73 AF-04) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
@@ -76,10 +79,12 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `60` | Pairing claims, per pairing, from any address |
 | `MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `3600` | Fetches through the calendar pass-through, per account, from any of its devices |
 | `MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Checkouts started, per account, from any of its devices |
+| `MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `30` / `3600` | Plan changes previewed, made, or undone in Paddle, per account, from any of its devices |
 | `MOSAIC_CALENDAR_FEED_MAX_BYTES` | No | `10485760` | The largest feed the calendar pass-through answers, after decompression: 1024 to 104857600 bytes (10 MiB by default, the installed apps' own bound) |
 | `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` | No | `20` | How long one fetch through the calendar pass-through may take, its redirects and its body included: 1 to 120 |
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
+| `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` | No | `7` | How many days before a scheduled downgrade applies the devices are warned that the data no longer fits it, 1 to 60 (UC-73 AF-03) |
 | `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` | No | `30` | How long an ended subscription's vault is kept before it is deleted, 1 to 3650 days; a full refund of the first payment ends the subscription and starts it (UC-75) |
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated: its own, and those of other servers' web versions that move a vault here or follow one moved here (UC-55) |
@@ -87,9 +92,6 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_LOG_PATH` | No | `logs` | Rolling JSON log files, one per day |
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
-
-Read by the use case that needs it, not yet by the server: `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` (the
-Operations & Infrastructure Document, §3).
 
 **With payments on, an account syncs only with a subscription that accepts uploads** (FR-BL-02): active, past due
 while Paddle retries the payment, or cancelled until the end of the period paid, within its plan's limits. Otherwise
@@ -165,7 +167,8 @@ A change the apps show is told to every device of the account over the hub as `S
 ```
 
 `status` is `Active`, `PastDue`, `Cancelled` or `Ended`; `active` says whether uploads are accepted;
-`scheduledChange` is `{ plan, period, effectiveAt }` while a plan change waits for the end of the period.
+`scheduledChange` is `{ plan, period, effectiveAt, excessBytes }` while a plan change waits for the renewal
+(see [Changing the plan](#changing-the-plan)).
 `GET /api/subscription` (a full device; `403` from an agent device; never cached) answers the same `subscription`
 (`null` without one) with `paymentsEnabled`, `firstPaidAt`, `vaultDeletesAt` and
 `limits: { storedBytes, quotaBytes, itemBytes }`. Neither shows any of Paddle's identifiers.
@@ -188,9 +191,12 @@ transaction of the plan's price (`POST /transactions`) whose `custom_data` holds
 entered in Paddle's checkout alone. The subscription itself arrives later, by Paddle's notifications (see
 [Subscriptions](#subscriptions)). Refusals: `404` with payments off; `403` from an agent device; `400` for a plan or
 period the server does not sell (names are exact); `409` while the account's subscription is live (active, past due,
-or cancelled before its period ends) or a grant is, as changing the plan is another use case; `429` with
+or cancelled before its period ends) or a grant is (a live subscription changes its plan instead); `429` with
 `Retry-After` past `MOSAIC_RATE_LIMIT_CHECKOUT_*`; `503` when Paddle cannot be reached or refuses. A subscription
 that has ended may be subscribed again. `mosaic.billing.checkouts` counts the checkouts by outcome.
+
+Changing the plan of a live subscription is `POST /api/subscription/change` (see
+[Changing the plan](#changing-the-plan)).
 
 **Owner task.** In Paddle (Checkout › Checkout settings), set the **default payment link** to the web version's
 checkout page, `https://<web host>/checkout`, and, for the live environment, have that domain approved. The page
@@ -203,6 +209,58 @@ cancels and refunds it in Paddle.
 The end-to-end tests run a fake Paddle API in a container: they start the server with `ASPNETCORE_ENVIRONMENT=E2E`
 and `MOSAIC_PADDLE_TEST_API_URL` naming it. The server honours the setting in that environment alone, refuses to start
 with it in any other, and logs a warning when it is in use.
+
+## Changing the plan
+
+A full device changes the plan of an active paid subscription (UC-73) with `{ "plan": "SyncPro", "period": "Yearly" }`,
+the names `GET /api/server` lists; `POST /api/subscription/change/preview` first says what the change would do, and
+`POST /api/subscription/change` makes it. Neither is cached.
+
+- **A change that makes nothing smaller applies at once** (a bigger plan, or monthly to yearly): Paddle is asked
+  (`PATCH /subscriptions/{id}`, `prorated_immediately`, `on_payment_failure: prevent_change`) to charge the difference
+  for the rest of the period, and keeps the change only if it is paid. The answer is `when: "Now"`; the plan itself
+  changes when Paddle's notification arrives (UC-75), as at checkout. A declined payment is `402` and changes nothing.
+- **A change that makes anything smaller waits for the renewal** (a smaller plan, or yearly to monthly, even to a
+  bigger plan), and so does **any change paid with Pix**: Pix Automático authorizes one amount, so nothing can be
+  charged at once, and at the renewal Paddle asks the User to authorize the new amount with Pix; until they do, the
+  subscription shows as past due. The server keeps the change (`when: "Renewal"`, `effectiveAt`, and the subscription
+  with its `scheduledChange`), and the devices are told `SubscriptionChanged`. Paddle has no plan change at renewal,
+  so the daily `scheduled-change` job tells it within three days of the renewal: `PATCH /subscriptions/{id}` with the
+  new price and `do_not_bill`, and the renewal date kept when the period changes. A change scheduled that close to
+  the renewal is told at once, and is refused `409` (`renewal-in-progress`) if Paddle is renewing it already. Paddle's
+  notification of the new price before the renewal keeps the plan paid for; the renewal applies it. Should the
+  renewal still bill the old price, the change moves to the next renewal, with a warning in the log and
+  `renewal`/`missed` in `mosaic.billing.plan_changes`.
+- **A downgrade the data does not fit is refused** `409` (`data-too-large`) with `storedBytes`, `quotaBytes` and
+  `excessBytes`, the least to delete first (AF-02). Should the data outgrow a scheduled downgrade,
+  `scheduledChange.excessBytes` says how much to delete from `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` before the
+  renewal, and the daily `downgrade-warning` job tells the devices `SubscriptionChanged` (AF-03); the smaller plan
+  applies at the renewal anyway, and uploads are refused until the data fits.
+- **Keeping the plan** is `DELETE /api/subscription/change` (AF-04): a change Paddle was not told of is cleared; one
+  it was told of is undone in Paddle first (the current price again, `do_not_bill`), and Paddle's earlier
+  notification of the new price is then skipped as older. Nothing scheduled answers the same.
+
+The preview answers:
+
+```json
+{ "plan": "SyncPro", "period": "Monthly", "when": "Now", "effectiveAt": null,
+  "chargeNow": { "amountMinor": 467, "currency": "USD", "at": null },
+  "renewal": { "amountMinor": 1500, "currency": "USD", "at": "2027-01-15T12:00:00+00:00" }, "refusal": null }
+```
+
+Amounts are Paddle's, tax included, in the subscription's currency's lowest denomination; `chargeNow` is `null` when
+nothing is charged now. A refusal answers `data.refusal: { message, code, storedBytes, quotaBytes, excessBytes }`:
+`400` `plan-invalid` for a plan or period the server does not sell; `409` for `no-paid-subscription`, `grant`,
+`subscription-past-due`, `subscription-cancelled`, `change-scheduled` (keep the plan first), `plan-current`,
+`data-too-large` and `renewal-in-progress`; `402` `payment-declined`; `503` `paddle-unavailable` when Paddle cannot be
+reached or refuses. Also `404` with payments off, `403` from an agent device, and `429` with `Retry-After` past
+`MOSAIC_RATE_LIMIT_PLAN_CHANGE_*` (30 an hour), which every preview, change and undoing in Paddle spends.
+`mosaic.billing.plan_changes` counts them by operation and outcome.
+
+**Owner task.** Paddle's documentation does not say whether `do_not_bill` keeps `next_billed_at` when the billing
+period changes. Before taking payments, check it once in the sandbox: schedule a yearly to monthly change, let the
+`scheduled-change` job tell Paddle (or move the renewal within three days), and confirm in the subscription that the
+`items` show the monthly price, `next_billed_at` is still the yearly renewal, and nothing was billed.
 
 ## Heimdall's Mosaic scope
 
