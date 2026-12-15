@@ -2,6 +2,7 @@ using ArturRios.Mosaic.Query.Handlers;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Util.Test.Attributes;
 
 namespace ArturRios.Mosaic.Query.Tests.Handlers;
@@ -17,7 +18,8 @@ public class GetServerQueryHandlerTests
     public async Task GivenPayments_WhenTheServerIsRead_ThenItSaysSoWithEveryPlanItsLimitsAndItsPrices()
     {
         // Arrange
-        var handler = new GetServerQueryHandler(new AccountLimits(true, null));
+        var handler = new GetServerQueryHandler(new AccountLimits(true, null),
+            new PaddleCheckoutSettings("production", "live_0123456789abcdefghijklmnopq"));
 
         // Act
         var output = await handler.HandleAsync(new GetServerQuery(), Token);
@@ -36,18 +38,22 @@ public class GetServerQueryHandlerTests
         Assert.Equal(["Monthly", "Yearly"], plus.Prices.Select(price => price.Period));
         Assert.Equal([800L, 8000L], plus.Prices.Select(price => price.UsdCents));
         Assert.Equal([3990L, 39900L], plus.Prices.Select(price => price.BrlCents));
+        Assert.Equal("production", server.Checkout?.Environment);
+        Assert.Equal("live_0123456789abcdefghijklmnopq", server.Checkout?.ClientToken);
     }
 
     [UnitFact]
     public async Task GivenNoPaymentsAndConfiguredLimits_WhenTheServerIsRead_ThenItHasNoPlansAndGivesItsLimits()
     {
         // Arrange
-        var handler = new GetServerQueryHandler(new AccountLimits(false, 5 * GigaByte, 2 * MegaByte));
+        var handler = new GetServerQueryHandler(new AccountLimits(false, 5 * GigaByte, 2 * MegaByte),
+            PaddleCheckoutSettings.None);
 
         // Act
         var output = await handler.HandleAsync(new GetServerQuery(), Token);
 
         // Assert
+        Assert.Null(output.Data!.Checkout);
         var server = output.Data!;
         Assert.False(server.PaymentsEnabled);
         Assert.Empty(server.Plans);
@@ -60,7 +66,7 @@ public class GetServerQueryHandlerTests
     public async Task GivenNoPaymentsAndNoLimits_WhenTheServerIsRead_ThenItsLimitsAreNone()
     {
         // Arrange
-        var handler = new GetServerQueryHandler(AccountLimits.Unlimited);
+        var handler = new GetServerQueryHandler(AccountLimits.Unlimited, PaddleCheckoutSettings.None);
 
         // Act
         var output = await handler.HandleAsync(new GetServerQuery(), Token);

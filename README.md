@@ -23,6 +23,7 @@ The requirements, use cases and operations of the whole product live in
 | `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away, `KeysChanged` when its keys are replaced, and `SubscriptionChanged` when its subscription changes (see [Subscriptions](#subscriptions)). Browsers pass the token as `?access_token=` |
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
 | `GET /api/subscription` | 8080 | A full device | The account's subscription, scheduled change, first payment, vault deletion date and limits; see [Subscriptions](#subscriptions) |
+| `POST /api/subscription/checkout` | 8080 | A full device | Starts Paddle's checkout for `{ plan, period }` (UC-72); see [Subscribing](#subscribing) |
 | `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
@@ -60,9 +61,10 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_PADDLE_ENVIRONMENT` | With payments | | `sandbox` or `production` |
 | `MOSAIC_PADDLE_API_KEY` | With payments | | Paddle API key (secret) |
 | `MOSAIC_PADDLE_NOTIFICATION_SECRET` | With payments | | The notification destination's secret key (secret) |
-| `MOSAIC_PADDLE_CLIENT_TOKEN` | With payments | | Public; passed to the app for the checkout |
+| `MOSAIC_PADDLE_CLIENT_TOKEN` | With payments | | Public; answered in `GET /api/server`'s `checkout` for the web host's checkout page |
 | `MOSAIC_PADDLE_PRICE_<PLAN>_<PERIOD>` | With payments | | Six prices: `SYNC`, `SYNCPLUS`, `SYNCPRO` × `MONTHLY`, `YEARLY` |
 | `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS` | No | `5` | How old a notification's signed timestamp may be, 1 to 300 |
+| `MOSAIC_PADDLE_TEST_API_URL` | No | | **End-to-end tests only.** The `http` or `https` address of a fake Paddle API the server calls instead of Paddle's. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_QUOTA_ACCOUNT_BYTES` | No | | Every account's storage quota in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's quota applies |
 | `MOSAIC_QUOTA_ITEM_BYTES` | No | | The largest item a device may upload, in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's item limit applies |
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
@@ -73,6 +75,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Pairing claims, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `60` | Pairing claims, per pairing, from any address |
 | `MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `3600` | Fetches through the calendar pass-through, per account, from any of its devices |
+| `MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Checkouts started, per account, from any of its devices |
 | `MOSAIC_CALENDAR_FEED_MAX_BYTES` | No | `10485760` | The largest feed the calendar pass-through answers, after decompression: 1024 to 104857600 bytes (10 MiB by default, the installed apps' own bound) |
 | `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` | No | `20` | How long one fetch through the calendar pass-through may take, its redirects and its body included: 1 to 120 |
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
@@ -114,7 +117,8 @@ Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses 
       ]
     }
   ],
-  "limits": null
+  "limits": null,
+  "checkout": { "environment": "sandbox", "clientToken": "test_…" }
 }
 ```
 
@@ -124,7 +128,8 @@ Document's §4.9.1, kept in one catalog (`PlanCatalog` in the Domain project); s
 `plans` is empty and `limits` gives `quotaBytes` and `itemBytes` from `MOSAIC_QUOTA_ACCOUNT_BYTES` and
 `MOSAIC_QUOTA_ITEM_BYTES`, `null` for no limit. The answer is the configuration's: it reads no database, never calls
 Paddle and never shows Paddle's price identifiers. Caches may keep it five minutes. Like `/api/about`, it is not rate
-limited.
+limited. With payments on, `checkout` gives `MOSAIC_PADDLE_ENVIRONMENT` and `MOSAIC_PADDLE_CLIENT_TOKEN`, both public,
+for the web host's checkout page (see [Subscribing](#subscribing)); `null` with payments off.
 
 ## Subscriptions
 
@@ -167,6 +172,37 @@ A change the apps show is told to every device of the account over the hub as `S
 
 Closing an account with a live Paddle subscription asks Paddle to cancel it at once first; Paddle unreachable makes
 the closure `503` with nothing deleted.
+
+## Subscribing
+
+`POST /api/subscription/checkout` (a full device; never cached) starts a checkout for a plan (UC-72). Its body is
+`{ "plan": "SyncPlus", "period": "Monthly" }`, the names `GET /api/server` lists. The server asks Paddle for a
+transaction of the plan's price (`POST /transactions`) whose `custom_data` holds the account's public identifier as
+`mosaic_account_id`, and nothing else about the account, and answers:
+
+```json
+{ "transactionId": "txn_01hv8wptq8987qeep44cyrewp9", "checkoutUrl": "https://<web host>/checkout?_ptxn=txn_01hv8wptq8987qeep44cyrewp9" }
+```
+
+`checkoutUrl` is Paddle's, the account's default payment link with `_ptxn`; the app opens it, and the card or Pix is
+entered in Paddle's checkout alone. The subscription itself arrives later, by Paddle's notifications (see
+[Subscriptions](#subscriptions)). Refusals: `404` with payments off; `403` from an agent device; `400` for a plan or
+period the server does not sell (names are exact); `409` while the account's subscription is live (active, past due,
+or cancelled before its period ends) or a grant is, as changing the plan is another use case; `429` with
+`Retry-After` past `MOSAIC_RATE_LIMIT_CHECKOUT_*`; `503` when Paddle cannot be reached or refuses. A subscription
+that has ended may be subscribed again. `mosaic.billing.checkouts` counts the checkouts by outcome.
+
+**Owner task.** In Paddle (Checkout › Checkout settings), set the **default payment link** to the web version's
+checkout page, `https://<web host>/checkout`, and, for the live environment, have that domain approved. The page
+opens Paddle's checkout with `GET /api/server`'s `checkout` values.
+
+Should two checkouts both be paid, the second Paddle subscription is not applied: the server logs a warning with
+both Paddle subscription identifiers and counts `duplicate-subscription` in `mosaic.paddle.notifications`, so the Owner
+cancels and refunds it in Paddle.
+
+The end-to-end tests run a fake Paddle API in a container: they start the server with `ASPNETCORE_ENVIRONMENT=E2E`
+and `MOSAIC_PADDLE_TEST_API_URL` naming it. The server honours the setting in that environment alone, refuses to start
+with it in any other, and logs a warning when it is in use.
 
 ## Heimdall's Mosaic scope
 

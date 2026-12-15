@@ -123,12 +123,20 @@ public static class InfrastructureServiceCollectionExtensions
             // has nothing to cancel.
             services.AddSingleton<IUploadAllowance, ConfiguredUploadAllowance>();
             services.AddSingleton<ISubscriptionCanceller, NoSubscriptionCanceller>();
+            services.AddSingleton<IPaddleClient, NoPaddleClient>();
             services.AddSingleton(PaddlePrices.None);
+            services.AddSingleton(PaddleCheckoutSettings.None);
 
             return;
         }
 
         services.AddSingleton(paddle);
+        // The checkout page's public values (UC-72): Paddle's environment and the client-side token.
+        services.AddSingleton(new PaddleCheckoutSettings(
+            paddle.Environment == PaddleEnvironment.Production
+                ? PaddleCheckoutSettings.Production
+                : PaddleCheckoutSettings.Sandbox,
+            paddle.ClientToken));
         services.AddSingleton(new PaddlePrices(paddle.Prices.ToDictionary(price => price.Value,
             price => new PlanChoice(price.Key.Plan, price.Key.Period))));
 

@@ -58,6 +58,11 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             30 minutes and on request, so 60 an hour leaves room for several subscriptions and tabs, not for using the
 ///             server to hammer a calendar provider or another site.
 ///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT</c> (20) per <c>MOSAIC_RATE_LIMIT_CHECKOUT_WINDOW_SECONDS</c>
+///             (3600): an account's checkouts (UC-72), from any of its devices. Each creates a transaction in Paddle, whose
+///             API allows 240 requests a minute for the whole server: a User picks a plan a few times, not twenty.
+///         </item>
 ///     </list>
 /// </remarks>
 public sealed class RateLimitOptions
@@ -80,12 +85,15 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget CalendarFeed { get; init; } = new(60, TimeSpan.FromSeconds(3600));
 
+    public RateLimitBudget Checkout { get; init; } = new(20, TimeSpan.FromSeconds(3600));
+
     /// <summary>The budget <see cref="ITargetRateLimiter" /> spends for <paramref name="scope" />.</summary>
     public RateLimitBudget BudgetOf(string scope) => scope switch
     {
         RateLimitScopes.SessionRenewal => Session,
         RateLimitScopes.PairingClaim => Claim,
         RateLimitScopes.CalendarFeed => CalendarFeed,
+        RateLimitScopes.Checkout => Checkout,
         _ => Target
     };
 
@@ -102,7 +110,8 @@ public sealed class RateLimitOptions
             Session = ReadBudget(settings, "SESSION", defaults.Session),
             Pairing = ReadBudget(settings, "PAIRING", defaults.Pairing),
             Claim = ReadBudget(settings, "CLAIM", defaults.Claim),
-            CalendarFeed = ReadBudget(settings, "CALENDAR_FEED", defaults.CalendarFeed)
+            CalendarFeed = ReadBudget(settings, "CALENDAR_FEED", defaults.CalendarFeed),
+            Checkout = ReadBudget(settings, "CHECKOUT", defaults.Checkout)
         };
     }
 

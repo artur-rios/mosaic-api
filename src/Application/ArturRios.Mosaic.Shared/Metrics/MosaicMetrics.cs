@@ -24,7 +24,8 @@ public static class MosaicMetrics
 
     private static readonly Counter<long> s_paddleNotifications = s_meter.CreateCounter<long>(
         "mosaic.paddle.notifications",
-        description: "Paddle notifications received, by outcome: applied, recorded (nothing to change), repeated, refused or unavailable.");
+        description: "Paddle notifications received, by outcome: applied, recorded (nothing to change), repeated, refused or "
+                     + "unavailable; and duplicate-subscription, a second paid subscription of an account whose own is live.");
 
     private static readonly Counter<long> s_jobRuns = s_meter.CreateCounter<long>(
         "mosaic.jobs.runs",
@@ -49,11 +50,19 @@ public static class MosaicMetrics
         description: "Fetches through the calendar pass-through, by outcome: fetched, address-invalid, address-not-public, "
                      + "unreachable, error-status, too-many-redirects, too-large, too-slow or rate-limited.");
 
+    private static readonly Counter<long> s_checkouts = s_meter.CreateCounter<long>(
+        "mosaic.billing.checkouts",
+        description: "Checkouts started (UC-72), by outcome: started, payments-disabled, plan-invalid, subscription-live, "
+                     + "rate-limited or unavailable.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
 
-    /// <param name="outcome"><c>recorded</c>, <c>repeated</c> or <c>refused</c>.</param>
+    /// <param name="outcome">
+    ///     <c>applied</c>, <c>recorded</c>, <c>repeated</c>, <c>refused</c>, <c>unavailable</c>, or
+    ///     <c>duplicate-subscription</c> beside one of them.
+    /// </param>
     public static void PaddleNotification(string outcome) =>
         s_paddleNotifications.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
@@ -87,4 +96,11 @@ public static class MosaicMetrics
     /// </param>
     public static void CalendarFeed(string outcome) =>
         s_calendarFeeds.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="outcome">
+    ///     <c>started</c>, <c>payments-disabled</c>, <c>plan-invalid</c>, <c>subscription-live</c>, <c>rate-limited</c> or
+    ///     <c>unavailable</c>. Never the account.
+    /// </param>
+    public static void Checkout(string outcome) =>
+        s_checkouts.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }

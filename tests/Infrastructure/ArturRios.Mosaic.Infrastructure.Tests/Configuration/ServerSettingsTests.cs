@@ -403,6 +403,62 @@ public class ServerSettingsTests
     }
 
     [UnitFact]
+    public void GivenAPaddleTestApiInTheE2EEnvironment_WhenRead_ThenPaddleIsReachedThere()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["ASPNETCORE_ENVIRONMENT"] = "E2E";
+        values["MOSAIC_PADDLE_TEST_API_URL"] = "http://paddle:8080/";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(new Uri("http://paddle:8080/"), settings.Payments.Paddle!.TestApiUrl);
+        Assert.Equal(new Uri("http://paddle:8080/"), settings.Payments.Paddle.ApiBaseUrl);
+    }
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public void GivenAPaddleTestApiOutsideTheE2EEnvironment_WhenRead_ThenItIsAProblem(string? environment)
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["ASPNETCORE_ENVIRONMENT"] = environment;
+        values["MOSAIC_PADDLE_TEST_API_URL"] = "http://paddle:8080/";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal("MOSAIC_PADDLE_TEST_API_URL is for the end-to-end tests only: it is refused outside the E2E environment",
+            Assert.Single(settings.Problems));
+        Assert.Null(settings.Payments.Paddle!.TestApiUrl);
+        Assert.Equal(new Uri("https://sandbox-api.paddle.com/"), settings.Payments.Paddle.ApiBaseUrl);
+    }
+
+    [UnitTheory]
+    [InlineData("paddle:8080")]
+    [InlineData("ftp://paddle/")]
+    [InlineData("http://user:secret@paddle/")]
+    public void GivenAPaddleTestApiThatIsNotAnAddress_WhenRead_ThenItIsAProblem(string value)
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["ASPNETCORE_ENVIRONMENT"] = "E2E";
+        values["MOSAIC_PADDLE_TEST_API_URL"] = value;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal("MOSAIC_PADDLE_TEST_API_URL is not an http or https address", Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
     public void GivenAnUnknownPaddleEnvironment_WhenRead_ThenItIsAProblem()
     {
         // Arrange

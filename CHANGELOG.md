@@ -274,6 +274,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` (default 30, 1 to 3650) sets how long an ended subscription's vault is
   kept.
 - The migration `AddSubscriptions` adds the `subscription` table.
+- Subscribing to a plan (UC-72): `POST /api/subscription/checkout` with `{ plan, period }` creates Paddle's
+  transaction for the plan's price with only the account's public identifier in `custom_data`, and answers its
+  `transactionId` and `checkoutUrl`; `404` with payments off, `403` from an agent device, `400` for a plan or period
+  the server does not sell, `409` while a subscription or grant is live, `503` when Paddle cannot be reached, and
+  `429` past the account's `MOSAIC_RATE_LIMIT_CHECKOUT_*` budget (20 an hour). `mosaic.billing.checkouts` counts them
+  by outcome.
+- With payments on, `GET /api/server` answers `checkout`: Paddle's environment and client-side token, which the web
+  host's checkout page opens Paddle's checkout with.
+- A second paid Paddle subscription for an account whose subscription is live is still not applied, and now logs a
+  warning with both Paddle subscription identifiers, and counts `duplicate-subscription`, so the Owner can refund it.
+- `MOSAIC_PADDLE_TEST_API_URL`, for the end-to-end tests only: the Paddle API address the server calls, honoured only
+  in the `E2E` environment; in any other the server refuses to start.
 
 ### Changed
 

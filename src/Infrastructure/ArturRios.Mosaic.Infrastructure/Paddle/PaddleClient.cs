@@ -102,6 +102,117 @@ public sealed class PaddleClient(HttpClient http, ILogger<PaddleClient> logger) 
         }
     }
 
+    /// <summary>Where transactions are created (developer.paddle.com, API reference: <i>Create a transaction</i>).</summary>
+    public const string TransactionsPath = "transactions";
+
+    /// <summary>The query parameter of a checkout address naming its transaction (<i>Default payment link</i>).</summary>
+    public const string TransactionParameter = "_ptxn";
+
+    /// <summary>
+    ///     Creates a transaction for one of <paramref name="priceId" /> (<c>POST /transactions</c>), with the account's
+    ///     public identifier as its only custom data and no customer, address or email: Paddle asks for them on its page,
+    ///     and copies the custom data to the subscription the payment creates. Paddle answers it as a draft whose
+    ///     <c>checkout.url</c> is the default payment link with <c>_ptxn</c> set to it. That address is taken only when it is
+    ///     absolute, <c>https</c> (or <c>http</c> to a loopback host, as the end-to-end tests' checkout page is), carries no
+    ///     credentials, and names this transaction; anything else is a configuration Paddle's dashboard must fix (the
+    ///     default payment link), logged without the body.
+    /// </summary>
+    public async Task<PaddleCheckout?> CreateCheckoutAsync(string priceId, Guid accountId,
+        CancellationToken cancellationToken)
+    {
+        var request = new
+        {
+            items = new[] { new { price_id = priceId, quantity = 1 } },
+            custom_data = new Dictionary<string, string> { [PaddleCheckout.AccountKey] = accountId.ToString() }
+        };
+
+        try
+        {
+            using var response = await http.PostAsJsonAsync(TransactionsPath, request, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Paddle's API answered {StatusCode} to a checkout's transaction", (int)response.StatusCode);
+
+                return null;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+            if (CheckoutOf(document.RootElement) is { } checkout)
+            {
+                return checkout;
+            }
+
+            logger.LogWarning("Paddle created a transaction without a usable checkout address: check the default "
+                              + "payment link in Paddle's checkout settings");
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            logger.LogWarning("Paddle's API answered a checkout's transaction with a body that could not be read");
+
+            return null;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning("Paddle's API could not be reached to create a checkout's transaction: {Reason}",
+                exception.GetType().Name);
+
+            return null;
+        }
+    }
+
+    /// <summary>The transaction and its checkout address in Paddle's answer, or null when either is not usable.</summary>
+    private static PaddleCheckout? CheckoutOf(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data)
+                                                   || data.ValueKind != JsonValueKind.Object
+                                                   || !data.TryGetProperty("id", out var idElement)
+                                                   || idElement.ValueKind != JsonValueKind.String
+                                                   || idElement.GetString() is not { } id
+                                                   || !IsTransactionId(id)
+                                                   || !data.TryGetProperty("checkout", out var checkout)
+                                                   || checkout.ValueKind != JsonValueKind.Object
+                                                   || !checkout.TryGetProperty("url", out var urlElement)
+                                                   || urlElement.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return CheckoutUrl(urlElement.GetString(), id) is { } url ? new PaddleCheckout(id, url) : null;
+    }
+
+    /// <summary>Paddle's transaction identifiers: <c>txn_</c> and 26 lowercase letters or digits.</summary>
+    public static bool IsTransactionId(string? value) =>
+        value is { Length: 30 } && value.StartsWith("txn_", StringComparison.Ordinal)
+                                && value[4..].All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterLower(c));
+
+    /// <summary>
+    ///     <paramref name="value" /> as a checkout address for <paramref name="transactionId" />: absolute, <c>https</c> or
+    ///     <c>http</c> to a loopback host, without credentials, its <c>_ptxn</c> the transaction; otherwise null.
+    /// </summary>
+    public static Uri? CheckoutUrl(string? value, string transactionId)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 2048 || !Uri.TryCreate(value, UriKind.Absolute, out var url)
+            || url.UserInfo.Length > 0 || url.Host.Length == 0
+            || !(url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)))
+        {
+            return null;
+        }
+
+        var named = url.Query.TrimStart('?')
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(pair => pair.Split('=', 2))
+            .Where(pair => pair.Length == 2 && pair[0] == TransactionParameter)
+            .Select(pair => Uri.UnescapeDataString(pair[1]))
+            .ToList();
+
+        return named is [var only] && only == transactionId ? url : null;
+    }
+
     private async Task<bool> IsCancelledAsync(string subscriptionId, CancellationToken cancellationToken)
     {
         using var response = await http.GetAsync($"subscriptions/{subscriptionId}", cancellationToken);

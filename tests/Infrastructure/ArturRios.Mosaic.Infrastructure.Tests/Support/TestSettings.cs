@@ -14,6 +14,7 @@ public static class TestSettings
     public const string HeimdallIssuer = "heimdall-unit-tests";
     public const string HeimdallAudience = "heimdall-unit-tests-persons";
     public const string CallerKey = "unit-tests-heimdall-trusted-caller-key-0001";
+    public const string ClientToken = "test_unit_tests_client_token";
 
     public static Dictionary<string, string?> Valid() => new()
     {
@@ -37,7 +38,7 @@ public static class TestSettings
         settings["MOSAIC_PADDLE_ENVIRONMENT"] = "sandbox";
         settings["MOSAIC_PADDLE_API_KEY"] = ApiKey;
         settings["MOSAIC_PADDLE_NOTIFICATION_SECRET"] = NotificationSecret;
-        settings["MOSAIC_PADDLE_CLIENT_TOKEN"] = "test_unit_tests_client_token";
+        settings["MOSAIC_PADDLE_CLIENT_TOKEN"] = ClientToken;
 
         foreach (var plan in new[] { "SYNC", "SYNCPLUS", "SYNCPRO" })
         {

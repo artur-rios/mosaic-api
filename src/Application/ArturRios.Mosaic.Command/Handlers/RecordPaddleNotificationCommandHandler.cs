@@ -125,6 +125,11 @@ public class RecordPaddleNotificationCommandHandler(
 
         Log(body.EventType, refusal, result);
 
+        if (result is { Outcome: PaddleEventOutcome.OtherSubscription, Subscription: { } live })
+        {
+            WarnDuplicate(PaddleSubscriptionOf(body.Event), live.PaddleSubscriptionId);
+        }
+
         if (account is not null && result is { Subscription: { } subscription })
         {
             await AnnounceAsync(account, subscription, result, now);
@@ -139,13 +144,7 @@ public class RecordPaddleNotificationCommandHandler(
     /// </summary>
     private async Task<(Account?, Subscription?, string?)> LocateAsync(PaddleNotificationBody body)
     {
-        var paddleSubscriptionId = body.Event switch
-        {
-            PaddleSubscriptionEvent e => e.SubscriptionId,
-            PaddleTransactionEvent e => e.SubscriptionId,
-            PaddleAdjustmentEvent e => e.SubscriptionId,
-            _ => null
-        };
+        var paddleSubscriptionId = PaddleSubscriptionOf(body.Event);
 
         if (paddleSubscriptionId is null)
         {
@@ -284,6 +283,28 @@ public class RecordPaddleNotificationCommandHandler(
         {
             logger.LogWarning("Paddle has yet to cancel a subscription the server ended; the daily job tries again");
         }
+    }
+
+    /// <summary>The Paddle subscription an event is about; null for none.</summary>
+    private static string? PaddleSubscriptionOf(PaddleEvent? paddleEvent) => paddleEvent switch
+    {
+        PaddleSubscriptionEvent e => e.SubscriptionId,
+        PaddleTransactionEvent e => e.SubscriptionId,
+        PaddleAdjustmentEvent e => e.SubscriptionId,
+        _ => null
+    };
+
+    /// <summary>
+    ///     A second Paddle subscription paid for an account whose subscription is live, as two checkouts paid one after the
+    ///     other would make (UC-72): the server keeps the live one and Paddle bills both, so the Owner is told which to
+    ///     refund. Only Paddle's two subscription identifiers are logged.
+    /// </summary>
+    private void WarnDuplicate(string? duplicate, string? live)
+    {
+        logger.LogWarning("Paddle subscription {Duplicate} was paid for an account whose subscription {Live} is live: it "
+                          + "was not applied, and Paddle bills it until it is cancelled and refunded in Paddle",
+            duplicate, live);
+        MosaicMetrics.PaddleNotification("duplicate-subscription");
     }
 
     private void Log(string eventType, string? refusal, PaddleEventResult? result)

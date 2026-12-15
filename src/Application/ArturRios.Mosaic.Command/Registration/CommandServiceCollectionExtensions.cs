@@ -52,6 +52,8 @@ public static class CommandServiceCollectionExtensions
             ReplacePassphraseEnvelopeCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<RecordVaultMoveCommand, RecordVaultMoveCommandOutput>,
             RecordVaultMoveCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<StartCheckoutCommand, StartCheckoutCommandOutput>,
+            StartCheckoutCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<CreateContentKeyCommand, CreateContentKeyCommandOutput>,
             CreateContentKeyCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<OpenPairingCommand, OpenPairingCommandOutput>,

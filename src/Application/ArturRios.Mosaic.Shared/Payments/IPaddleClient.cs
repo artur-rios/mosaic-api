@@ -22,4 +22,12 @@ public interface IPaddleClient
     ///     for Paddle's answer or its absence.
     /// </summary>
     Task<bool> CancelSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Creates the transaction a checkout pays (UC-72 step 2, FR-BL-03): one of <paramref name="priceId" />, with the
+    ///     custom data naming the account by its public identifier <paramref name="accountId" />, and nothing else of it.
+    ///     Answers the transaction and its checkout's address, or <see langword="null" /> when Paddle could not be reached,
+    ///     refused, or answered no usable checkout address. Never throws for Paddle's answer or its absence.
+    /// </summary>
+    Task<PaddleCheckout?> CreateCheckoutAsync(string priceId, Guid accountId, CancellationToken cancellationToken);
 }

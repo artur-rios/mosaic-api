@@ -4,6 +4,7 @@ using ArturRios.Mosaic.Command.Registration;
 using ArturRios.Mosaic.Data.Configuration;
 using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
+using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Query.Registration;
 using ArturRios.Mosaic.Shared.Sync;
@@ -100,6 +101,25 @@ public class Startup : WebApiStartup
             Log.Error("The configuration is invalid; the server will not start: {Problems}", problems);
 
             throw new InvalidConfigurationException(problems);
+        }
+
+        // The same for the end-to-end tests' fake Paddle (PaddleOptions): the API key goes nowhere but Paddle elsewhere.
+        if (settings.Payments.Paddle?.TestApiUrl is not null
+            && !builder.Environment.IsEnvironment(CalendarFeedOptions.TestEnvironment))
+        {
+            string[] problems =
+            [
+                $"{PaddleOptions.TestApiUrlVariable} is for the end-to-end tests only: it is refused outside the " +
+                $"{CalendarFeedOptions.TestEnvironment} environment"
+            ];
+            Log.Error("The configuration is invalid; the server will not start: {Problems}", problems);
+
+            throw new InvalidConfigurationException(problems);
+        }
+
+        if (settings.Payments.Paddle?.TestApiUrl is not null)
+        {
+            Log.Warning("Paddle is reached at the end-to-end tests' fake, not at Paddle");
         }
 
         if (settings.CalendarFeed.TestHosts.Count > 0)

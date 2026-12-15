@@ -65,9 +65,13 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
         Assert.Equal(["Monthly", "Yearly"], sync.Select(price => price.GetProperty("period").GetString()));
         Assert.Equal([400L, 4000L], sync.Select(price => price.GetProperty("usdCents").GetInt64()));
         Assert.Equal([1990L, 19900L], sync.Select(price => price.GetProperty("brlCents").GetInt64()));
-        // Paddle's price identifiers and its client token stay in the configuration.
+        // Paddle's price identifiers stay in the configuration; the checkout page's public values are answered (UC-72).
         Assert.DoesNotContain("pri_functional", body);
-        Assert.DoesNotContain("client_token", body);
+        Assert.DoesNotContain(FunctionalFixture.PaddleApiKey, body);
+        Assert.DoesNotContain(FunctionalFixture.NotificationSecret, body);
+        var checkout = data.GetProperty("checkout");
+        Assert.Equal("sandbox", checkout.GetProperty("environment").GetString());
+        Assert.Equal("test_functional_tests_client_token", checkout.GetProperty("clientToken").GetString());
         Assert.Equal(0, _paddleApi.Requests);
     }
 
@@ -86,6 +90,7 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(data.GetProperty("paymentsEnabled").GetBoolean());
         Assert.Empty(data.GetProperty("plans").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("checkout").ValueKind);
         Assert.Equal(5 * GigaByte, data.GetProperty("limits").GetProperty("quotaBytes").GetInt64());
         Assert.Equal(2 * MegaByte, data.GetProperty("limits").GetProperty("itemBytes").GetInt64());
     }

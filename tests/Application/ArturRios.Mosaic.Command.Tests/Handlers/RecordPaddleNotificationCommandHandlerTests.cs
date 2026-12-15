@@ -13,8 +13,9 @@ using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Output;
 using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Logging;
 using ArturRios.Util.Test.Mock;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 
@@ -37,6 +38,7 @@ public class RecordPaddleNotificationCommandHandlerTests
     private readonly Mock<ILiveConnections> _liveConnections = new();
     private readonly Mock<ISubscriptionCanceller> _canceller = new();
     private readonly FakeTimeProvider _clock = new(s_now);
+    private readonly RecordingLoggerProvider _logs = new();
 
     private readonly PaddlePrices _prices = new(new Dictionary<string, PlanChoice>
     {
@@ -51,7 +53,7 @@ public class RecordPaddleNotificationCommandHandlerTests
         IAsyncRepository<Subscription, long>? subscriptions = null) =>
         new(_verifier, repository ?? _notifications, subscriptions ?? _subscriptions, _accounts, _unitOfWork, _prices,
             SubscriptionSettings.Default, _liveConnections.Object, _canceller.Object, _clock,
-            NullLogger<RecordPaddleNotificationCommandHandler>.Instance);
+            new LoggerFactory([_logs]).CreateLogger<RecordPaddleNotificationCommandHandler>());
 
     private static RecordPaddleNotificationCommand CommandFor(string body) => new()
     {
@@ -256,6 +258,28 @@ public class RecordPaddleNotificationCommandHandlerTests
         // Assert
         Assert.False(output.Success);
         Assert.Equal(PaddleNotificationMessages.NotRecorded, Assert.Single(output.Errors));
+    }
+
+    [UnitFact]
+    public async Task GivenASecondPaidSubscriptionForALiveOne_WhenHandled_ThenNothingChangesAndTheOwnerIsWarnedWithBothIds()
+    {
+        // Arrange
+        const string duplicate = "sub_01hv8x29kz0t586xy6zn1a6zzz";
+        var account = await AccountAsync();
+        await CreateHandler().HandleAsync(CommandFor(SubscriptionNotification(account.PublicId)));
+        var second = SubscriptionNotification(account.PublicId, id: "ntf_second", occurredAt: "2026-12-03T11:59:59Z")
+            .Replace($"\"id\":\"{SubscriptionId}\"", $"\"id\":\"{duplicate}\"", StringComparison.Ordinal);
+
+        // Act
+        var output = await CreateHandler().HandleAsync(CommandFor(second));
+
+        // Assert
+        Assert.True(output.Success);
+        Assert.Equal(SubscriptionId, Assert.Single(_subscriptions.Query()).PaddleSubscriptionId);
+        var warning = Assert.Single(_logs.Entries, entry => entry.Level == LogLevel.Warning
+                                                            && entry.ToString().Contains(duplicate, StringComparison.Ordinal));
+        Assert.Contains(SubscriptionId, warning.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(account.PublicId.ToString(), warning.ToString(), StringComparison.Ordinal);
     }
 
     [UnitFact]
