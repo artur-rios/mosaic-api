@@ -24,6 +24,7 @@ public class GetSubscriptionQueryHandler(
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncReadOnlyRepository<Subscription, long> subscriptions,
     IUploadAllowance allowances,
+    SubscriptionSettings settings,
     TimeProvider clock)
     : IQueryHandlerAsync<GetSubscriptionQuery, SubscriptionQueryOutput>
 {
@@ -57,7 +58,9 @@ public class GetSubscriptionQueryHandler(
             .WithData(new SubscriptionQueryOutput
             {
                 PaymentsEnabled = allowance.PaymentsEnabled,
-                Subscription = subscription is null ? null : SubscriptionView.Of(subscription, clock.GetUtcNow()),
+                Subscription = subscription is null
+                    ? null
+                    : SubscriptionView.Of(subscription, clock.GetUtcNow(), account.StoredBytes, settings.DowngradeWarning),
                 FirstPaidAt = subscription?.FirstPaidAt,
                 VaultDeletesAt = account.VaultDeletesAt,
                 Limits = new SubscriptionLimitsOutput

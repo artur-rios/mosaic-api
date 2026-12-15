@@ -1,4 +1,5 @@
 using ArturRios.Data.Relational.Core.Entities;
+using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Enums;
 
 namespace ArturRios.Mosaic.Domain.Entities;
@@ -43,11 +44,27 @@ public class Subscription : Entity<long>
     /// </summary>
     public DateTimeOffset? CurrentPeriodEndsAt { get; set; }
 
-    /// <summary>A downgrade waiting for the renewal (UC-73 step 3): the server's own, never Paddle's.</summary>
+    /// <summary>
+    ///     A change waiting for the renewal (UC-73): a downgrade, a shorter period, or any change paid with Pix. The
+    ///     server's own: Paddle has no plan change at renewal, and is told shortly before it (<see cref="ScheduledSentAt" />).
+    /// </summary>
     public Plan? ScheduledPlan { get; set; }
 
     /// <summary>The period of <see cref="ScheduledPlan" />.</summary>
     public BillingPeriod? ScheduledPeriod { get; set; }
+
+    /// <summary>The plan and period scheduled for the renewal; <see langword="null" /> without a scheduled change.</summary>
+    public PlanChoice? ScheduledChoice =>
+        ScheduledPlan is { } plan && ScheduledPeriod is { } period ? new PlanChoice(plan, period) : null;
+
+    /// <summary>The renewal <see cref="ScheduledPlan" /> waits for: the end of the period paid when it was scheduled.</summary>
+    public DateTimeOffset? ScheduledAt { get; set; }
+
+    /// <summary>
+    ///     When the server began telling Paddle to bill <see cref="ScheduledPlan" /> from the renewal; set before the call,
+    ///     so a lost answer still keeps the current plan until the renewal, and cleared only when Paddle refused it.
+    /// </summary>
+    public DateTimeOffset? ScheduledSentAt { get; set; }
 
     /// <summary>When the first payment was made: the 14-day refund window starts then (BR-68).</summary>
     public DateTimeOffset? FirstPaidAt { get; set; }
@@ -95,10 +112,32 @@ public class Subscription : Entity<long>
 
         Status = SubscriptionStatus.Ended;
         CurrentPeriodEndsAt = now;
-        ScheduledPlan = null;
-        ScheduledPeriod = null;
+        ClearSchedule();
         PaddleCancelPending = Source == SubscriptionSource.Paddle && PaddleSubscriptionId is not null;
         UpdatedAt = now;
         account.VaultDeletesAt = now + vaultRetention;
+    }
+
+    /// <summary>
+    ///     Schedules <paramref name="choice" /> for the renewal at <paramref name="renewal" /> (UC-73 step 3, AF-01); Paddle
+    ///     is yet to be told.
+    /// </summary>
+    public void Schedule(PlanChoice choice, DateTimeOffset renewal)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+
+        ScheduledPlan = choice.Plan;
+        ScheduledPeriod = choice.Period;
+        ScheduledAt = renewal;
+        ScheduledSentAt = null;
+    }
+
+    /// <summary>Drops the scheduled change (UC-73 AF-04), as when it applied or the subscription stopped.</summary>
+    public void ClearSchedule()
+    {
+        ScheduledPlan = null;
+        ScheduledPeriod = null;
+        ScheduledAt = null;
+        ScheduledSentAt = null;
     }
 }

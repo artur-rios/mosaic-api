@@ -27,6 +27,7 @@ using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Moq;
 
 namespace ArturRios.Mosaic.Infrastructure.Tests.Registration;
 
@@ -54,6 +55,8 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         // The server's data provider registers the repositories (Startup); the registration only uses them.
         services.AddScoped<IAsyncRepository<Subscription, long>, AsyncFakeRepository<Subscription, long>>();
         services.AddScoped<IAsyncReadOnlyRepository<Subscription, long>, AsyncFakeRepository<Subscription, long>>();
+        // The web host registers the sync hub's live connections, which the downgrade warning tells (UC-73 AF-03).
+        services.AddSingleton(Mock.Of<ILiveConnections>());
         services.AddInfrastructure(settings);
 
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
@@ -108,7 +111,8 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
         Assert.Equal(["storage", "heimdall"],
             scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
-        Assert.Equal(4, scope.ServiceProvider.GetServices<IDailyJob>().Count());
+        Assert.Equal(5, scope.ServiceProvider.GetServices<IDailyJob>().Count());
+        Assert.IsType<PaddleScheduledChangeNotice>(scope.ServiceProvider.GetRequiredService<IScheduledChangeNotice>());
         Assert.Equal(TrashSettings.Default, provider.GetRequiredService<TrashSettings>());
         Assert.Equal(SubscriptionSettings.Default, provider.GetRequiredService<SubscriptionSettings>());
         Assert.Empty(provider.GetRequiredService<PaddlePrices>().ById);

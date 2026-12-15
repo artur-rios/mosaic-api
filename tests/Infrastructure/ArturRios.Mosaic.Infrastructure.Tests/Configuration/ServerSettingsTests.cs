@@ -237,6 +237,49 @@ public class ServerSettingsTests
     }
 
     [UnitFact]
+    public void GivenNoDowngradeWarningDays_WhenRead_ThenDevicesAreWarnedAWeekBeforeTheRenewal()
+    {
+        // Act
+        var settings = TestSettings.Read(TestSettings.Valid());
+
+        // Assert
+        Assert.Equal(TimeSpan.FromDays(7), settings.Subscriptions.DowngradeWarning);
+    }
+
+    [UnitFact]
+    public void GivenDowngradeWarningDays_WhenRead_ThenDevicesAreWarnedThatLongBeforeTheRenewal()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS"] = "14";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(TimeSpan.FromDays(14), settings.Subscriptions.DowngradeWarning);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("61")]
+    [InlineData("a week")]
+    public void GivenDowngradeWarningDaysOutsideADayToSixtyDays_WhenRead_ThenItIsAProblem(string days)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS"] = days;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.StartsWith("MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS is not a whole number",
+            Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
     public void GivenNoPairingLifetime_WhenRead_ThenAPairingWorksForTenMinutes()
     {
         // Act

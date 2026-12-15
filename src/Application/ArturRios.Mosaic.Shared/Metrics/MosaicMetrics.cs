@@ -55,6 +55,11 @@ public static class MosaicMetrics
         description: "Checkouts started (UC-72), by outcome: started, payments-disabled, plan-invalid, subscription-live, "
                      + "rate-limited or unavailable.");
 
+    private static readonly Counter<long> s_planChanges = s_meter.CreateCounter<long>(
+        "mosaic.billing.plan_changes",
+        description: "Changes of plan (UC-73), by operation (preview, change, keep, notice or renewal) and outcome, such as "
+                     + "now, scheduled, kept, sent, refused, unavailable or missed.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -103,4 +108,13 @@ public static class MosaicMetrics
     /// </param>
     public static void Checkout(string outcome) =>
         s_checkouts.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="operation">
+    ///     <c>preview</c>, <c>change</c> or <c>keep</c> (the endpoints), <c>notice</c> (Paddle told of a scheduled change)
+    ///     or <c>renewal</c> (a scheduled change that missed it).
+    /// </param>
+    /// <param name="outcome">A fixed word, such as <c>now</c>, <c>scheduled</c>, <c>refused</c> or <c>missed</c>. Never the account.</param>
+    public static void PlanChange(string operation, string outcome) =>
+        s_planChanges.Add(1, new KeyValuePair<string, object?>("operation", operation),
+            new KeyValuePair<string, object?>("outcome", outcome));
 }

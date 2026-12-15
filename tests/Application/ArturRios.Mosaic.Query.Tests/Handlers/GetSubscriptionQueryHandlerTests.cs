@@ -2,6 +2,7 @@ using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Query.Handlers;
 using ArturRios.Mosaic.Query.Input;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
@@ -25,7 +26,8 @@ public class GetSubscriptionQueryHandlerTests
     {
         _allowance.Setup(x => x.ForAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(allowance);
 
-        return new GetSubscriptionQueryHandler(_accounts, _subscriptions, _allowance.Object, new FakeTimeProvider(s_now));
+        return new GetSubscriptionQueryHandler(_accounts, _subscriptions, _allowance.Object, SubscriptionSettings.Default,
+            new FakeTimeProvider(s_now));
     }
 
     private async Task<Account> AccountAsync(long storedBytes = 0)

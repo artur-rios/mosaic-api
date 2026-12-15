@@ -1,11 +1,15 @@
+using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Scheduling;
 using ArturRios.Mosaic.Infrastructure.Jobs;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Jobs;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Mock;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 
 namespace ArturRios.Mosaic.Infrastructure.Tests.Jobs;
 
@@ -173,7 +177,7 @@ public sealed class DailyJobSchedulerTests : IAsyncDisposable
     }
 
     [UnitFact]
-    public void GivenTheFourDailyJobs_WhenNamed_ThenEachHasADistinctName()
+    public void GivenTheFiveDailyJobs_WhenNamed_ThenEachHasADistinctName()
     {
         // Arrange
         IDailyJob[] jobs =
@@ -182,14 +186,19 @@ public sealed class DailyJobSchedulerTests : IAsyncDisposable
                 NullLogger<TrashPurgeJob>.Instance),
             new SubscriptionEndJob(_services.GetRequiredService<IServiceScopeFactory>(),
                 NullLogger<SubscriptionEndJob>.Instance),
-            new DowngradeWarningJob(), new EndedVaultDeletionJob()
+            new ScheduledChangeJob(_services.GetRequiredService<IServiceScopeFactory>(), _clock,
+                NullLogger<ScheduledChangeJob>.Instance),
+            new DowngradeWarningJob(new AsyncFakeRepository<Subscription, long>(), Mock.Of<ILiveConnections>(),
+                SubscriptionSettings.Default, _clock, NullLogger<DowngradeWarningJob>.Instance),
+            new EndedVaultDeletionJob()
         ];
 
         // Act
         var names = jobs.Select(job => job.Name).ToList();
 
         // Assert
-        Assert.Equal(["trash-purge", "subscription-end", "downgrade-warning", "ended-vault-deletion"], names);
+        Assert.Equal(["trash-purge", "subscription-end", "scheduled-change", "downgrade-warning", "ended-vault-deletion"],
+            names);
     }
 
     private sealed class ScopeMarker;

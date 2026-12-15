@@ -125,6 +125,12 @@ public class RecordPaddleNotificationCommandHandler(
 
         Log(body.EventType, refusal, result);
 
+        if (result is { MissedRenewal: true })
+        {
+            logger.LogWarning("The scheduled change missed the renewal and moves to the next one");
+            MosaicMetrics.PlanChange("renewal", "missed");
+        }
+
         if (result is { Outcome: PaddleEventOutcome.OtherSubscription, Subscription: { } live })
         {
             WarnDuplicate(PaddleSubscriptionOf(body.Event), live.PaddleSubscriptionId);
@@ -258,7 +264,8 @@ public class RecordPaddleNotificationCommandHandler(
     {
         if (result.Visible)
         {
-            await liveConnections.SubscriptionChangedAsync(account.PublicId, SubscriptionView.Of(subscription, now),
+            await liveConnections.SubscriptionChangedAsync(account.PublicId,
+                SubscriptionView.Of(subscription, now, account.StoredBytes, settings.DowngradeWarning),
                 CancellationToken.None);
         }
 

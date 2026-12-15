@@ -18,4 +18,11 @@ public sealed class NoPaddleClient : IPaddleClient
 
     public Task<PaddleCheckout?> CreateCheckoutAsync(string priceId, Guid accountId, CancellationToken cancellationToken) =>
         Task.FromResult<PaddleCheckout?>(null);
+
+    public Task<PaddleUpdate> ChangeItemsAsync(PaddleItemsChange change, CancellationToken cancellationToken) =>
+        Task.FromResult(new PaddleUpdate(PaddleUpdateOutcome.Unavailable));
+
+    public Task<PaddleUpdatePreview> PreviewItemsChangeAsync(PaddleItemsChange change,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(new PaddleUpdatePreview(PaddleUpdateOutcome.Unavailable));
 }

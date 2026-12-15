@@ -32,4 +32,10 @@ public static class RateLimitScopes
     ///     an hour by default, so a device cannot use the server to create transactions in Paddle without end.
     /// </summary>
     public const string Checkout = "checkout";
+
+    /// <summary>
+    ///     An account's previews, changes and cancelled changes of its plan (UC-73), from any of its devices: the
+    ///     <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget, 30 an hour by default, since each asks Paddle.
+    /// </summary>
+    public const string PlanChange = "plan-change";
 }

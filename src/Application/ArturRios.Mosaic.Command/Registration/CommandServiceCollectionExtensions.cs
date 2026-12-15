@@ -54,6 +54,8 @@ public static class CommandServiceCollectionExtensions
             RecordVaultMoveCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<StartCheckoutCommand, StartCheckoutCommandOutput>,
             StartCheckoutCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<ChangePlanCommand, ChangePlanCommandOutput>, ChangePlanCommandHandler>();
+        services.AddScoped<ICommandHandlerAsync<KeepPlanCommand, KeepPlanCommandOutput>, KeepPlanCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<CreateContentKeyCommand, CreateContentKeyCommandOutput>,
             CreateContentKeyCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<OpenPairingCommand, OpenPairingCommandOutput>,

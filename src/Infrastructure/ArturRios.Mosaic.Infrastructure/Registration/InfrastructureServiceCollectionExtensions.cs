@@ -116,6 +116,8 @@ public static class InfrastructureServiceCollectionExtensions
     {
         services.AddSingleton(payments);
         services.AddSingleton<IPaddleSignatureVerifier, PaddleSignatureVerifier>();
+        // A scheduled change of plan (UC-73) reaches Paddle through its client; without payments there is none to tell.
+        services.AddScoped<IScheduledChangeNotice, PaddleScheduledChangeNotice>();
 
         if (payments.Paddle is not { } paddle)
         {
@@ -205,6 +207,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<IDailyJob, TrashPurgeJob>();
         services.AddScoped<IDailyJob, SubscriptionEndJob>();
+        services.AddScoped<IDailyJob, ScheduledChangeJob>();
         services.AddScoped<IDailyJob, DowngradeWarningJob>();
         services.AddScoped<IDailyJob, EndedVaultDeletionJob>();
 
