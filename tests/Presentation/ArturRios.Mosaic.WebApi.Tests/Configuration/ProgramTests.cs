@@ -79,6 +79,52 @@ public class ProgramTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         Assert.ThrowsAny<Exception>(starting);
     }
 
+    [FunctionalTheory]
+    [InlineData("MOSAIC_PADDLE_ENVIRONMENT")]
+    [InlineData("MOSAIC_PADDLE_API_KEY")]
+    [InlineData("MOSAIC_PADDLE_NOTIFICATION_SECRET")]
+    [InlineData("MOSAIC_PADDLE_CLIENT_TOKEN")]
+    [InlineData("MOSAIC_PADDLE_PRICE_SYNCPLUS_YEARLY")]
+    public void GivenPaymentsOnWithAPaddleSettingMissing_WhenTheServerStarts_ThenItRefusesToRunNamingItAndNoSecret(
+        string missing)
+    {
+        // Arrange
+        foreach (var (name, value) in FunctionalFixture.PaymentsOn())
+        {
+            Env.Set(name, value);
+        }
+
+        Env.Unset(missing);
+
+        // Act
+        var starting = () => StartServer();
+        var exitCode = Run(Program.ValidateConfigurationFlag);
+
+        // Assert
+        var refusal = Assert.ThrowsAny<Exception>(starting);
+        var printed = _output + _error.ToString();
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{missing} is not set", printed);
+        Assert.DoesNotContain(FunctionalFixture.PaddleApiKey, printed + refusal);
+        Assert.DoesNotContain(FunctionalFixture.NotificationSecret, printed + refusal);
+    }
+
+    [FunctionalFact]
+    public void GivenPaymentsOnWithEveryPaddleSetting_WhenTheConfigurationIsValidated_ThenItExitsZero()
+    {
+        // Arrange
+        foreach (var (name, value) in FunctionalFixture.PaymentsOn())
+        {
+            Env.Set(name, value);
+        }
+
+        // Act
+        var exitCode = Run(Program.ValidateConfigurationFlag);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+    }
+
     [FunctionalFact]
     public void GivenAMigratedDatabase_WhenMigratedAgain_ThenNothingIsAppliedAndItExitsZero()
     {
