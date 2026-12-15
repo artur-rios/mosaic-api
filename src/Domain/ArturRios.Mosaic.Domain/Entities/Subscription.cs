@@ -53,6 +53,10 @@ public class Subscription : Entity<long>
     /// <summary>The period of <see cref="ScheduledPlan" />.</summary>
     public BillingPeriod? ScheduledPeriod { get; set; }
 
+    /// <summary>The plan and period scheduled for the renewal; <see langword="null" /> without a scheduled change.</summary>
+    public PlanChoice? ScheduledChoice =>
+        ScheduledPlan is { } plan && ScheduledPeriod is { } period ? new PlanChoice(plan, period) : null;
+
     /// <summary>The renewal <see cref="ScheduledPlan" /> waits for: the end of the period paid when it was scheduled.</summary>
     public DateTimeOffset? ScheduledAt { get; set; }
 

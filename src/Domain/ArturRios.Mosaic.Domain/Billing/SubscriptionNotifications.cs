@@ -39,6 +39,10 @@ public enum PaddleEventOutcome
 /// <param name="Visible">Whether what the devices see changed, to be announced with <c>SubscriptionChanged</c>.</param>
 /// <param name="AccountChanged">Whether the account's vault deletion date changed, to be saved with it.</param>
 /// <param name="Ended">Whether the event ended the subscription, so Paddle is told to stop billing it.</param>
+/// <param name="MissedRenewal">
+///     Whether Paddle renewed the subscription at its old price while a change waited for that renewal (UC-73): the change
+///     missed it and moves to the next one, which the caller logs.
+/// </param>
 public sealed record PaddleEventResult(
     PaddleEventOutcome Outcome,
     Subscription? Subscription,
@@ -46,14 +50,8 @@ public sealed record PaddleEventResult(
     bool Changed,
     bool Visible,
     bool AccountChanged,
-    bool Ended)
-{
-    /// <summary>
-    ///     Whether Paddle renewed the subscription at its old price while a change waited for that renewal (UC-73): the
-    ///     change missed it and moves to the next one, which the caller logs.
-    /// </summary>
-    public bool MissedRenewal { get; init; }
-}
+    bool Ended,
+    bool MissedRenewal = false);
 
 /// <summary>
 ///     Applies Paddle's notifications to an account's subscription (UC-75 step 3, FR-BL-04, FR-BL-12): the rules, with
@@ -141,7 +139,7 @@ public static class SubscriptionNotifications
         }
 
         return new PaddleEventResult(outcome, subscription, current is null && subscription is not null, changed, visible,
-            account.VaultDeletesAt != vaultBefore, ended) { MissedRenewal = missed };
+            account.VaultDeletesAt != vaultBefore, ended, missed);
     }
 
     private static (PaddleEventOutcome, Subscription?, bool, bool) WithoutSchedule(
@@ -222,9 +220,9 @@ public static class SubscriptionNotifications
     ///     paid for stays until then. Times are compared as PostgreSQL keeps them, to the microsecond.
     /// </summary>
     private static bool IsHeldBack(Subscription subscription, PlanChoice choice, PaddleSubscriptionEvent e) =>
-        subscription is { ScheduledSentAt: not null, ScheduledPlan: { } plan, ScheduledPeriod: { } period,
-            ScheduledAt: { } renewal }
-        && choice == new PlanChoice(plan, period)
+        subscription.ScheduledSentAt is not null
+        && subscription.ScheduledAt is { } renewal
+        && choice == subscription.ScheduledChoice
         && Microseconds(e.OccurredAt) < Microseconds(renewal)
         && (e.PeriodEndsAt is not { } ends || Microseconds(ends) <= Microseconds(renewal));
 
@@ -236,12 +234,12 @@ public static class SubscriptionNotifications
     private static bool Reschedule(Subscription subscription, PlanChoice choice, PlanChoice before, bool heldBack,
         PaddleSubscriptionEvent e)
     {
-        if (subscription is not { ScheduledPlan: { } plan, ScheduledPeriod: { } period } || heldBack)
+        if (subscription.ScheduledChoice is not { } scheduled || heldBack)
         {
             return false;
         }
 
-        if (choice == new PlanChoice(plan, period) || choice != before)
+        if (choice == scheduled || choice != before)
         {
             subscription.ClearSchedule();
 
