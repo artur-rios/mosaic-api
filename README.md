@@ -210,7 +210,8 @@ holds the vault uploads it again with `POST /api/vault`, as a vault is created, 
 version of a deleted vault, so it takes the device's; a new vault always starts at 1). A `POST /api/vault` that names
 no version is a device creating a new vault, and is answered `410` as above, so it never takes the place of the vault
 the other devices hold; signing in to such an account answers `hasVault: true`, so a new device joins rather than
-creates. The first upload wins; another device's is `409`, as for any vault that exists. Agent devices' projects went with the content keys: the User gives
+creates. The first upload wins; another device's is `409`, as for any vault that exists. Without a device that holds
+the vault, nothing brings it back: closing the account (UC-08) and signing in again is the only way to an empty vault. Agent devices' projects went with the content keys: the User gives
 them their projects again from a full device (UC-60).
 
 ## Subscribing
