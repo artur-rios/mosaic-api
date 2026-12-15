@@ -4,7 +4,7 @@ using ArturRios.Mosaic.Shared.Sync;
 namespace ArturRios.Mosaic.Infrastructure.Sync;
 
 /// <summary>
-///     An account's <see cref="UploadAllowance" /> as this server decides it today (UC-15 AF-10, FR-BL-02, FR-BL-14).
+///     An account's <see cref="UploadAllowance" /> on a server without payments (UC-15 AF-10, FR-BL-14).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -12,10 +12,9 @@ namespace ArturRios.Mosaic.Infrastructure.Sync;
 ///         (<c>MOSAIC_QUOTA_ITEM_BYTES</c>) and quota (<c>MOSAIC_QUOTA_ACCOUNT_BYTES</c>), unlimited when unset.
 ///     </para>
 ///     <para>
-///         <b>With payments</b> (the hosted service) an account uploads only with an active subscription or a grant
-///         (FR-BL-02). Neither exists until billing (M-09: UC-74, UC-76), so no account has one and every upload is refused
-///         as AF-10 says, while the app keeps the changes on the device. Billing replaces this registration with one that
-///         reads the account's subscription, grant and plan limits.
+///         <b>With payments</b> (the hosted service) <see cref="SubscriptionUploadAllowance" /> is registered instead: an
+///         account uploads only while its subscription or grant accepts uploads (FR-BL-02). Should this class be used there,
+///         it refuses every upload, as AF-10 says.
 ///     </para>
 /// </remarks>
 public sealed class ConfiguredUploadAllowance(AccountLimits limits) : IUploadAllowance

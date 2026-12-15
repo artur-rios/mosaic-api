@@ -1,4 +1,8 @@
 using System.Net;
+using ArturRios.Data.Relational.Core.Interfaces;
+using ArturRios.Mosaic.Domain.Billing;
+using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
@@ -20,6 +24,7 @@ using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Mosaic.Shared.Storage;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
+using ArturRios.Util.Test.Mock;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -45,6 +50,10 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging();
+
+        // The server's data provider registers the repositories (Startup); the registration only uses them.
+        services.AddScoped<IAsyncRepository<Subscription, long>, AsyncFakeRepository<Subscription, long>>();
+        services.AddScoped<IAsyncReadOnlyRepository<Subscription, long>, AsyncFakeRepository<Subscription, long>>();
         services.AddInfrastructure(settings);
 
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
@@ -100,6 +109,8 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
             scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
         Assert.Equal(4, scope.ServiceProvider.GetServices<IDailyJob>().Count());
         Assert.Equal(TrashSettings.Default, provider.GetRequiredService<TrashSettings>());
+        Assert.Equal(SubscriptionSettings.Default, provider.GetRequiredService<SubscriptionSettings>());
+        Assert.Empty(provider.GetRequiredService<PaddlePrices>().ById);
         Assert.IsType<DailyJobScheduler>(Assert.Single(provider.GetServices<IHostedService>()));
     }
 
@@ -182,6 +193,25 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.Equal(TestSettings.ApiKey, client.DefaultRequestHeaders.Authorization.Parameter);
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
         Assert.Contains("paddle", scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
+    }
+
+    [FunctionalFact]
+    public void GivenPaymentsOn_WhenTheInfrastructureIsAdded_ThenSubscriptionsDecideUploadsAndPaddleCancelsThem()
+    {
+        // Arrange
+        using var provider = Build(TestSettings.WithPayments());
+        using var scope = provider.CreateScope();
+
+        // Act
+        var allowance = scope.ServiceProvider.GetRequiredService<IUploadAllowance>();
+        var canceller = scope.ServiceProvider.GetRequiredService<ISubscriptionCanceller>();
+        var prices = provider.GetRequiredService<PaddlePrices>();
+
+        // Assert
+        Assert.IsType<SubscriptionUploadAllowance>(allowance);
+        Assert.IsType<PaddleSubscriptionCanceller>(canceller);
+        Assert.Equal(6, prices.ById.Count);
+        Assert.Equal(new PlanChoice(Plan.SyncPlus, BillingPeriod.Yearly), prices.ById["pri_unit_syncplus_yearly"]);
     }
 
     [FunctionalFact]

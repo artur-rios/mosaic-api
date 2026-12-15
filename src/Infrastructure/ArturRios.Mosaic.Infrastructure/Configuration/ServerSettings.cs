@@ -6,6 +6,7 @@ using ArturRios.Mosaic.Infrastructure.RateLimiting;
 using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
 using ArturRios.Mosaic.Shared.Accounts;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Pairings;
 using ArturRios.Mosaic.Shared.Sync;
 
@@ -65,6 +66,11 @@ public sealed class ServerSettings
 
     /// <summary>How long the Trash keeps an item before the daily purge (UC-53), from <c>MOSAIC_TRASH_RETENTION_DAYS</c>.</summary>
     public TrashSettings Trash { get; init; } = TrashSettings.Default;
+
+    /// <summary>
+    ///     How long an ended subscription's vault is kept (UC-76), from <c>MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS</c>.
+    /// </summary>
+    public SubscriptionSettings Subscriptions { get; init; } = SubscriptionSettings.Default;
 
     /// <summary>The calendar pass-through's bounds (UC-43), from <c>MOSAIC_CALENDAR_FEED_*</c>.</summary>
     public CalendarFeedOptions CalendarFeed { get; init; } = CalendarFeedOptions.Default;
@@ -128,6 +134,9 @@ public sealed class ServerSettings
             Trash = new TrashSettings(TimeSpan.FromDays(settings.Number(TrashSettings.RetentionDaysVariable,
                 TrashSettings.DefaultRetentionDays, TrashSettings.MinimumRetentionDays,
                 TrashSettings.MaximumRetentionDays))),
+            Subscriptions = new SubscriptionSettings(TimeSpan.FromDays(settings.Number(
+                SubscriptionSettings.VaultRetentionDaysVariable, SubscriptionSettings.DefaultVaultRetentionDays,
+                SubscriptionSettings.MinimumVaultRetentionDays, SubscriptionSettings.MaximumVaultRetentionDays))),
             CalendarFeed = calendarFeed,
             LogPath = logPath,
             LogRetention = logRetention,

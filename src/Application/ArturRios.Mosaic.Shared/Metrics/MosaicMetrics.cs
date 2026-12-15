@@ -24,7 +24,7 @@ public static class MosaicMetrics
 
     private static readonly Counter<long> s_paddleNotifications = s_meter.CreateCounter<long>(
         "mosaic.paddle.notifications",
-        description: "Paddle notifications received, by outcome: recorded, repeated or refused.");
+        description: "Paddle notifications received, by outcome: applied, recorded (nothing to change), repeated, refused or unavailable.");
 
     private static readonly Counter<long> s_jobRuns = s_meter.CreateCounter<long>(
         "mosaic.jobs.runs",

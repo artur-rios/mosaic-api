@@ -10,14 +10,14 @@ public class SubscriptionTests
 
     private static Subscription Of(SubscriptionStatus status, DateTimeOffset? periodEndsAt,
         SubscriptionSource source = SubscriptionSource.Paddle) => new()
-    {
-        Source = source,
-        Plan = Plan.SyncPlus,
-        Period = source == SubscriptionSource.Paddle ? BillingPeriod.Monthly : null,
-        Status = status,
-        PaddleSubscriptionId = source == SubscriptionSource.Paddle ? "sub_01hv8x29kz0t586xy6zn1a62ny" : null,
-        CurrentPeriodEndsAt = periodEndsAt
-    };
+        {
+            Source = source,
+            Plan = Plan.SyncPlus,
+            Period = source == SubscriptionSource.Paddle ? BillingPeriod.Monthly : null,
+            Status = status,
+            PaddleSubscriptionId = source == SubscriptionSource.Paddle ? "sub_01hv8x29kz0t586xy6zn1a62ny" : null,
+            CurrentPeriodEndsAt = periodEndsAt
+        };
 
     [UnitTheory]
     [InlineData(SubscriptionStatus.Active, 10, true)]

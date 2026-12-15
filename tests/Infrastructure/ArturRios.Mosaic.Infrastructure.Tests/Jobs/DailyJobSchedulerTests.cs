@@ -180,7 +180,9 @@ public sealed class DailyJobSchedulerTests : IAsyncDisposable
         [
             new TrashPurgeJob(_services.GetRequiredService<IServiceScopeFactory>(), TrashSettings.Default, _clock,
                 NullLogger<TrashPurgeJob>.Instance),
-            new SubscriptionEndJob(), new DowngradeWarningJob(), new EndedVaultDeletionJob()
+            new SubscriptionEndJob(_services.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<SubscriptionEndJob>.Instance),
+            new DowngradeWarningJob(), new EndedVaultDeletionJob()
         ];
 
         // Act

@@ -6,6 +6,7 @@ using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Data.Configuration;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Domain.Pairings;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Moving;
 using ArturRios.Mosaic.Shared.Security;
@@ -776,6 +777,9 @@ public class PairingsControllerTests(FunctionalFixture fixture) : FunctionalTest
 
         public Task VaultMovedAsync(Guid accountId, VaultMoveOutput move, CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public Task SubscriptionChangedAsync(Guid accountId, SubscriptionView subscription,
+            CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task KeysChangedAsync(Guid accountId, int vaultKeyVersion, CancellationToken cancellationToken) =>
             Task.CompletedTask;

@@ -1,15 +1,15 @@
 namespace ArturRios.Mosaic.Shared.Billing;
 
 /// <summary>
-///     Cancels an account's Paddle subscription when the account is closed (UC-08 step 4, FR-AC-15), before anything of
-///     the account is deleted: a closure whose subscription could not be cancelled deletes nothing, so an account is
-///     never left paying for a vault that is gone.
+///     Cancels an account's Paddle subscription at once: when the account is closed (UC-08 step 4, FR-AC-15), before
+///     anything of the account is deleted, so a closure whose subscription could not be cancelled deletes nothing and an
+///     account is never left paying for a vault that is gone; and when the server ended the subscription after a refund
+///     of its first payment (UC-75, FR-BL-12), so Paddle does not renew what the server ended.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Subscriptions arrive with billing (M-09): until then no account has one, and the server registers
-///         <c>NoSubscriptionCanceller</c>, which has nothing to cancel. The closure already calls this interface first,
-///         so billing replaces only that registration.
+///         With payments on, <c>PaddleSubscriptionCanceller</c> asks Paddle; with them off no account has a subscription,
+///         and <c>NoSubscriptionCanceller</c> has nothing to cancel.
 ///     </para>
 ///     <para>Only the account's public identifier is passed: it is the only account data Paddle ever sees.</para>
 /// </remarks>
