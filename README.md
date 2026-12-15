@@ -87,7 +87,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
 | `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` | No | `7` | How many days before a scheduled downgrade applies the devices are warned that the data no longer fits it, 1 to 60 (UC-73 AF-03) |
-| `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` | No | `30` | How long an ended subscription's vault is kept before it is deleted, 1 to 3650 days; a full refund of the first payment ends the subscription and starts it (UC-75) |
+| `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` | No | `30` | How long an ended subscription's vault is kept before it is deleted, 1 to 3650 days, from the end of the period paid or of the grant, or from a refund of the first payment (UC-75, UC-76) |
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated: its own, and those of other servers' web versions that move a vault here or follow one moved here (UC-55) |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
@@ -97,7 +97,9 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 
 **With payments on, an account syncs only with a subscription that accepts uploads** (FR-BL-02): active, past due
 while Paddle retries the payment, or cancelled until the end of the period paid, within its plan's limits. Otherwise
-`PUT /api/items/{id}` is refused `402`, and the apps keep their changes on the device.
+`PUT /api/items/{id}` is refused `402`, and the apps keep their changes on the device. When a subscription ends, the
+server keeps the vault for `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` and then deletes it; see
+[Ending a subscription](#ending-a-subscription).
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
 Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses and feeds.
@@ -172,11 +174,42 @@ A change the apps show is told to every device of the account over the hub as `S
 `scheduledChange` is `{ plan, period, effectiveAt, excessBytes }` while a plan change waits for the renewal
 (see [Changing the plan](#changing-the-plan)).
 `GET /api/subscription` (a full device; `403` from an agent device; never cached) answers the same `subscription`
-(`null` without one) with `paymentsEnabled`, `firstPaidAt`, `vaultDeletesAt` and
-`limits: { storedBytes, quotaBytes, itemBytes }`. Neither shows any of Paddle's identifiers.
+(`null` without one) with `paymentsEnabled`, `firstPaidAt`, `vaultDeletesAt`, `vaultDeletedAt` and
+`limits: { storedBytes, quotaBytes, itemBytes }`. Neither shows any of Paddle's identifiers. A subscription past its
+end shows `Ended` from that instant, with the deletion date the daily job will set, before the job runs (see
+[Ending a subscription](#ending-a-subscription)).
 
 Closing an account with a live Paddle subscription asks Paddle to cancel it at once first; Paddle unreachable makes
 the closure `503` with nothing deleted.
+
+## Ending a subscription
+
+A subscription ends (UC-76) when it is cancelled and its period paid is over, when a grant's end date passes, or when
+the first payment is refunded (UC-75). A past-due subscription is not ended by the server: it stays past due, accepting
+uploads, until Paddle cancels it, which then ends it as a cancellation. One rule decides "past its end", at the same
+instant, for what `GET /api/subscription` shows, for whether uploads are accepted, and for the daily jobs:
+
+- **The daily `subscription-end` job** marks each subscription past its end `Ended` and sets the account's vault
+  deletion date: the end plus `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, the date `vaultDeletesAt` showed already. A
+  renewal or a new subscription saved at the same moment wins, and the job leaves it. Every device is told
+  `SubscriptionChanged`. From then on uploads are refused `402`; the feed, the downloads and `GET /api/vault` stay
+  served, so a device can move the vault elsewhere (UC-55), and subscribing again clears the date (AF-01).
+- **The daily `ended-vault-deletion` job** deletes, once the date has passed, the account's items with their
+  revisions, its content keys (and with them every key sealed to its devices), its vault envelopes, sealed vault keys,
+  pairings and key replacement claims, and its stored contents; the account's stored total becomes 0. It checks the
+  subscription again in the same transaction, so a subscription saved one instant earlier wins. The account stays,
+  with its devices and sessions, its identity link, the former devices of a move and a recorded move, and its
+  revision counter, so a device's cursor stays valid. Contents the volume failed to erase are erased again on the
+  next runs while the subscription stays ended. Both jobs log counts only.
+
+After the deletion `GET /api/vault`, `GET /api/keys` and `GET /api/changes` answer `410` with
+`errors: ["The server deleted this vault after its subscription ended. …"]` and `data.vaultDeletedAt`, every device
+alike (a vault moved elsewhere answers its move first); `GET /api/subscription` shows `vaultDeletedAt`. A device that
+holds the vault uploads it again with `POST /api/vault`, as a vault is created, once a subscription accepts uploads
+(`402` before), sending `vaultKeyVersion`, the vault key version it holds, which the vault keeps (the server keeps no
+version of a deleted vault, so it takes the device's; a new vault always starts at 1). The first upload wins; another
+device's is `409`, as for any vault that exists. Agent devices' projects went with the content keys: the User gives
+them their projects again from a full device (UC-60).
 
 ## Subscribing
 
