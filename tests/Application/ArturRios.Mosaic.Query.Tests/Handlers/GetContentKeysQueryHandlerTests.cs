@@ -141,4 +141,23 @@ public class GetContentKeysQueryHandlerTests
         Assert.False(output.Success);
         Assert.Equal([AccountMessages.AccountNotFound], output.Errors);
     }
+
+    [UnitTheory]
+    [InlineData(DeviceKind.Full)]
+    [InlineData(DeviceKind.Agent)]
+    public async Task GivenAVaultTheServerDeleted_WhenADeviceReadsItsKeys_ThenItIsGoneWithWhenItWasDeleted(DeviceKind kind)
+    {
+        // Arrange
+        var account = await AccountAsync();
+        account.VaultDeletedAt = s_now.AddDays(-1);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(account, kind), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.VaultDeleted], output.Errors);
+        Assert.Equal(s_now.AddDays(-1), output.Data!.VaultDeletedAt);
+        Assert.Empty(output.Data.SealedKeys);
+    }
 }

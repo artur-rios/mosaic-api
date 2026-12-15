@@ -356,6 +356,7 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         var feed = await ChangesAsync(server, device.Access.Token);
         Assert.Equal(HttpStatusCode.Gone, feed.Status);
         Assert.Equal([VaultMessages.VaultDeleted], feed.Errors);
+        Assert.Equal(HttpStatusCode.Gone, (await SendAsync(server, HttpMethod.Get, "/api/keys", device.Access.Token)).Status);
         Assert.DoesNotContain(_logs.Entries, entry => entry.ToString().Contains(device.AccountId.ToString()));
     }
 

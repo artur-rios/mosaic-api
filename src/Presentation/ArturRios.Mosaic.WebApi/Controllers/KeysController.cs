@@ -35,7 +35,7 @@ public class KeysController(CommandMediator commands, QueryMediator queries) : C
     ///     full device receives them: an agent device gets none. With them, <c>sealedKeys</c>: the keys sealed to the
     ///     calling device when it was paired (UC-11, FR-VK-18), each <c>{ kind, contentKeyId, contentKeyKind, sealedKey }</c>,
     ///     the vault key for a full device or its projects' content keys for an agent device. 401 without a valid access
-    ///     token.
+    ///     token; 410 with <c>vaultDeletedAt</c> when the server deleted the vault after its subscription ended (UC-76).
     /// </summary>
     [HttpGet]
     [Route("")]
@@ -43,6 +43,7 @@ public class KeysController(CommandMediator commands, QueryMediator queries) : C
     [ProducesResponseType<DataOutput<ContentKeysQueryOutput>>(StatusCodes.Status200OK)]
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<DataOutput<ContentKeysQueryOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<ContentKeysQueryOutput>>(StatusCodes.Status410Gone)]
     public async Task<IActionResult> List()
     {
         var device = HttpContext.GetUser<DeviceSessionUser>()!;
