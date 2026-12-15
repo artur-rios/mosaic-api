@@ -41,9 +41,7 @@ public class GetSubscriptionQueryHandler(
         }
 
         var account = await accounts.Query()
-            .Where(x => x.PublicId == query.AccountId)
-            .Select(x => new { x.Id, x.StoredBytes, x.VaultDeletesAt })
-            .FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(x => x.PublicId == query.AccountId, cancellationToken);
 
         if (account is null)
         {
@@ -53,6 +51,7 @@ public class GetSubscriptionQueryHandler(
         var subscription = await subscriptions.Query()
             .FirstOrDefaultAsync(x => x.AccountId == account.Id, cancellationToken);
         var allowance = await allowances.ForAccountAsync(query.AccountId, cancellationToken);
+        var now = clock.GetUtcNow();
 
         return output
             .WithData(new SubscriptionQueryOutput
@@ -60,9 +59,10 @@ public class GetSubscriptionQueryHandler(
                 PaymentsEnabled = allowance.PaymentsEnabled,
                 Subscription = subscription is null
                     ? null
-                    : SubscriptionView.Of(subscription, clock.GetUtcNow(), account.StoredBytes, settings.DowngradeWarning),
+                    : SubscriptionView.Of(subscription, now, account.StoredBytes, settings.DowngradeWarning),
                 FirstPaidAt = subscription?.FirstPaidAt,
-                VaultDeletesAt = account.VaultDeletesAt,
+                VaultDeletesAt = Subscription.VaultDeletionDate(account, subscription, now, settings.VaultRetention),
+                VaultDeletedAt = account.VaultDeletedAt,
                 Limits = new SubscriptionLimitsOutput
                 {
                     StoredBytes = account.StoredBytes,

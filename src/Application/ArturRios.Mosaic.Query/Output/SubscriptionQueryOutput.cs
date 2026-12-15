@@ -19,8 +19,14 @@ public class SubscriptionQueryOutput : QueryOutput
     /// <summary>When the first payment was made, from which the 14-day refund window counts (BR-68).</summary>
     public DateTimeOffset? FirstPaidAt { get; init; }
 
-    /// <summary>When the server deletes the vault, while the subscription has ended (FR-BL-10).</summary>
+    /// <summary>
+    ///     When the server deletes the vault, while the subscription has ended (FR-BL-10): the date the daily job set, or
+    ///     the one it will set for a subscription past its end.
+    /// </summary>
     public DateTimeOffset? VaultDeletesAt { get; init; }
+
+    /// <summary>When the server deleted the vault after the subscription ended (UC-76 step 3); until a device uploads it again.</summary>
+    public DateTimeOffset? VaultDeletedAt { get; init; }
 
     /// <summary>The account's stored bytes against the limits its uploads are held to.</summary>
     public SubscriptionLimitsOutput Limits { get; init; } = new();

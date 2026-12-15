@@ -173,4 +173,61 @@ public class GetSubscriptionQueryHandlerTests
         // Assert
         Assert.Equal([AccountMessages.AccountNotFound], output.Errors);
     }
+
+    [UnitFact]
+    public async Task GivenACancelledSubscriptionPastItsPeriodNotYetMarkedEnded_WhenItIsRead_ThenItShowsEndedWithTheDateTheJobWillSet()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        await _subscriptions.CreateAsync(new Subscription
+        {
+            Account = account,
+            AccountId = account.Id,
+            Source = SubscriptionSource.Paddle,
+            Plan = Plan.Sync,
+            Period = BillingPeriod.Monthly,
+            Status = SubscriptionStatus.Cancelled,
+            CurrentPeriodEndsAt = s_now.AddHours(-3),
+            PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny"
+        }, Token);
+
+        // Act
+        var output = await Handler(new UploadAllowance(false, true, null, null)).HandleAsync(Query(account), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal("Ended", output.Data!.Subscription!.Status);
+        Assert.False(output.Data.Subscription.Active);
+        Assert.Equal(s_now.AddHours(-3), output.Data.Subscription.CurrentPeriodEndsAt);
+        Assert.Equal(s_now.AddHours(-3).AddDays(30), output.Data.VaultDeletesAt);
+        Assert.Null(output.Data.VaultDeletedAt);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccountWhoseVaultWasDeleted_WhenItReadsItsSubscription_ThenItGetsWhenItWasDeleted()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        account.VaultDeletedAt = s_now.AddDays(-2);
+        await _subscriptions.CreateAsync(new Subscription
+        {
+            Account = account,
+            AccountId = account.Id,
+            Source = SubscriptionSource.Paddle,
+            Plan = Plan.Sync,
+            Period = BillingPeriod.Monthly,
+            Status = SubscriptionStatus.Ended,
+            CurrentPeriodEndsAt = s_now.AddDays(-32),
+            PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny"
+        }, Token);
+
+        // Act
+        var output = await Handler(new UploadAllowance(false, true, null, null)).HandleAsync(Query(account), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal("Ended", output.Data!.Subscription!.Status);
+        Assert.Null(output.Data.VaultDeletesAt);
+        Assert.Equal(s_now.AddDays(-2), output.Data.VaultDeletedAt);
+    }
 }
