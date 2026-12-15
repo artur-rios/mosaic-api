@@ -26,4 +26,10 @@ public static class RateLimitScopes
     ///     hammer a calendar provider or another site.
     /// </summary>
     public const string CalendarFeed = "calendar-feed";
+
+    /// <summary>
+    ///     An account's checkouts (UC-72 step 2), from any of its devices: the <c>MOSAIC_RATE_LIMIT_CHECKOUT_*</c> budget, 20
+    ///     an hour by default, so a device cannot use the server to create transactions in Paddle without end.
+    /// </summary>
+    public const string Checkout = "checkout";
 }

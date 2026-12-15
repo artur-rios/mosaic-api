@@ -154,4 +154,117 @@ public class PaddleClientTests
         Assert.False(cancelled);
         Assert.Empty(handler.Requests);
     }
+
+    private const string TransactionId = "txn_01hv8wptq8987qeep44cyrewp9";
+    private const string PriceId = "pri_01gsz8x8sawmvhz1pv30nge1ke";
+    private static readonly Guid s_accountId = Guid.Parse("4b1f8a6e-0c55-4b8e-9f2a-7d3c1e2a9b10");
+
+    private static string Transaction(string? url, string id = TransactionId) =>
+        $$$"""{"data":{"id":"{{{id}}}","status":"draft","checkout":{{{(url is null ? "null" : $"{{\"url\":\"{url}\"}}")}}}},"meta":{"request_id":"r"}}""";
+
+    [UnitFact]
+    public async Task GivenAPriceAndAnAccount_WhenACheckoutIsCreated_ThenPaddleIsSentThePriceAndOnlyTheAccountsPublicId()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Created,
+            Transaction($"https://mosaic.example/checkout?_ptxn={TransactionId}"));
+
+        // Act
+        var checkout = await Client(handler).CreateCheckoutAsync(PriceId, s_accountId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(checkout);
+        Assert.Equal(TransactionId, checkout.TransactionId);
+        Assert.Equal(new Uri($"https://mosaic.example/checkout?_ptxn={TransactionId}"), checkout.Url);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(new Uri("https://sandbox-api.paddle.com/transactions"), request.RequestUri);
+        Assert.Equal(
+            $$$"""{"items":[{"price_id":"{{{PriceId}}}","quantity":1}],"custom_data":{"mosaic_account_id":"{{{s_accountId}}}"}}""",
+            Assert.Single(handler.RequestBodies));
+    }
+
+    [UnitFact]
+    public async Task GivenALoopbackCheckoutPage_WhenACheckoutIsCreated_ThenItsPlainHttpAddressIsTaken()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Created,
+            Transaction($"http://127.0.0.1:4182/checkout?_ptxn={TransactionId}"));
+
+        // Act
+        var checkout = await Client(handler).CreateCheckoutAsync(PriceId, s_accountId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new Uri($"http://127.0.0.1:4182/checkout?_ptxn={TransactionId}"), checkout?.Url);
+    }
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("http://mosaic.example/checkout?_ptxn=" + TransactionId)]
+    [InlineData("https://user:secret@mosaic.example/checkout?_ptxn=" + TransactionId)]
+    [InlineData("https://mosaic.example/checkout")]
+    [InlineData("https://mosaic.example/checkout?_ptxn=txn_01hv8wptq8987qeep44cyrewzz")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("/checkout?_ptxn=" + TransactionId)]
+    public async Task GivenNoUsableCheckoutAddress_WhenACheckoutIsCreated_ThenThereIsNone(string? url)
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Created, Transaction(url));
+
+        // Act
+        var checkout = await Client(handler).CreateCheckoutAsync(PriceId, s_accountId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(checkout);
+    }
+
+    [UnitTheory]
+    [InlineData("txn_short")]
+    [InlineData("sub_01hv8wptq8987qeep44cyrewp9")]
+    public async Task GivenATransactionIdentifierThatIsNotPaddles_WhenACheckoutIsCreated_ThenThereIsNone(string id)
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.Created,
+            Transaction($"https://mosaic.example/checkout?_ptxn={id}", id));
+
+        // Act
+        var checkout = await Client(handler).CreateCheckoutAsync(PriceId, s_accountId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(checkout);
+    }
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"type":"request_error","code":"invalid_field"}}""")]
+    [InlineData(HttpStatusCode.Unauthorized, """{"error":{"type":"request_error","code":"authentication_malformed"}}""")]
+    [InlineData(HttpStatusCode.TooManyRequests, """{"error":{"type":"api_error","code":"too_many_requests"}}""")]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    [InlineData(HttpStatusCode.Created, "not json")]
+    [InlineData(HttpStatusCode.Created, """{"data":[]}""")]
+    public async Task GivenPaddleRefusesOrAnswersOddly_WhenACheckoutIsCreated_ThenThereIsNone(HttpStatusCode answer,
+        string body)
+    {
+        // Arrange
+        var handler = new StubHandler(answer, body);
+
+        // Act
+        var checkout = await Client(handler).CreateCheckoutAsync(PriceId, s_accountId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(checkout);
+    }
+
+    [UnitFact]
+    public async Task GivenPaddleUnreachable_WhenACheckoutIsCreated_ThenThereIsNone()
+    {
+        // Arrange
+        var handler = StubHandler.Throwing(new HttpRequestException("Name or service not known"));
+
+        // Act
+        var checkout = await Client(handler).CreateCheckoutAsync(PriceId, s_accountId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(checkout);
+    }
 }

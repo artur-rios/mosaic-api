@@ -22,6 +22,22 @@ public class ServerQueryOutput : QueryOutput
     ///     <c>MOSAIC_QUOTA_ITEM_BYTES</c>); <see langword="null" /> with payments, where each plan sets them.
     /// </summary>
     public ServerLimitsOutput? Limits { get; init; }
+
+    /// <summary>
+    ///     With payments, what the web host's checkout page opens Paddle's checkout with (UC-72 step 2): Paddle's
+    ///     environment and its client-side token, both public; <see langword="null" /> without.
+    /// </summary>
+    public ServerCheckoutOutput? Checkout { get; init; }
+}
+
+/// <summary>Paddle's environment and client-side token, which Paddle limits to opening checkouts and previewing prices.</summary>
+public class ServerCheckoutOutput
+{
+    /// <summary><c>sandbox</c> or <c>production</c>.</summary>
+    public string Environment { get; init; } = string.Empty;
+
+    /// <summary>Paddle's client-side token (<c>test_…</c> or <c>live_…</c>).</summary>
+    public string ClientToken { get; init; } = string.Empty;
 }
 
 /// <summary>A plan as the app shows it before checkout (System Requirements Document §4.9.1).</summary>

@@ -4,6 +4,7 @@ using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Output;
 
 namespace ArturRios.Mosaic.Query.Handlers;
@@ -14,15 +15,24 @@ namespace ArturRios.Mosaic.Query.Handlers;
 /// </summary>
 /// <remarks>
 ///     It reads only the server's configuration: no database, and no call to Paddle, whose price identifiers stay in the
-///     configuration and are never shown. The answer is the same for every caller.
+///     configuration and are never shown; with payments, the checkout page's public values are (UC-72). The answer is the
+///     same for every caller.
 /// </remarks>
-public class GetServerQueryHandler(AccountLimits limits) : IQueryHandlerAsync<GetServerQuery, ServerQueryOutput>
+public class GetServerQueryHandler(AccountLimits limits, PaddleCheckoutSettings checkout)
+    : IQueryHandlerAsync<GetServerQuery, ServerQueryOutput>
 {
     public Task<DataOutput<ServerQueryOutput?>> HandleAsync(GetServerQuery query,
         CancellationToken cancellationToken = default)
     {
         var server = limits.PaymentsEnabled
-            ? new ServerQueryOutput { PaymentsEnabled = true, Plans = [.. PlanCatalog.All.Select(PlanOf)] }
+            ? new ServerQueryOutput
+            {
+                PaymentsEnabled = true,
+                Plans = [.. PlanCatalog.All.Select(PlanOf)],
+                Checkout = checkout.Enabled
+                    ? new ServerCheckoutOutput { Environment = checkout.Environment, ClientToken = checkout.ClientToken }
+                    : null
+            }
             : new ServerQueryOutput
             {
                 PaymentsEnabled = false,

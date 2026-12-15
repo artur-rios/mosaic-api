@@ -12,4 +12,8 @@ public sealed class PaddlePrices(IReadOnlyDictionary<string, PlanChoice> prices)
     public static PaddlePrices None { get; } = new(new Dictionary<string, PlanChoice>());
 
     public IReadOnlyDictionary<string, PlanChoice> ById { get; } = prices;
+
+    /// <summary>The price identifier that sells <paramref name="choice" /> (UC-72 step 2); null when none does.</summary>
+    public string? IdOf(PlanChoice choice) =>
+        ById.Where(price => price.Value == choice).Select(price => price.Key).FirstOrDefault();
 }

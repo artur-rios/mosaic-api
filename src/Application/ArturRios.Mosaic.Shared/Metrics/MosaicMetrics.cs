@@ -49,6 +49,11 @@ public static class MosaicMetrics
         description: "Fetches through the calendar pass-through, by outcome: fetched, address-invalid, address-not-public, "
                      + "unreachable, error-status, too-many-redirects, too-large, too-slow or rate-limited.");
 
+    private static readonly Counter<long> s_checkouts = s_meter.CreateCounter<long>(
+        "mosaic.billing.checkouts",
+        description: "Checkouts started (UC-72), by outcome: started, payments-disabled, plan-invalid, subscription-live, "
+                     + "rate-limited or unavailable.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -87,4 +92,11 @@ public static class MosaicMetrics
     /// </param>
     public static void CalendarFeed(string outcome) =>
         s_calendarFeeds.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="outcome">
+    ///     <c>started</c>, <c>payments-disabled</c>, <c>plan-invalid</c>, <c>subscription-live</c>, <c>rate-limited</c> or
+    ///     <c>unavailable</c>. Never the account.
+    /// </param>
+    public static void Checkout(string outcome) =>
+        s_checkouts.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }

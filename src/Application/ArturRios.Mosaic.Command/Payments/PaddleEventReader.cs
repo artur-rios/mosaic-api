@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using ArturRios.Mosaic.Domain.Billing;
+using ArturRios.Mosaic.Shared.Payments;
 
 namespace ArturRios.Mosaic.Command.Payments;
 
@@ -40,7 +41,7 @@ public static class PaddleEventReader
     ///     The key of <c>custom_data</c> under which the checkout carries the account's public identifier (UC-72 step 2),
     ///     which Paddle copies to the transaction, the subscription and its later transactions.
     /// </summary>
-    public const string AccountKey = "mosaic_account_id";
+    public const string AccountKey = PaddleCheckout.AccountKey;
 
     /// <summary>Paddle's identifiers and event types are short; anything longer is not one of them.</summary>
     public const int MaximumEnvelopeFieldLength = 200;

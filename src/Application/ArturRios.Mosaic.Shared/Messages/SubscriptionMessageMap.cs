@@ -9,6 +9,13 @@ public static class SubscriptionMessageMap
     {
         [SubscriptionMessages.SubscriptionRead] = HttpStatusCodes.Ok,
         [SubscriptionMessages.AgentDeviceRefused] = HttpStatusCodes.Forbidden,
-        [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound
+        [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound,
+        [SubscriptionMessages.CheckoutStarted] = HttpStatusCodes.Ok,
+        [SubscriptionMessages.PaymentsDisabled] = HttpStatusCodes.NotFound,
+        [SubscriptionMessages.AgentDeviceCannotSubscribe] = HttpStatusCodes.Forbidden,
+        [SubscriptionMessages.PlanInvalid] = HttpStatusCodes.BadRequest,
+        [SubscriptionMessages.SubscriptionLive] = HttpStatusCodes.Conflict,
+        [SubscriptionMessages.CheckoutUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests
     };
 }

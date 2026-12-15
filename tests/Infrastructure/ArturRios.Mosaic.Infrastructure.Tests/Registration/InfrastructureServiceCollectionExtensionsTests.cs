@@ -103,7 +103,8 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
         Assert.IsType<CalendarFeedFetcher>(provider.GetRequiredService<ICalendarFeedFetcher>());
         Assert.Equal(AccountLimits.Unlimited, provider.GetRequiredService<AccountLimits>());
-        Assert.Null(scope.ServiceProvider.GetService<IPaddleClient>());
+        Assert.IsType<NoPaddleClient>(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
+        Assert.Same(PaddleCheckoutSettings.None, provider.GetRequiredService<PaddleCheckoutSettings>());
         Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
         Assert.Equal(["storage", "heimdall"],
             scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
@@ -212,6 +213,9 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.IsType<PaddleSubscriptionCanceller>(canceller);
         Assert.Equal(6, prices.ById.Count);
         Assert.Equal(new PlanChoice(Plan.SyncPlus, BillingPeriod.Yearly), prices.ById["pri_unit_syncplus_yearly"]);
+        Assert.Equal(new PaddleCheckoutSettings("sandbox", TestSettings.ClientToken),
+            provider.GetRequiredService<PaddleCheckoutSettings>());
+        Assert.IsType<PaddleClient>(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
     }
 
     [FunctionalFact]

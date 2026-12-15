@@ -100,7 +100,6 @@ public sealed class ServerSettings
         var storage = StorageOptions.Read(settings);
         var heimdall = HeimdallOptions.Read(settings);
         var sessions = DeviceSessionOptions.Read(settings);
-        var payments = PaymentsOptions.Read(settings);
         var rateLimits = RateLimitOptions.Read(settings);
         var quota = settings.Optional(AccountQuotaVariable) is null
             ? (long?)null
@@ -116,6 +115,7 @@ public sealed class ServerSettings
         var environment = EnvironmentVariables.Select(settings.Optional).FirstOrDefault(value => value is not null)
                           ?? "Production";
         var calendarFeed = CalendarFeedOptions.Read(settings, environment);
+        var payments = PaymentsOptions.Read(settings, environment);
 
         return new ServerSettings
         {
