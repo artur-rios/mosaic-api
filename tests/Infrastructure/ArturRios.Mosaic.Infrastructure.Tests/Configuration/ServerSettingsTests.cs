@@ -195,6 +195,48 @@ public class ServerSettingsTests
     }
 
     [UnitFact]
+    public void GivenNoVaultRetention_WhenRead_ThenAnEndedSubscriptionsVaultIsKept30Days()
+    {
+        // Act
+        var settings = TestSettings.Read(TestSettings.Valid());
+
+        // Assert
+        Assert.Equal(TimeSpan.FromDays(30), settings.Subscriptions.VaultRetention);
+    }
+
+    [UnitFact]
+    public void GivenAVaultRetention_WhenRead_ThenAnEndedSubscriptionsVaultIsKeptThatLong()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS"] = "45";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(TimeSpan.FromDays(45), settings.Subscriptions.VaultRetention);
+    }
+
+    [UnitTheory]
+    [InlineData("0")]
+    [InlineData("3651")]
+    [InlineData("a month")]
+    public void GivenAVaultRetentionOutsideADayToTenYears_WhenRead_ThenItIsAProblem(string retention)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS"] = retention;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.StartsWith("MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS is not a whole number", Assert.Single(settings.Problems));
+    }
+
+    [UnitFact]
     public void GivenNoPairingLifetime_WhenRead_ThenAPairingWorksForTenMinutes()
     {
         // Act

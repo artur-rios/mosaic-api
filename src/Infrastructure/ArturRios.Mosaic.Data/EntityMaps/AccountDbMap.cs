@@ -80,5 +80,11 @@ internal static class AccountDbMap
             .WithOne(x => x.Account)
             .HasForeignKey<VaultMove>(x => x.AccountId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // Its subscription, one per account, goes with it too (UC-08); Paddle is told to cancel it first.
+        account.HasOne(x => x.Subscription)
+            .WithOne(x => x.Account)
+            .HasForeignKey<Subscription>(x => x.AccountId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

@@ -62,4 +62,96 @@ public class PaddleClientTests
         Assert.Equal("paddle", check.Name);
         Assert.False(check.IsRequired);
     }
+
+    private const string SubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny";
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task GivenPaddleCancelsOrDoesNotKnowTheSubscription_WhenItIsCancelled_ThenItIsCancelledAtOnce(
+        HttpStatusCode answer)
+    {
+        // Arrange
+        var handler = new StubHandler(answer, """{"data":{"status":"canceled"}}""");
+
+        // Act
+        var cancelled = await Client(handler).CancelSubscriptionAsync(SubscriptionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(cancelled);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(new Uri($"https://sandbox-api.paddle.com/subscriptions/{SubscriptionId}/cancel"), request.RequestUri);
+        Assert.Equal("""{"effective_from":"immediately"}""", Assert.Single(handler.RequestBodies));
+    }
+
+    [UnitTheory]
+    [InlineData("canceled", true)]
+    [InlineData("active", false)]
+    public async Task GivenPaddleRefusesTheCancellation_WhenItIsCancelled_ThenItsStatusSaysWhetherItIsCancelledAlready(
+        string status, bool expected)
+    {
+        // Arrange
+        var handler = new StubHandler((request, _) => Task.FromResult(request.Method == HttpMethod.Post
+            ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"error":{"type":"request_error","code":"subscription_locked"}}""")
+            }
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$$"""{"data":{"id":"{{{SubscriptionId}}}","status":"{{{status}}}"}}""")
+            }));
+
+        // Act
+        var cancelled = await Client(handler).CancelSubscriptionAsync(SubscriptionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(expected, cancelled);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(HttpMethod.Get, handler.Requests[1].Method);
+        Assert.Equal(new Uri($"https://sandbox-api.paddle.com/subscriptions/{SubscriptionId}"), handler.Requests[1].RequestUri);
+    }
+
+    [UnitTheory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task GivenPaddleCannotBeToldNow_WhenASubscriptionIsCancelled_ThenItIsNot(HttpStatusCode answer)
+    {
+        // Arrange
+        var handler = new StubHandler(answer, """{"error":{"type":"api_error","code":"internal_error"}}""");
+
+        // Act
+        var cancelled = await Client(handler).CancelSubscriptionAsync(SubscriptionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(cancelled);
+    }
+
+    [UnitFact]
+    public async Task GivenPaddleUnreachable_WhenASubscriptionIsCancelled_ThenItIsNot()
+    {
+        // Arrange
+        var handler = StubHandler.Throwing(new HttpRequestException("Name or service not known"));
+
+        // Act
+        var cancelled = await Client(handler).CancelSubscriptionAsync(SubscriptionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(cancelled);
+    }
+
+    [UnitFact]
+    public async Task GivenAnIdentifierThatIsNotPaddles_WhenASubscriptionIsCancelled_ThenPaddleIsNotAsked()
+    {
+        // Arrange
+        var handler = new StubHandler(HttpStatusCode.OK);
+
+        // Act
+        var cancelled = await Client(handler).CancelSubscriptionAsync("../customers", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(cancelled);
+        Assert.Empty(handler.Requests);
+    }
 }

@@ -76,6 +76,9 @@ public class Account : Entity<long>
     /// <summary>Where a device moved the vault from here (UC-55 step 4); <see langword="null" /> while it was not moved.</summary>
     public VaultMove? VaultMove { get; set; }
 
+    /// <summary>The account's subscription on the hosted server (UC-72 to UC-77); <see langword="null" /> while it has none.</summary>
+    public Subscription? Subscription { get; set; }
+
     /// <summary>A new account for the Heimdall identity <paramref name="heimdallIdentityId" /> (FR-AC-08).</summary>
     public static Account Open(Guid heimdallIdentityId, DateTimeOffset now) => new()
     {

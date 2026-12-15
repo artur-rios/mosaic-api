@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Payments;
 using Microsoft.Extensions.Logging;
@@ -47,6 +50,93 @@ public sealed class PaddleClient(HttpClient http, ILogger<PaddleClient> logger) 
             logger.LogWarning("Paddle's API could not be reached: {Reason}", exception.GetType().Name);
 
             return HealthStatuses.Unhealthy;
+        }
+    }
+
+    /// <summary>
+    ///     Cancels a subscription at once (developer.paddle.com, API reference: <i>Cancel a subscription</i>):
+    ///     <c>POST /subscriptions/{id}/cancel</c> with <c>effective_from</c> <c>immediately</c>. Paddle documents no error
+    ///     for a subscription it cancelled already, so any other refusal of the request (4xx) is followed by
+    ///     <c>GET /subscriptions/{id}</c>: a status of <c>canceled</c> is what was asked for. A subscription Paddle does not
+    ///     know (404) bills nothing either. A failure of the key, a limit, Paddle's own error or no answer leave it to be
+    ///     tried again.
+    /// </summary>
+    public async Task<bool> CancelSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(subscriptionId) || subscriptionId.Length > 64
+                                                 || !subscriptionId.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        {
+            logger.LogWarning("Did not ask Paddle to cancel a subscription whose identifier is not one of Paddle's");
+
+            return false;
+        }
+
+        try
+        {
+            using var response = await http.PostAsJsonAsync($"subscriptions/{subscriptionId}/cancel",
+                new { effective_from = "immediately" }, cancellationToken);
+
+            var code = (int)response.StatusCode;
+
+            if (code is >= 200 and < 300 || response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return true;
+            }
+
+            if (code is >= 400 and < 500 && response.StatusCode is not (HttpStatusCode.Unauthorized
+                    or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests))
+            {
+                return await IsCancelledAsync(subscriptionId, cancellationToken);
+            }
+
+            logger.LogWarning("Paddle's API answered {StatusCode} to a subscription's cancellation", code);
+
+            return false;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning("Paddle's API could not be reached to cancel a subscription: {Reason}",
+                exception.GetType().Name);
+
+            return false;
+        }
+    }
+
+    private async Task<bool> IsCancelledAsync(string subscriptionId, CancellationToken cancellationToken)
+    {
+        using var response = await http.GetAsync($"subscriptions/{subscriptionId}", cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            logger.LogWarning("Paddle's API answered {StatusCode} to reading a subscription it would not cancel",
+                (int)response.StatusCode);
+
+            return false;
+        }
+
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+            var cancelled = document.RootElement.TryGetProperty("data", out var data)
+                            && data.ValueKind == JsonValueKind.Object
+                            && data.TryGetProperty("status", out var status)
+                            && status.ValueKind == JsonValueKind.String
+                            && status.GetString() == "canceled";
+
+            if (!cancelled)
+            {
+                logger.LogWarning("Paddle refused to cancel a subscription that is not cancelled");
+            }
+
+            return cancelled;
+        }
+        catch (JsonException)
+        {
+            logger.LogWarning("Paddle's API answered a subscription with a body that could not be read");
+
+            return false;
         }
     }
 }

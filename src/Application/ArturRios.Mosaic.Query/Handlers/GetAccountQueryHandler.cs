@@ -23,8 +23,8 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///         The quota and the item limit are the account's <see cref="UploadAllowance" />, the very limits its uploads are
 ///         held to (UC-15), so a device can refuse a file too large before copying it (UC-23 AF-01). A server without
 ///         payments has no plans (FR-BL-14): there is no plan section, and the limits are the configured ones, or none.
-///         With payments the plan decides them; until subscriptions exist (M-09), no account has a plan, and both are
-///         <see langword="null" />.
+///         With payments the subscription's plan decides them, and the plan section names it and when it renews or
+///         ends; without a subscription that accepts uploads, there is no plan, and both limits are <see langword="null" />.
 ///     </para>
 ///     <para>Nothing is logged: the details are personal data.</para>
 /// </remarks>
@@ -61,7 +61,9 @@ public class GetAccountQueryHandler(IAsyncReadOnlyRepository<Account, long> acco
                 Name = account.Name,
                 Email = account.Email,
                 CreatedAt = account.CreatedAt,
-                Plan = allowance.PaymentsEnabled ? new AccountPlanOutput() : null,
+                Plan = allowance.PaymentsEnabled
+                    ? new AccountPlanOutput { Plan = allowance.Plan, RenewsAt = allowance.RenewsAt }
+                    : null,
                 Storage = new AccountStorageOutput
                 {
                     StoredBytes = account.StoredBytes,

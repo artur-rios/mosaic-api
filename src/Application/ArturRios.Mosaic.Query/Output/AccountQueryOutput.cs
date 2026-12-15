@@ -25,8 +25,7 @@ public class AccountQueryOutput : QueryOutput
 }
 
 /// <summary>
-///     The account's plan on a server that takes payments. Until subscriptions exist (UC-72 onwards) every account has
-///     none.
+///     The account's plan on a server that takes payments: its subscription's while it accepts uploads; none otherwise.
 /// </summary>
 public class AccountPlanOutput
 {
@@ -50,8 +49,8 @@ public class AccountStorageOutput
     public long? QuotaBytes { get; init; }
 
     /// <summary>
-    ///     The largest item, encrypted, the account may upload; <see langword="null" /> for no limit, or no plan yet
-    ///     (until billing, M-09, an account on the hosted server has none and uploads nothing).
+    ///     The largest item, encrypted, the account may upload; <see langword="null" /> for no limit, or no plan (an account
+    ///     on the hosted server without a subscription uploads nothing).
     /// </summary>
     public long? ItemBytes { get; init; }
 }

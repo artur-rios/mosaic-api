@@ -743,6 +743,115 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("revision", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Subscription", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset?>("CurrentPeriodEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("current_period_ends_at");
+
+                    b.Property<DateTimeOffset?>("FirstPaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_paid_at");
+
+                    b.Property<string>("FirstTransactionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("first_transaction_id");
+
+                    b.Property<DateTimeOffset?>("LastEventAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_event_at");
+
+                    b.Property<DateTimeOffset?>("LastPaymentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_payment_at");
+
+                    b.Property<bool>("PaddleCancelPending")
+                        .HasColumnType("boolean")
+                        .HasColumnName("paddle_cancel_pending");
+
+                    b.Property<string>("PaddleCustomerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("paddle_customer_id");
+
+                    b.Property<string>("PaddleSubscriptionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("paddle_subscription_id");
+
+                    b.Property<bool>("PaysWithPix")
+                        .HasColumnType("boolean")
+                        .HasColumnName("pays_with_pix");
+
+                    b.Property<string>("Period")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("period");
+
+                    b.Property<string>("Plan")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("plan");
+
+                    b.Property<string>("ScheduledPeriod")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("scheduled_period");
+
+                    b.Property<string>("ScheduledPlan")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("scheduled_plan");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_subscription");
+
+                    b.HasIndex("AccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_subscription_account_id");
+
+                    b.HasIndex("PaddleCancelPending")
+                        .HasDatabaseName("ix_subscription_paddle_cancel_pending")
+                        .HasFilter("paddle_cancel_pending");
+
+                    b.HasIndex("PaddleSubscriptionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_subscription_paddle_subscription_id");
+
+                    b.ToTable("subscription", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.Property<long>("Id")
@@ -1048,6 +1157,18 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Subscription", b =>
+                {
+                    b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
+                        .WithOne("Subscription")
+                        .HasForeignKey("ArturRios.Mosaic.Domain.Entities.Subscription", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_account_account_id");
+
+                    b.Navigation("Account");
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.VaultEnvelope", b =>
                 {
                     b.HasOne("ArturRios.Mosaic.Domain.Entities.Account", "Account")
@@ -1096,6 +1217,8 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.Navigation("Pairings");
 
                     b.Navigation("PendingKeyReplacements");
+
+                    b.Navigation("Subscription");
 
                     b.Navigation("VaultEnvelopes");
 

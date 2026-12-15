@@ -3,7 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Mosaic.Data.Configuration;
+using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Security;
@@ -548,6 +550,89 @@ public class AccountsControllerCloseTests(FunctionalFixture fixture) : Functiona
         IsRefusedWith(HttpStatusCode.ServiceUnavailable, AccountMessages.CloseUnavailable, answer);
         Assert.Equal((1, 1, 1), await RowsOfAsync(server, device.AccountId));
         Assert.Equal(HttpStatusCode.OK, await ReadAccountAsync(server, device.AccessToken));
+    }
+
+    /// <summary>A server that takes payments, whose Paddle API is <paramref name="paddle" />: the real canceller asks it.</summary>
+    private WebApiHost<Program> StartWithPaddle(StubHandler paddle)
+    {
+        foreach (var (name, value) in FunctionalFixture.PaymentsOn())
+        {
+            Env.Set(name, value);
+        }
+
+        return StartServer(options =>
+        {
+            options.LoggerProviders.Add(_logs);
+            options.ConfigureServices = services =>
+                services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => paddle);
+        });
+    }
+
+    /// <summary>Gives the account a live Paddle subscription, as Paddle's notifications would have (UC-75).</summary>
+    private static async Task<string> SubscribeAsync(WebApiHost<Program> server, Guid accountId)
+    {
+        var paddleSubscriptionId = $"sub_{Guid.NewGuid():N}";
+        await using var scope = server.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var account = await database.Accounts.SingleAsync(x => x.PublicId == accountId, Token);
+        database.Subscriptions.Add(new Subscription
+        {
+            AccountId = account.Id,
+            Source = SubscriptionSource.Paddle,
+            Plan = Plan.SyncPlus,
+            Period = BillingPeriod.Monthly,
+            Status = SubscriptionStatus.Active,
+            PaddleSubscriptionId = paddleSubscriptionId,
+            CurrentPeriodEndsAt = DateTimeOffset.UtcNow.AddDays(20),
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+        await database.SaveChangesAsync(Token);
+
+        return paddleSubscriptionId;
+    }
+
+    [FunctionalFact]
+    public async Task GivenALivePaddleSubscription_WhenTheAccountIsClosed_ThenPaddleCancelsItAtOnceAndTheAccountIsGone()
+    {
+        // Arrange
+        var paddle = new StubHandler(HttpStatusCode.OK, """{"data":{"status":"canceled"}}""");
+        var server = StartWithPaddle(paddle);
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var device = await SignInAsync(server, email);
+        var paddleSubscriptionId = await SubscribeAsync(server, device.AccountId);
+
+        // Act
+        var answer = await CloseAsync(server, device.AccessToken, new { password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, answer.Status);
+        Assert.Equal([$"POST /subscriptions/{paddleSubscriptionId}/cancel"], paddle.Calls);
+        Assert.Equal((0, 0, 0), await RowsOfAsync(server, device.AccountId));
+        Assert.Equal(0, await QueryDatabaseAsync(server, database =>
+            database.Subscriptions.CountAsync(x => x.PaddleSubscriptionId == paddleSubscriptionId, Token)));
+        NothingSecretWasLogged(paddleSubscriptionId);
+    }
+
+    [FunctionalFact]
+    public async Task GivenPaddleUnavailable_WhenAnAccountWithASubscriptionIsClosed_ThenItIs503AndNothingIsDeleted()
+    {
+        // Arrange
+        var paddle = new StubHandler(HttpStatusCode.ServiceUnavailable);
+        var server = StartWithPaddle(paddle);
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var device = await SignInAsync(server, email);
+        await SubscribeAsync(server, device.AccountId);
+
+        // Act
+        var answer = await CloseAsync(server, device.AccessToken, new { password = Password });
+
+        // Assert
+        IsRefusedWith(HttpStatusCode.ServiceUnavailable, AccountMessages.CloseUnavailable, answer);
+        Assert.Equal((1, 1, 1), await RowsOfAsync(server, device.AccountId));
+        Assert.Equal(1, paddle.Requests);
     }
 
     [FunctionalFact]

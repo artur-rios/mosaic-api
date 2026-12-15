@@ -1,3 +1,4 @@
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Moving;
 
 namespace ArturRios.Mosaic.Shared.Sync;
@@ -52,6 +53,14 @@ public interface ILiveConnections
     ///     content keys at once. Never fails: a device that is not told finds the new keys at its next sync.
     /// </summary>
     Task KeysChangedAsync(Guid accountId, int vaultKeyVersion, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Tells every device of the account <paramref name="accountId" /> that its subscription changed (UC-75 step 4):
+    ///     <c>SubscriptionChanged</c>, with the subscription as <paramref name="subscription" /> shows it, so the app shows
+    ///     the plan and starts or stops syncing at once (UC-72 step 5). Never fails: a device that is not told reads the
+    ///     subscription when it next asks.
+    /// </summary>
+    Task SubscriptionChangedAsync(Guid accountId, SubscriptionView subscription, CancellationToken cancellationToken);
 }
 
 /// <summary>An item's new revision, as <c>ItemsChanged</c> announces it: its identifier and number, nothing more.</summary>

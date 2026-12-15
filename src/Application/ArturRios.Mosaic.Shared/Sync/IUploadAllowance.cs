@@ -11,11 +11,17 @@ namespace ArturRios.Mosaic.Shared.Sync;
 /// <param name="PaymentsEnabled">Whether the server takes payments: the hosted service, whose app offers plans.</param>
 /// <param name="ItemBytes">The item limit in bytes; <see langword="null" /> for none.</param>
 /// <param name="QuotaBytes">The account's storage quota in bytes; <see langword="null" /> for none.</param>
-public sealed record UploadAllowance(bool SubscriptionActive, bool PaymentsEnabled, long? ItemBytes, long? QuotaBytes);
+/// <param name="Plan">
+///     The plan whose limits apply, on the hosted server while the subscription accepts uploads; <see langword="null" />
+///     otherwise.
+/// </param>
+/// <param name="RenewsAt">When the plan renews or ends; <see langword="null" /> without a plan, or for a grant with no end.</param>
+public sealed record UploadAllowance(bool SubscriptionActive, bool PaymentsEnabled, long? ItemBytes, long? QuotaBytes,
+    string? Plan = null, DateTimeOffset? RenewsAt = null);
 
 /// <summary>
 ///     Decides an account's <see cref="UploadAllowance" />: from the configuration on a server without payments, from the
-///     account's subscription or grant on the hosted one (M-09).
+///     account's subscription or grant on the hosted one (FR-BL-02).
 /// </summary>
 public interface IUploadAllowance
 {

@@ -1,3 +1,4 @@
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Moving;
 using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.AspNetCore.SignalR;
@@ -8,8 +9,9 @@ namespace ArturRios.Mosaic.WebApi.Hubs;
 ///     <see cref="ILiveConnections" /> over the sync hub: tells an account's devices, or one removed device,
 ///     <see cref="DeviceSignedOut" /> through their group (FR-DV-03), then closes their connections, which
 ///     <see cref="SyncHubConnections" /> knows; and
-///     tells the device that opened a pairing <see cref="PairingRequested" /> through its own group (FR-VK-10); and tells
-///     the devices that may receive an item <see cref="ItemsChanged" /> (FR-SY-10, FR-SY-22).
+///     tells the device that opened a pairing <see cref="PairingRequested" /> through its own group (FR-VK-10); tells
+///     the devices that may receive an item <see cref="ItemsChanged" /> (FR-SY-10, FR-SY-22); and tells an account's
+///     devices <see cref="SubscriptionChanged" /> (FR-BL-04).
 /// </summary>
 /// <remarks>Never fails: a message that cannot be sent is logged by its failure's type, and the connections close anyway.</remarks>
 public sealed class SyncHubLiveConnections(
@@ -40,6 +42,12 @@ public sealed class SyncHubLiveConnections(
     ///     vault key version, so it fetches its sealed keys and the content keys again.
     /// </summary>
     public const string KeysChanged = "KeysChanged";
+
+    /// <summary>
+    ///     The hub message every device of an account receives when its subscription changed (§5.8, UC-75 step 4): the
+    ///     subscription as <c>GET /api/subscription</c> shows it, so the app shows the plan and starts or stops syncing.
+    /// </summary>
+    public const string SubscriptionChanged = "SubscriptionChanged";
 
     /// <summary>Why the devices were signed out: their account was closed (UC-08).</summary>
     public const string AccountClosed = "AccountClosed";
@@ -149,6 +157,21 @@ public sealed class SyncHubLiveConnections(
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             logger.LogWarning("Could not tell an account's devices its keys were replaced ({Failure})",
+                exception.GetType().Name);
+        }
+    }
+
+    public async Task SubscriptionChangedAsync(Guid accountId, SubscriptionView subscription,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await hub.Clients.Group(SyncHub.AccountGroup(accountId))
+                .SendAsync(SubscriptionChanged, new { subscription }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Could not tell an account's devices its subscription changed ({Failure})",
                 exception.GetType().Name);
         }
     }

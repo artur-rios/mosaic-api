@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using ArturRios.Jwt;
+using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Scheduling;
 using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
@@ -57,10 +58,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddDeviceSessions(settings.DeviceSessions);
         services.AddTargetRateLimiting(settings.RateLimits);
         services.AddSingleton(settings.AccountLimits);
-
-        // Without payments, uploads are held to the configured limits; with them, to a subscription billing (M-09)
-        // has yet to sell. See ConfiguredUploadAllowance.
-        services.AddSingleton<IUploadAllowance, ConfiguredUploadAllowance>();
+        services.AddSingleton(settings.Subscriptions);
         services.AddSingleton(settings.Pairings);
         services.AddSingleton(settings.Trash);
         services.AddDailyJobs();
@@ -119,15 +117,25 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(payments);
         services.AddSingleton<IPaddleSignatureVerifier, PaddleSignatureVerifier>();
 
-        // No account has a subscription until billing (M-09): a closure has none to cancel. See NoSubscriptionCanceller.
-        services.AddSingleton<ISubscriptionCanceller, NoSubscriptionCanceller>();
-
         if (payments.Paddle is not { } paddle)
         {
+            // Without payments no account has a subscription: uploads are held to the configured limits, and a closure
+            // has nothing to cancel.
+            services.AddSingleton<IUploadAllowance, ConfiguredUploadAllowance>();
+            services.AddSingleton<ISubscriptionCanceller, NoSubscriptionCanceller>();
+            services.AddSingleton(PaddlePrices.None);
+
             return;
         }
 
         services.AddSingleton(paddle);
+        services.AddSingleton(new PaddlePrices(paddle.Prices.ToDictionary(price => price.Value,
+            price => new PlanChoice(price.Key.Plan, price.Key.Period))));
+
+        // With payments, the account's subscription decides its uploads and limits (FR-BL-02), and Paddle is asked to
+        // cancel a subscription the server ends or whose account closes.
+        services.AddScoped<IUploadAllowance, SubscriptionUploadAllowance>();
+        services.AddScoped<ISubscriptionCanceller, PaddleSubscriptionCanceller>();
 
         services.AddHttpClient<IPaddleClient, PaddleClient>(PaddleClientName, client =>
             {

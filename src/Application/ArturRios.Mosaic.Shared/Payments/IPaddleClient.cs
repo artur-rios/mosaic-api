@@ -14,4 +14,12 @@ public interface IPaddleClient
     ///     <see cref="HealthStatuses.Unhealthy" />.
     /// </summary>
     Task<string> CheckAvailabilityAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Cancels the Paddle subscription <paramref name="subscriptionId" /> at once, so Paddle bills it no more (UC-08
+    ///     step 4, FR-BL-12). Answers whether it is cancelled: <see langword="true" /> when Paddle cancelled it now, had
+    ///     cancelled it already, or does not know it; <see langword="false" /> when it could not be told now. Never throws
+    ///     for Paddle's answer or its absence.
+    /// </summary>
+    Task<bool> CancelSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken);
 }

@@ -107,6 +107,25 @@ public class GetAccountQueryHandlerTests
         Assert.Null(output.Data.Storage.ItemBytes);
     }
 
+    [UnitFact]
+    public async Task GivenAServerWithPayments_WhenASubscribedAccountIsRead_ThenItsPlanSectionHasThePlanAndRenewal()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        var renewsAt = s_created.AddMonths(1);
+
+        // Act
+        var output = await Handler(new UploadAllowance(true, true, 200, 10000, "SyncPlus", renewsAt))
+            .HandleAsync(Query(account), Token);
+
+        // Assert
+        var plan = Assert.IsType<AccountPlanOutput>(output.Data!.Plan);
+        Assert.Equal("SyncPlus", plan.Plan);
+        Assert.Equal(renewsAt, plan.RenewsAt);
+        Assert.Equal(10000, output.Data.Storage.QuotaBytes);
+        Assert.Equal(200, output.Data.Storage.ItemBytes);
+    }
+
     [UnitTheory]
     [InlineData(null)]
     [InlineData(1L)]
