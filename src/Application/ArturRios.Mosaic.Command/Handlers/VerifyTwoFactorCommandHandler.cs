@@ -57,7 +57,7 @@ public class VerifyTwoFactorCommandHandler(
         switch (result.StatusCode)
         {
             case 200 when result.Body?.Data is { RequiresTwoFactor: false } answer:
-                return await CompleteAsync(answer, command.Device!, cancellationToken);
+                return await CompleteAsync(answer, command.Device!, cancellationToken, owner: command.Owner);
             case 401 when errors.Contains(FactorInvalid):
                 return Failure(IdentityMessages.CodeWrong);
             case 401 when errors.Contains(ChallengeTokenInvalid) || errors.Contains(ScopeNoLongerEligible):

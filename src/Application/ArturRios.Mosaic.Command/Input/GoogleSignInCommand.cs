@@ -20,4 +20,7 @@ public class GoogleSignInCommand : BaseCommand
 
     /// <summary>The device signing in (FR-AC-09), as <see cref="SignInCommand.Device" />.</summary>
     public RegisterDeviceInput? Device { get; set; }
+
+    /// <summary>Refused when set: the server's owner signs in with their email and password, never through Google.</summary>
+    public bool Owner { get; set; }
 }

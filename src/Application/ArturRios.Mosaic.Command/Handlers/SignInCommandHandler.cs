@@ -25,7 +25,9 @@ namespace ArturRios.Mosaic.Command.Handlers;
 ///     </para>
 ///     <para>
 ///         Only Users of Mosaic's scope sign in here: the sign-in always names Mosaic's scope, and a token of anyone
-///         else is answered as wrong credentials.
+///         else is answered as wrong credentials. The server's owner signs in here too, by choosing to
+///         (<see cref="SignInCommand.Owner" />): then the sign-in names no scope, as Heimdall signs administrators in, and
+///         only a Scope Admin of Mosaic's scope is accepted (UC-77).
 ///     </para>
 /// </remarks>
 public class SignInCommandHandler(
@@ -60,7 +62,11 @@ public class SignInCommandHandler(
             return TooManyAttempts<SignInCommandOutput>(limiter.Window);
         }
 
-        var result = await heimdall.SignInAsync(email, command.Password!, cancellationToken);
+        // The owner's sign-in is chosen, never a fallback: a User's sign-in Heimdall refused is not retried as an
+        // administrator's, which would spend two lockouts and probe the other namespace (FR-PE-09 there).
+        var result = command.Owner
+            ? await heimdall.SignInAdminAsync(email, command.Password!, cancellationToken)
+            : await heimdall.SignInAsync(email, command.Password!, cancellationToken);
 
         if (!result.Answered)
         {
@@ -72,7 +78,7 @@ public class SignInCommandHandler(
             case 200 when result.Body?.Data is { RequiresTwoFactor: true } challenge:
                 return Challenge(challenge);
             case 200 when result.Body?.Data is { } answer:
-                return await CompleteAsync(answer, command.Device!, cancellationToken);
+                return await CompleteAsync(answer, command.Device!, cancellationToken, owner: command.Owner);
             case 401:
                 return Failure(IdentityMessages.CredentialsWrong);
             case 429:

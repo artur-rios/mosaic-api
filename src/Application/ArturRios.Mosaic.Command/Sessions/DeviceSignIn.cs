@@ -67,22 +67,28 @@ public class DeviceSignIn(
 {
     /// <summary>
     ///     Signs the device in for the identity a Heimdall sign-in token speaks for, when it is a User of Mosaic's
-    ///     scope. A Scope Admin's token is outside UC-02, which signs in Users only: the Owner's sign-in is UC-77's.
+    ///     scope; or, on the owner's sign-in (<paramref name="owner" />), a Scope Admin of Mosaic's scope, the server's
+    ///     owner, whose account is an ordinary one. Each path accepts only its own kind: a Scope Admin's token on a
+    ///     User's sign-in, or a User's on the owner's, is outside it, and the latter is logged by its kind alone.
     /// </summary>
     /// <param name="heimdallToken">The full token Heimdall answered the sign-in with. Never logged.</param>
     /// <param name="input">The device signing in, already validated.</param>
     /// <param name="cancellationToken">Cancels the token's reading; the writes are not cancelled halfway.</param>
     /// <param name="kind">Which kind of identity signed in: a person, or a Google User through Google.</param>
+    /// <param name="owner">Whether this is the owner's sign-in, which accepts a Scope Admin of Mosaic's scope only.</param>
     public async Task<DeviceSignInResult> SignInUserAsync(string heimdallToken, RegisterDeviceInput input,
-        CancellationToken cancellationToken, HeimdallIdentityKind kind = HeimdallIdentityKind.Person)
+        CancellationToken cancellationToken, HeimdallIdentityKind kind = HeimdallIdentityKind.Person,
+        bool owner = false)
     {
+        var expected = owner ? HeimdallRole.ScopeAdmin : HeimdallRole.User;
+
         var reading = await heimdallTokens.ReadAsync(heimdallToken, cancellationToken);
 
         switch (reading.Trust)
         {
             case HeimdallTokenTrust.Untrusted:
                 return new DeviceSignInResult(DeviceSignInOutcome.Untrusted);
-            case HeimdallTokenTrust.Trusted when reading.Identity!.Role == HeimdallRole.User:
+            case HeimdallTokenTrust.Trusted when reading.Identity!.Role == expected:
                 var profile = await ReadProfileAsync(heimdallToken, kind, reading.Identity.IdentityId,
                     cancellationToken);
                 var device = await SignInAsync(reading.Identity.IdentityId, input, cancellationToken, profile);
@@ -91,6 +97,14 @@ public class DeviceSignIn(
                     ? new DeviceSignInResult(DeviceSignInOutcome.NotSaved)
                     : new DeviceSignInResult(DeviceSignInOutcome.SignedIn, device);
             default:
+                if (owner)
+                {
+                    // Its kind only, so a misconfigured scope can be diagnosed; never whose it was (NFR-10).
+                    logger.LogWarning(
+                        "Refused a sign-in: an owner sign-in answered a token that is not a Scope Admin of Mosaic's scope ({Kind})",
+                        reading.Trust == HeimdallTokenTrust.Trusted ? reading.Identity!.Role.ToString() : "another scope");
+                }
+
                 return new DeviceSignInResult(DeviceSignInOutcome.OutsideScope);
         }
     }

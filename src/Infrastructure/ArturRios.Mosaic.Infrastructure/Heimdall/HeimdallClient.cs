@@ -96,6 +96,11 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, SignInPath,
             new { email, password, scopeId = options.ScopeId }, "sign-in", cancellationToken);
 
+    public Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> SignInAdminAsync(string email, string password,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<HeimdallSignIn>>(HttpMethod.Post, SignInPath, new { email, password },
+            "administrator sign-in", cancellationToken);
+
     public Task<HeimdallResult<HeimdallAnswer<HeimdallSignIn>>> VerifyTwoFactorAsync(HeimdallTwoFactorRequest request,
         CancellationToken cancellationToken)
     {
@@ -130,6 +135,11 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         CancellationToken cancellationToken) =>
         SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordRecoveryPath, new { email, scopeId = options.ScopeId },
             "password recovery", cancellationToken);
+
+    public Task<HeimdallResult<HeimdallAnswer<object>>> RequestAdminPasswordResetAsync(string email,
+        CancellationToken cancellationToken) =>
+        SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordRecoveryPath, new { email },
+            "administrator password recovery", cancellationToken);
 
     public Task<HeimdallResult<HeimdallAnswer<object>>> ResetPasswordAsync(string token, string newPassword,
         CancellationToken cancellationToken) =>

@@ -52,6 +52,8 @@ public static class IdentityMessages
     // field errors, and Heimdall unavailable AF-03's 503.
     public const string PasswordResetRequested =
         "If this email has a Mosaic account, a link to reset its password is on its way.";
+    public const string OwnerPasswordResetRequested =
+        "If this is the owner's email, Heimdall is emailing a link to its own page: set the new password there. The vault passphrase does not change.";
     public const string PasswordChanged =
         "Your password has changed. Your vault passphrase has not: unlock your vault with it as before.";
     public const string ResetLinkUnusable = "This link no longer works. Ask for a new one.";
@@ -75,6 +77,9 @@ public static class IdentityMessages
     public const string DeviceClientInvalid = "The device's client must be App or Cli.";
     public const string EncryptionKeyInvalid = "The device's encryption key must be a 32-byte X25519 public key in base64.";
     public const string SigningKeyInvalid = "The device's signing key must be a 32-byte Ed25519 public key in base64.";
+
+    // UC-77: the server's owner signs in only with an email and a password, never through Google.
+    public const string OwnerSignsInWithPassword = "The server's owner signs in with their email and password.";
 
     // UC-01 AF-05, UC-02 AF-07, and every anonymous identity endpoint.
     public const string TooManyAttempts = "Too many attempts. Wait a moment and try again.";

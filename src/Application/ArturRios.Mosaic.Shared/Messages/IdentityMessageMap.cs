@@ -26,6 +26,8 @@ public static class IdentityMessageMap
         [IdentityMessages.GoogleEmailHasPassword] = HttpStatusCodes.Conflict,
         [IdentityMessages.GoogleEmailUnverified] = HttpStatusCodes.Forbidden,
         [IdentityMessages.PasswordResetRequested] = HttpStatusCodes.Ok,
+        [IdentityMessages.OwnerPasswordResetRequested] = HttpStatusCodes.Ok,
+        [IdentityMessages.OwnerSignsInWithPassword] = HttpStatusCodes.BadRequest,
         [IdentityMessages.PasswordChanged] = HttpStatusCodes.Ok,
         [IdentityMessages.ResetLinkUnusable] = HttpStatusCodes.BadRequest,
         [IdentityMessages.PasswordResetUnavailable] = HttpStatusCodes.ServiceUnavailable,
