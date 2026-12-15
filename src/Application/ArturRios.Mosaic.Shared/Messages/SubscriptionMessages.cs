@@ -1,6 +1,9 @@
 namespace ArturRios.Mosaic.Shared.Messages;
 
-/// <summary>The messages of <c>/api/subscription</c>: reading it, a checkout (UC-72) and changing the plan (UC-73).</summary>
+/// <summary>
+///     The messages of <c>/api/subscription</c>: reading it, a checkout (UC-72), changing the plan (UC-73) and Paddle's
+///     customer portal (UC-74).
+/// </summary>
 public static class SubscriptionMessages
 {
     public const string SubscriptionRead = "The subscription was read.";
@@ -29,4 +32,9 @@ public static class SubscriptionMessages
     public const string PaymentDeclined = "Paddle declined the payment: nothing changed.";
     public const string PlanChangeUnavailable = "The plan cannot be changed right now. Nothing changed. Try again later.";
     public const string RenewalInProgress = "Paddle is renewing the subscription: try again after the renewal.";
+
+    public const string PortalOpened = "The customer portal's session was created.";
+    public const string AgentDeviceCannotManageBilling = "An agent device cannot manage billing.";
+    public const string NoPaidSubscriptionToManage = "The account has no paid subscription to manage.";
+    public const string PortalUnavailable = "Paddle's customer portal cannot be opened now: try again later.";
 }

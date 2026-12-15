@@ -398,6 +398,101 @@ public sealed class PaddleClient(HttpClient http, ILogger<PaddleClient> logger) 
         return named is [var only] && only == transactionId ? url : null;
     }
 
+    /// <summary>
+    ///     Creates a session of the customer portal (developer.paddle.com, API reference: <i>Create a customer portal
+    ///     session</i>): <c>POST /customers/{customer_id}/portal-sessions</c> with <c>subscription_ids</c> naming the one
+    ///     subscription, and nothing else. Paddle answers <c>urls.general.overview</c>, and for the subscription
+    ///     <c>cancel_subscription</c> and <c>update_subscription_payment_method</c>. A link is taken only when
+    ///     <see cref="PortalUrl" /> accepts it; an overview on another host than Paddle's portal's is logged by its host
+    ///     alone, so the Owner sees Paddle moved it, and answers no session. The links carry the customer's token: neither
+    ///     they nor Paddle's body are ever logged.
+    /// </summary>
+    public async Task<PaddlePortalSession?> CreatePortalSessionAsync(string customerId, string subscriptionId,
+        CancellationToken cancellationToken)
+    {
+        if (!IsCustomerId(customerId) || !IsSubscriptionId(subscriptionId))
+        {
+            logger.LogWarning("Did not ask Paddle for a customer portal session of an identifier that is not one of Paddle's");
+
+            return null;
+        }
+
+        try
+        {
+            using var response = await http.PostAsJsonAsync($"customers/{customerId}/portal-sessions",
+                new { subscription_ids = new[] { subscriptionId } }, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Paddle's API answered {StatusCode} to a customer portal session",
+                    (int)response.StatusCode);
+
+                return null;
+            }
+
+            var urls = Child(Child(Parse(await response.Content.ReadAsStringAsync(cancellationToken)), "data"), "urls");
+
+            if (Text(Child(urls, "general"), "overview") is not { } overviewText)
+            {
+                logger.LogWarning("Paddle answered a customer portal session without its overview");
+
+                return null;
+            }
+
+            if (PortalUrl(overviewText) is not { } overview)
+            {
+                if (Uri.TryCreate(overviewText, UriKind.Absolute, out var unexpected) && unexpected.Host.Length > 0
+                                                                                      && !IsPortalHost(unexpected.Host))
+                {
+                    logger.LogWarning("Paddle answered a customer portal link on an unexpected host {Host}",
+                        unexpected.Host);
+                }
+                else
+                {
+                    logger.LogWarning("Paddle answered a customer portal session whose overview is not usable");
+                }
+
+                return null;
+            }
+
+            var links = urls is { } value && value.TryGetProperty("subscriptions", out var list)
+                                          && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().FirstOrDefault(item => Text(item, "id") == subscriptionId)
+                : default;
+            JsonElement? mine = links.ValueKind == JsonValueKind.Object ? links : null;
+
+            return new PaddlePortalSession(overview, PortalUrl(Text(mine, "cancel_subscription")),
+                PortalUrl(Text(mine, "update_subscription_payment_method")));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning("Paddle's API could not be reached for a customer portal session: {Reason}",
+                exception.GetType().Name);
+
+            return null;
+        }
+    }
+
+    /// <summary>Paddle's customer identifiers: <c>ctm_</c> and 26 lowercase letters or digits.</summary>
+    private static bool IsCustomerId(string? value) =>
+        value is { Length: 30 } && value.StartsWith("ctm_", StringComparison.Ordinal)
+                                && value[4..].All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterLower(c));
+
+    private static bool IsPortalHost(string host) =>
+        PaddlePortalSession.Hosts.Contains(host, StringComparer.Ordinal);
+
+    /// <summary>
+    ///     <paramref name="value" /> as a link of Paddle's customer portal: absolute, <c>https</c> on the default port, on
+    ///     one of <see cref="PaddlePortalSession.Hosts" />, without credentials, at most
+    ///     <see cref="PaddlePortalSession.MaximumLength" /> long; otherwise null.
+    /// </summary>
+    public static Uri? PortalUrl(string? value) =>
+        value is { Length: > 0 and <= PaddlePortalSession.MaximumLength }
+        && Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && url.IsDefaultPort
+        && url.UserInfo.Length == 0 && IsPortalHost(url.Host)
+            ? url
+            : null;
+
     private async Task<bool> IsCancelledAsync(string subscriptionId, CancellationToken cancellationToken)
     {
         using var response = await http.GetAsync($"subscriptions/{subscriptionId}", cancellationToken);

@@ -25,4 +25,8 @@ public sealed class NoPaddleClient : IPaddleClient
     public Task<PaddleUpdatePreview> PreviewItemsChangeAsync(PaddleItemsChange change,
         CancellationToken cancellationToken) =>
         Task.FromResult(new PaddleUpdatePreview(PaddleUpdateOutcome.Unavailable));
+
+    public Task<PaddlePortalSession?> CreatePortalSessionAsync(string customerId, string subscriptionId,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<PaddlePortalSession?>(null);
 }

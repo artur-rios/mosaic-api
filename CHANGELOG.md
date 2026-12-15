@@ -297,6 +297,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   downgrade the data outgrew shows `scheduledChange.excessBytes`, and the daily `downgrade-warning` job tells the
   devices `SubscriptionChanged`.
 - The migration `AddScheduledChanges` adds when a scheduled change applies and when Paddle was told of it.
+- Managing billing in Paddle's portal (UC-74): `POST /api/subscription/portal` creates a session of Paddle's customer
+  portal for the account's paid subscription, sending Paddle its customer and subscription identifiers alone, and
+  answers the overview and, when Paddle gives them, the links that cancel the subscription and update its payment
+  method. The links are never logged or stored, and are taken only on Paddle's portal hosts; an overview on another
+  host is answered `503` with the host logged. Refused without a paid subscription to manage (`409`), from an agent
+  device (`403`) and with payments off (`404`); each session spends the account's `MOSAIC_RATE_LIMIT_PORTAL_*` budget
+  (20 an hour), and `mosaic.billing.portal_sessions` counts them by outcome.
 
 ### Changed
 

@@ -42,4 +42,13 @@ public interface IPaddleClient
     ///     charge now and from the renewal. Never throws for Paddle's answer or its absence.
     /// </summary>
     Task<PaddleUpdatePreview> PreviewItemsChangeAsync(PaddleItemsChange change, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Creates a session of Paddle's customer portal for the customer <paramref name="customerId" /> and its
+    ///     subscription <paramref name="subscriptionId" /> (UC-74 step 1), sending Paddle nothing but these identifiers.
+    ///     Answers its links, or <see langword="null" /> when Paddle could not be reached, refused, or answered no usable
+    ///     overview link. Never throws for Paddle's answer or its absence, and never logs a link.
+    /// </summary>
+    Task<PaddlePortalSession?> CreatePortalSessionAsync(string customerId, string subscriptionId,
+        CancellationToken cancellationToken);
 }

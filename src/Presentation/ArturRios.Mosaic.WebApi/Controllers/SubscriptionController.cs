@@ -18,7 +18,8 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 /// <summary>
 ///     The account's subscription (System Requirements Document §5.7): reading it, as the app does after a checkout and
 ///     whenever <c>SubscriptionChanged</c> arrives (UC-72 AF-03), starting a checkout for a plan (UC-72 step 2), and
-///     changing the plan, previewing the change first and keeping the plan instead (UC-73).
+///     changing the plan, previewing the change first and keeping the plan instead (UC-73), and opening Paddle's customer
+///     portal (UC-74).
 /// </summary>
 /// <remarks>The account is the one the device's access token names; the answers are never stored by a cache.</remarks>
 [Route("api/subscription")]
@@ -200,6 +201,35 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
 
         var output = await commands.ExecuteCommandAsync<KeepPlanCommand, KeepPlanCommandOutput>(
             new KeepPlanCommand { AccountId = device.AccountId, DeviceKind = device.Kind }, HttpContext.RequestAborted);
+
+        return Answer(output);
+    }
+
+    /// <summary>
+    ///     <c>POST /api/subscription/portal</c> (UC-74 step 1, FR-BL-08): a session of Paddle's customer portal for the
+    ///     account's paid subscription, created with Paddle's identifiers of its customer and subscription alone: its
+    ///     <c>overview</c>, and <c>cancel</c> and <c>updatePaymentMethod</c> when Paddle answered them (null otherwise). Each
+    ///     link lets its holder into the portal for a while: it is never logged or stored. 401 without a valid access token;
+    ///     403 for an agent device; 404 with payments off; 409 without a paid subscription to manage (none, a grant, or one
+    ///     that ended); 429 with <c>Retry-After</c> past the account's budget; 503 when Paddle cannot be reached or answers
+    ///     no usable link.
+    /// </summary>
+    [HttpPost]
+    [Route("portal")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DataOutput<OpenPortalCommandOutput>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<OpenPortalCommandOutput>>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<DataOutput<OpenPortalCommandOutput>>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<DataOutput<OpenPortalCommandOutput>>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<DataOutput<OpenPortalCommandOutput>>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<DataOutput<OpenPortalCommandOutput>>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> OpenPortal()
+    {
+        var device = HttpContext.GetUser<DeviceSessionUser>()!;
+
+        var output = await commands.ExecuteCommandAsync<OpenPortalCommand, OpenPortalCommandOutput>(
+            new OpenPortalCommand { AccountId = device.AccountId, DeviceKind = device.Kind }, HttpContext.RequestAborted);
 
         return Answer(output);
     }

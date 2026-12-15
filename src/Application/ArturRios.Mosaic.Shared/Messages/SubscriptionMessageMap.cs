@@ -31,6 +31,10 @@ public static class SubscriptionMessageMap
         [SubscriptionMessages.DataTooLarge] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.PaymentDeclined] = ItemMessageMap.PaymentRequired,
         [SubscriptionMessages.PlanChangeUnavailable] = HttpStatusCodes.ServiceUnavailable,
-        [SubscriptionMessages.RenewalInProgress] = HttpStatusCodes.Conflict
+        [SubscriptionMessages.RenewalInProgress] = HttpStatusCodes.Conflict,
+        [SubscriptionMessages.PortalOpened] = HttpStatusCodes.Ok,
+        [SubscriptionMessages.AgentDeviceCannotManageBilling] = HttpStatusCodes.Forbidden,
+        [SubscriptionMessages.NoPaidSubscriptionToManage] = HttpStatusCodes.Conflict,
+        [SubscriptionMessages.PortalUnavailable] = HttpStatusCodes.ServiceUnavailable
     };
 }
