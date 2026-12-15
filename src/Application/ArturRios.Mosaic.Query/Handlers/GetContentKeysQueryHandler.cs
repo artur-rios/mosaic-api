@@ -38,12 +38,25 @@ public class GetContentKeysQueryHandler(
 
         var account = await accounts.Query()
             .Where(x => x.PublicId == query.AccountId)
-            .Select(x => new { x.Id, Version = x.VaultEnvelopes.Select(envelope => (int?)envelope.VaultKeyVersion).Max() })
+            .Select(x => new
+            {
+                x.Id,
+                x.VaultDeletedAt,
+                Version = x.VaultEnvelopes.Select(envelope => (int?)envelope.VaultKeyVersion).Max()
+            })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (account is null)
         {
             return output.WithError(AccountMessages.AccountNotFound);
+        }
+
+        // Deleted after its subscription ended (UC-76 step 3): no key to read, for a full device or an agent device, until
+        // a device uploads the vault again; an agent device is not told its projects were taken away.
+        if (account.VaultDeletedAt is { } deletedAt)
+        {
+            return output.WithData(new ContentKeysQueryOutput { VaultDeletedAt = deletedAt })
+                .WithError(VaultMessages.VaultDeleted);
         }
 
         var id = account.Id;

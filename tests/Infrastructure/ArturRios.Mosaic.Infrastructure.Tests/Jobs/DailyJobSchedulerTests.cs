@@ -184,13 +184,14 @@ public sealed class DailyJobSchedulerTests : IAsyncDisposable
         [
             new TrashPurgeJob(_services.GetRequiredService<IServiceScopeFactory>(), TrashSettings.Default, _clock,
                 NullLogger<TrashPurgeJob>.Instance),
-            new SubscriptionEndJob(_services.GetRequiredService<IServiceScopeFactory>(),
+            new SubscriptionEndJob(_services.GetRequiredService<IServiceScopeFactory>(), _clock,
                 NullLogger<SubscriptionEndJob>.Instance),
             new ScheduledChangeJob(_services.GetRequiredService<IServiceScopeFactory>(), _clock,
                 NullLogger<ScheduledChangeJob>.Instance),
             new DowngradeWarningJob(new AsyncFakeRepository<Subscription, long>(), Mock.Of<ILiveConnections>(),
                 SubscriptionSettings.Default, _clock, NullLogger<DowngradeWarningJob>.Instance),
-            new EndedVaultDeletionJob()
+            new EndedVaultDeletionJob(_services.GetRequiredService<IServiceScopeFactory>(), _clock,
+                NullLogger<EndedVaultDeletionJob>.Instance)
         ];
 
         // Act

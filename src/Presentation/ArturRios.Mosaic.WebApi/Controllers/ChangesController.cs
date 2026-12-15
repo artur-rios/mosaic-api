@@ -23,7 +23,8 @@ public class ChangesController(QueryMediator queries) : Controller
     ///     items whose current revision is newer than <c>since</c> (0 when absent), oldest first, at most <c>limit</c> of
     ///     them (500 when absent, 1000 at most), each <c>{ id, revision, contentKeyId, size, trashedAt, updatedAt }</c>; the
     ///     next page starts from <c>cursor</c> while <c>more</c>. An agent device sees only its projects' items. 400 for a
-    ///     cursor or a limit out of range; 401 without a valid access token.
+    ///     cursor or a limit out of range; 401 without a valid access token; 410 with <c>vaultDeletedAt</c> when the server
+    ///     deleted the vault after its subscription ended (UC-76), until a device uploads it again.
     /// </summary>
     [RefusedOnceMoved]
     [HttpGet]
@@ -32,6 +33,7 @@ public class ChangesController(QueryMediator queries) : Controller
     [ProducesResponseType<DataOutput<ChangesQueryOutput>>(StatusCodes.Status200OK)]
     [ProducesResponseType<DataOutput<ChangesQueryOutput>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<DataOutput<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<DataOutput<ChangesQueryOutput>>(StatusCodes.Status410Gone)]
     public async Task<IActionResult> List([FromQuery] long since = 0, [FromQuery] int limit = GetChangesQuery.DefaultLimit)
     {
         var device = HttpContext.GetUser<DeviceSessionUser>()!;

@@ -90,32 +90,88 @@ public class Subscription : Entity<long>
     /// <summary>
     ///     Whether the account's uploads are accepted at <paramref name="now" /> (FR-BL-02): while active (a grant until
     ///     its end date, if any), past due while Paddle retries (UC-75 AF-05), or cancelled until the end of the period
-    ///     paid (UC-74 AF-01). Never once ended.
+    ///     paid (UC-74 AF-01). Never once ended, or once past its end (<see cref="IsPastEnd" />).
     /// </summary>
-    public bool AcceptsUploads(DateTimeOffset now) => Status switch
+    public bool AcceptsUploads(DateTimeOffset now) => Status != SubscriptionStatus.Ended && !IsPastEnd(now);
+
+    /// <summary>
+    ///     Whether the subscription is over at <paramref name="now" /> without being marked ended yet (UC-76 step 1): a
+    ///     cancelled one past the end of its period paid, or a grant past its end date. The one rule the uploads, what the
+    ///     devices are shown, and the daily job that marks it <see cref="SubscriptionStatus.Ended" /> all follow.
+    /// </summary>
+    /// <remarks>
+    ///     A past-due subscription is never past its end here, however long Paddle retries: it syncs until Paddle ends it
+    ///     (UC-75 AF-05), whose cancellation makes it cancelled.
+    /// </remarks>
+    public bool IsPastEnd(DateTimeOffset now) => Status switch
     {
-        SubscriptionStatus.Active => Source == SubscriptionSource.Paddle || CurrentPeriodEndsAt is null
-                                                                         || CurrentPeriodEndsAt > now,
-        SubscriptionStatus.PastDue => true,
-        SubscriptionStatus.Cancelled => CurrentPeriodEndsAt > now,
+        SubscriptionStatus.Cancelled => CurrentPeriodEndsAt is not { } paid || paid <= now,
+        SubscriptionStatus.Active => Source == SubscriptionSource.Grant && CurrentPeriodEndsAt is { } end && end <= now,
         _ => false
     };
 
     /// <summary>
-    ///     Ends the subscription at <paramref name="now" /> (FR-BL-09, FR-BL-12): no upload is accepted from then on, a
-    ///     scheduled change is dropped, Paddle is due to stop billing it, and the account's vault is kept for
-    ///     <paramref name="vaultRetention" /> before it is deleted (UC-76).
+    ///     When a subscription past its end at <paramref name="now" /> (<see cref="IsPastEnd" />) ended: the end of its
+    ///     period paid, or of its grant; for a cancelled one that never had a period end, when it was last changed.
+    ///     <see langword="null" /> while it is not past its end.
     /// </summary>
-    public void End(Account account, DateTimeOffset now, TimeSpan vaultRetention)
+    public DateTimeOffset? PastEndAt(DateTimeOffset now) => IsPastEnd(now) ? CurrentPeriodEndsAt ?? UpdatedAt : null;
+
+    /// <summary>
+    ///     When the account's vault is deleted (FR-BL-09, FR-BL-10): the date the account holds once the subscription
+    ///     ended, or, for one past its end that the daily job has yet to mark ended, the date that job will set, so the
+    ///     devices are shown the same date before and after it runs. <see langword="null" /> while there is none.
+    /// </summary>
+    public static DateTimeOffset? VaultDeletionDate(Account account, Subscription? subscription, DateTimeOffset now,
+        TimeSpan vaultRetention)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        return account.VaultDeletesAt
+               ?? (subscription?.PastEndAt(now) is { } ended ? ended + vaultRetention : null);
+    }
+
+    /// <summary>
+    ///     Ends the subscription at <paramref name="now" /> (FR-BL-09, FR-BL-12), as a full refund of its first payment
+    ///     does: no upload is accepted from then on, a scheduled change is dropped, Paddle is due to stop billing it, and
+    ///     the account's vault is kept for <paramref name="vaultRetention" /> before it is deleted (UC-76).
+    /// </summary>
+    public void End(Account account, DateTimeOffset now, TimeSpan vaultRetention) =>
+        End(account, now, now, vaultRetention, Source == SubscriptionSource.Paddle && PaddleSubscriptionId is not null);
+
+    /// <summary>
+    ///     Marks ended a subscription past its end at <paramref name="now" /> (UC-76 step 1): it ended at
+    ///     <see cref="PastEndAt" />, and the vault is kept for <paramref name="vaultRetention" /> from then. Paddle has
+    ///     cancelled such a subscription itself, and a grant has nothing to cancel. Answers whether it was past its end;
+    ///     nothing changes when it was not.
+    /// </summary>
+    public bool EndPastItsEnd(Account account, DateTimeOffset now, TimeSpan vaultRetention)
+    {
+        if (PastEndAt(now) is not { } ended)
+        {
+            return false;
+        }
+
+        End(account, ended, now, vaultRetention, PaddleCancelPending);
+
+        return true;
+    }
+
+    /// <summary>
+    ///     The one way a subscription ends: ended at <paramref name="endedAt" />, its schedule dropped, and the vault's
+    ///     deletion dated from then unless the account already holds a date.
+    /// </summary>
+    private void End(Account account, DateTimeOffset endedAt, DateTimeOffset now, TimeSpan vaultRetention,
+        bool paddleCancelPending)
     {
         ArgumentNullException.ThrowIfNull(account);
 
         Status = SubscriptionStatus.Ended;
-        CurrentPeriodEndsAt = now;
+        CurrentPeriodEndsAt = endedAt;
         ClearSchedule();
-        PaddleCancelPending = Source == SubscriptionSource.Paddle && PaddleSubscriptionId is not null;
+        PaddleCancelPending = paddleCancelPending;
         UpdatedAt = now;
-        account.VaultDeletesAt = now + vaultRetention;
+        account.VaultDeletesAt ??= endedAt + vaultRetention;
     }
 
     /// <summary>

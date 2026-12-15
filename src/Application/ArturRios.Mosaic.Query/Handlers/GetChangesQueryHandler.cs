@@ -49,15 +49,24 @@ public class GetChangesQueryHandler(
             return output.WithError(ItemMessages.LimitInvalid);
         }
 
-        var accountId = await accounts.Query()
+        var account = await accounts.Query()
             .Where(x => x.PublicId == query.AccountId)
-            .Select(x => (long?)x.Id)
+            .Select(x => new { x.Id, x.VaultDeletedAt })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (accountId is not { } id)
+        if (account is null)
         {
             return output.WithError(AccountMessages.AccountNotFound);
         }
+
+        // Deleted after its subscription ended (UC-76 step 3): nothing to sync until a device uploads it again.
+        if (account.VaultDeletedAt is { } deletedAt)
+        {
+            return output.WithData(new ChangesQueryOutput { VaultDeletedAt = deletedAt })
+                .WithError(VaultMessages.VaultDeleted);
+        }
+
+        var id = account.Id;
 
         var changed = items.Query().Where(x => x.AccountId == id && x.CurrentRevision > query.Since);
 

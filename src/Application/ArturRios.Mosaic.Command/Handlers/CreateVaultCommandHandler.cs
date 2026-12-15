@@ -10,6 +10,7 @@ using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Domain.Vault;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Metrics;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -34,16 +35,23 @@ namespace ArturRios.Mosaic.Command.Handlers;
 ///         sync's, UC-15).
 ///     </para>
 ///     <para>
+///         A vault the server deleted after its subscription ended (UC-76 step 3) is uploaded again the same way, by a
+///         device that holds it: only once a subscription accepts uploads again, at the vault key version that device
+///         holds, which its other devices hold too, and the account's deletion mark is cleared with it, so the devices sync
+///         it again.
+///     </para>
+///     <para>
 ///         The server cannot read what it stores, and never logs it (FR-VK-14, NFR-10): the log says what was decided and
 ///         how many keys, never a byte of them.
 ///     </para>
 /// </remarks>
 public class CreateVaultCommandHandler(
-    IAsyncReadOnlyRepository<Account, long> accounts,
+    IAsyncRepository<Account, long> accounts,
     IAsyncRepository<VaultEnvelope, long> envelopes,
     IAsyncRepository<ContentKey, long> contentKeys,
     IAsyncRepository<FormerDevice, long> formerDevices,
     IAsyncUnitOfWork unitOfWork,
+    IUploadAllowance allowances,
     TimeProvider clock,
     ILogger<CreateVaultCommandHandler> logger)
     : ICommandHandlerAsync<CreateVaultCommand, CreateVaultCommandOutput>
@@ -67,21 +75,44 @@ public class CreateVaultCommandHandler(
             return Failure([.. validation.Errors.Select(error => error.ErrorMessage).Distinct()]);
         }
 
-        var accountId = await accounts.Query()
-            .Where(x => x.PublicId == command.AccountId)
-            .Select(x => (long?)x.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var account = await accounts.Query().FirstOrDefaultAsync(x => x.PublicId == command.AccountId, cancellationToken);
 
-        if (accountId is not { } id)
+        if (account is null)
         {
             return Failure(AccountMessages.AccountNotFound);
         }
+
+        var id = account.Id;
 
         if (await envelopes.Query().AnyAsync(x => x.AccountId == id, cancellationToken))
         {
             logger.LogInformation("Refused a vault's creation: the account already has one");
 
             return Failure(VaultMessages.VaultExists);
+        }
+
+        // A vault the server deleted after its subscription ended (UC-76) goes up again only into a live subscription,
+        // which is what then keeps it; until then its devices hold it alone.
+        if (account.VaultDeletedAt is not null)
+        {
+            // Only a device that holds the vault uploads it again, naming the key version it holds: a device creating a
+            // new vault, as a device new to the account would, is told the vault was deleted instead, so it never takes
+            // the place of the one the other devices hold.
+            if (command.VaultKeyVersion is null)
+            {
+                logger.LogInformation("Refused a new vault over one the server deleted: no key version was named");
+
+                return Failure(VaultMessages.VaultDeleted);
+            }
+
+            var allowance = await allowances.ForAccountAsync(command.AccountId, cancellationToken);
+
+            if (allowance.PaymentsEnabled && !allowance.SubscriptionActive)
+            {
+                logger.LogInformation("Refused a deleted vault's upload: the account has no active subscription");
+
+                return Failure(VaultMessages.SubscriptionRequiredToUpload);
+            }
         }
 
         var vault = Read(command);
@@ -102,7 +133,7 @@ public class CreateVaultCommandHandler(
             }
         }
 
-        return await StoreAsync(id, vault);
+        return await StoreAsync(account, vault, account.VaultDeletedAt is null ? 1 : command.VaultKeyVersion ?? 1);
     }
 
     /// <summary>The command's keys, already validated.</summary>
@@ -134,8 +165,11 @@ public class CreateVaultCommandHandler(
     }
 
     /// <summary>Stores the envelopes, then the content keys, in one transaction: all of them, or none.</summary>
-    private async Task<DataOutput<CreateVaultCommandOutput?>> StoreAsync(long accountId, NewVault vault)
+    private async Task<DataOutput<CreateVaultCommandOutput?>> StoreAsync(Account account, NewVault vault,
+        int vaultKeyVersion)
     {
+        var accountId = account.Id;
+        var uploadedAgain = account.VaultDeletedAt is not null;
         var now = clock.GetUtcNow();
         string[] failed = [];
 
@@ -155,11 +189,18 @@ public class CreateVaultCommandHandler(
         // Not with the request's token: a creation that has begun stores everything or nothing.
         var stored = await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            var envelopesStored = await envelopes.CreateRangeAsync(
+            VaultEnvelope[] made =
             [
                 VaultEnvelope.Of(accountId, VaultEnvelopeKind.Passphrase, vault.Passphrase, now),
                 VaultEnvelope.Of(accountId, VaultEnvelopeKind.Recovery, vault.Recovery, now)
-            ], CancellationToken.None);
+            ];
+
+            foreach (var envelope in made)
+            {
+                envelope.VaultKeyVersion = vaultKeyVersion;
+            }
+
+            var envelopesStored = await envelopes.CreateRangeAsync(made, CancellationToken.None);
 
             Check(envelopesStored);
 
@@ -175,12 +216,21 @@ public class CreateVaultCommandHandler(
 
                 Check(formerStored);
             }
+
+            if (uploadedAgain)
+            {
+                // The vault is back (UC-76): its devices sync it again rather than wait for it.
+                account.VaultDeletedAt = null;
+                Check(await accounts.UpdateAsync(account, CancellationToken.None));
+            }
         }, CancellationToken.None);
 
         if (stored.Success)
         {
-            logger.LogInformation("Created a vault with {ContentKeys} content keys and {FormerDevices} former devices",
-                vault.ContentKeys.Count, vault.FormerDevices.Count);
+            logger.LogInformation(
+                "Created a vault with {ContentKeys} content keys and {FormerDevices} former devices{UploadedAgain}",
+                vault.ContentKeys.Count, vault.FormerDevices.Count,
+                uploadedAgain ? ", uploaded again after the server deleted it" : string.Empty);
 
             return DataOutput<CreateVaultCommandOutput?>.New
                 .WithData(new CreateVaultCommandOutput { Created = true, ContentKeys = vault.ContentKeys.Count })

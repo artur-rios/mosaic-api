@@ -1,5 +1,6 @@
 using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Entities;
+using ArturRios.Mosaic.Domain.Enums;
 
 namespace ArturRios.Mosaic.Shared.Billing;
 
@@ -28,7 +29,9 @@ public sealed record SubscriptionView(
     /// <summary>
     ///     The view of <paramref name="subscription" /> at <paramref name="now" />. A scheduled downgrade the account's
     ///     <paramref name="storedBytes" /> no longer fit says by how much once its renewal is within
-    ///     <paramref name="downgradeWarning" /> (UC-73 AF-03, FR-BL-07).
+    ///     <paramref name="downgradeWarning" /> (UC-73 AF-03, FR-BL-07). One past its end
+    ///     (<see cref="Subscription.IsPastEnd" />) shows as <c>Ended</c> before the daily job marks it so (UC-76 step 1),
+    ///     the job's change then showing nothing new.
     /// </summary>
     public static SubscriptionView Of(Subscription subscription, DateTimeOffset now, long storedBytes,
         TimeSpan downgradeWarning)
@@ -39,7 +42,7 @@ public sealed record SubscriptionView(
             subscription.Source.ToString(),
             subscription.Plan.ToString(),
             subscription.Period?.ToString(),
-            subscription.Status.ToString(),
+            (subscription.IsPastEnd(now) ? SubscriptionStatus.Ended : subscription.Status).ToString(),
             subscription.AcceptsUploads(now),
             subscription.CurrentPeriodEndsAt,
             subscription.ScheduledPlan is { } plan

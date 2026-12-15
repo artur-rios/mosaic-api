@@ -6,8 +6,10 @@ using ArturRios.Mosaic.Command.Tests.Support;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Messages;
+using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Mock;
+using Moq;
 
 namespace ArturRios.Mosaic.Command.Tests.Handlers;
 
@@ -18,6 +20,7 @@ public class CreateVaultCommandHandlerTests
     private readonly AsyncFakeRepository<ContentKey, long> _contentKeys = new();
     private readonly AsyncFakeRepository<FormerDevice, long> _formerDevices = new();
     private readonly RecordingUnitOfWork _unitOfWork = new();
+    private readonly Mock<IUploadAllowance> _allowance = new();
     private readonly Account _account;
     private readonly Account _otherAccount;
 
@@ -39,8 +42,12 @@ public class CreateVaultCommandHandlerTests
 
     private CreateVaultCommandHandler Handler(IAsyncRepository<VaultEnvelope, long>? envelopes = null,
         IAsyncRepository<ContentKey, long>? contentKeys = null) =>
-        new(_bed.Accounts, envelopes ?? _envelopes, contentKeys ?? _contentKeys, _formerDevices, _unitOfWork, _bed.Clock,
-            _bed.Logger<CreateVaultCommandHandler>());
+        new(_bed.Accounts, envelopes ?? _envelopes, contentKeys ?? _contentKeys, _formerDevices, _unitOfWork,
+            _allowance.Object, _bed.Clock, _bed.Logger<CreateVaultCommandHandler>());
+
+    private void SubscriptionIs(bool active) =>
+        _allowance.Setup(x => x.ForAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UploadAllowance(active, true, null, null));
 
     private static CreateVaultCommand Command(Account account, Action<CreateVaultCommand>? change = null) =>
         VaultCommands.Create(account.PublicId, change);
@@ -269,5 +276,88 @@ public class CreateVaultCommandHandlerTests
         Assert.Empty(_envelopes.Query());
         Assert.Empty(_formerDevices.Query());
         Assert.Equal(0, _unitOfWork.Transactions);
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultTheServerDeleted_WhenADeviceUploadsItAgainWithASubscription_ThenItIsStoredAtItsKeyVersionAndNoLongerDeleted()
+    {
+        // Arrange
+        _account.VaultDeletedAt = SignInTestBed.Now.AddDays(-3);
+        SubscriptionIs(active: true);
+        var command = Command(_account, x => x.VaultKeyVersion = 3);
+
+        // Act
+        var output = await Handler().HandleAsync(command, Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal([VaultMessages.VaultCreated], output.Messages);
+        Assert.Null(_account.VaultDeletedAt);
+        Assert.All(_envelopes.Query().ToList(), envelope => Assert.Equal(3, envelope.VaultKeyVersion));
+        Assert.False(_unitOfWork.RolledBack);
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultTheServerDeleted_WhenADeviceUploadsItAgainWithoutASubscription_ThenItIsRefusedAndStaysDeleted()
+    {
+        // Arrange
+        var deletedAt = SignInTestBed.Now.AddDays(-3);
+        _account.VaultDeletedAt = deletedAt;
+        SubscriptionIs(active: false);
+
+        // Act
+        var output = await Handler().HandleAsync(Command(_account, x => x.VaultKeyVersion = 1), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.SubscriptionRequiredToUpload], output.Errors);
+        Assert.Equal(deletedAt, _account.VaultDeletedAt);
+        Assert.Empty(_envelopes.Query());
+    }
+
+    [UnitFact]
+    public async Task GivenAVaultTheServerDeleted_WhenADeviceCreatesANewVaultNamingNoKeyVersion_ThenItIsToldTheVaultWasDeleted()
+    {
+        // Arrange
+        _account.VaultDeletedAt = SignInTestBed.Now.AddDays(-3);
+        SubscriptionIs(active: true);
+
+        // Act
+        var output = await Handler().HandleAsync(Command(_account), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.VaultDeleted], output.Errors);
+        Assert.NotNull(_account.VaultDeletedAt);
+        Assert.Empty(_envelopes.Query());
+    }
+
+    [UnitFact]
+    public async Task GivenANewVault_WhenItIsCreatedNamingAKeyVersion_ThenItStartsAtTheFirst()
+    {
+        // Arrange
+        var command = Command(_account, x => x.VaultKeyVersion = 4);
+
+        // Act
+        var output = await Handler().HandleAsync(command, Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.All(_envelopes.Query().ToList(), envelope => Assert.Equal(1, envelope.VaultKeyVersion));
+        _allowance.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
+    public async Task GivenAKeyVersionBelowTheFirst_WhenAVaultIsCreated_ThenItIsRefused()
+    {
+        // Arrange
+        var command = Command(_account, x => x.VaultKeyVersion = 0);
+
+        // Act
+        var output = await Handler().HandleAsync(command, Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.VaultKeyVersionInvalid], output.Errors);
     }
 }

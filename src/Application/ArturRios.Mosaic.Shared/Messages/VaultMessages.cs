@@ -22,6 +22,13 @@ public static class VaultMessages
     public const string TooManyFormerDevices = "A vault is created with at most 1000 former devices.";
     public const string FormerDeviceIsListed = "A former device cannot be one of this account's devices.";
 
+    // UC-76: the vault deleted after its subscription ended, and uploaded again.
+    public const string VaultDeleted =
+        "The server deleted this vault after its subscription ended. Upload it again from a device that holds it.";
+    public const string VaultKeyVersionInvalid = "The vault key's version is a whole number from 1.";
+    public const string SubscriptionRequiredToUpload =
+        "Uploading the vault again needs an active subscription. Subscribe first.";
+
     // UC-10: unlocking the vault on a device (FR-VK-07, FR-VK-15).
     public const string VaultRead = "Here are the vault's envelopes.";
     public const string VaultNotFound = "This account has no vault yet. Create it in the Mosaic app.";

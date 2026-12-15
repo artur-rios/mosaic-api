@@ -69,6 +69,21 @@ public class DeviceSignInTests
     }
 
     [UnitFact]
+    public async Task GivenAnAccountWhoseVaultTheServerDeleted_WhenAnotherDeviceSignsIn_ThenItIsToldToJoinItRatherThanCreateOne()
+    {
+        // Arrange
+        var signIn = _bed.DeviceSignIn();
+        await signIn.SignInAsync(SignInTestBed.Person, SignInCommands.Device(), Token);
+        Assert.Single(_bed.Accounts.Query()).VaultDeletedAt = SignInTestBed.Now.AddDays(-1);
+
+        // Act
+        var device = await signIn.SignInAsync(SignInTestBed.Person, SignInCommands.Device(), Token);
+
+        // Assert
+        Assert.True(device!.HasVault);
+    }
+
+    [UnitFact]
     public async Task GivenAnotherAccountsVault_WhenANewIdentitySignsIn_ThenItsAccountHasNoVault()
     {
         // Arrange

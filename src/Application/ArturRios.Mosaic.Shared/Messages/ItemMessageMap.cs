@@ -32,6 +32,7 @@ public static class ItemMessageMap
         [ItemMessages.TrashedAtInvalid] = HttpStatusCodes.BadRequest,
         [ItemMessages.UploadUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [ItemMessages.ItemDeleted] = Gone,
+        [VaultMessages.VaultDeleted] = Gone,
         [ItemMessages.ChangesRead] = HttpStatusCodes.Ok,
         [ItemMessages.SinceInvalid] = HttpStatusCodes.BadRequest,
         [ItemMessages.LimitInvalid] = HttpStatusCodes.BadRequest,

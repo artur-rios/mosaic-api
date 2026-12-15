@@ -304,6 +304,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   host is answered `503` with the host logged. Refused without a paid subscription to manage (`409`), from an agent
   device (`403`) and with payments off (`404`); each session spends the account's `MOSAIC_RATE_LIMIT_PORTAL_*` budget
   (20 an hour), and `mosaic.billing.portal_sessions` counts them by outcome.
+- Ending a subscription (UC-76): a subscription cancelled past its period paid, or a grant past its end date, shows
+  `Ended` and refuses uploads from that instant, and the daily `subscription-end` job marks it ended and sets the
+  vault deletion date, the date `GET /api/subscription` already showed; a renewal saved at the same moment wins. A
+  past-due subscription is never ended by the server. After the retention the daily `ended-vault-deletion` job
+  deletes the account's items, content keys, envelopes, sealed keys, pairings and stored contents, keeping the
+  account, its devices and its revision counter, unless a subscription saved one instant earlier accepts uploads.
+  Both jobs log counts only.
+- After the deletion, `GET /api/vault`, `GET /api/keys` and `GET /api/changes` answer `410` with
+  `vaultDeletedAt`, and `GET /api/subscription` shows `vaultDeletedAt`. `POST /api/vault` uploads the vault again
+  from a device that holds it, once a subscription accepts uploads (`402` before), keeping the `vaultKeyVersion` the
+  device sends.
+- The migration `VaultDeletedAt` adds when the server deleted an account's vault.
 
 ### Changed
 

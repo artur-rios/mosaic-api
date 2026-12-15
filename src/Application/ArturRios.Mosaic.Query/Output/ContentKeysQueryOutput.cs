@@ -20,6 +20,12 @@ public class ContentKeysQueryOutput : QueryOutput
 
     /// <summary>The keys sealed to the calling device (FR-VK-18), sorted by content key; none for a device signed in.</summary>
     public List<SealedKeyGrantOutput> SealedKeys { get; init; } = [];
+
+    /// <summary>
+    ///     When the server deleted the vault after its subscription ended (UC-76 step 3), answered with 410 instead of the
+    ///     keys; <see langword="null" /> otherwise.
+    /// </summary>
+    public DateTimeOffset? VaultDeletedAt { get; init; }
 }
 
 /// <summary>

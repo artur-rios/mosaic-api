@@ -17,7 +17,11 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///     device never receives the vault key, so it is refused (System Requirements Document §7). An account without a
 ///     vault has none: the device creates it (UC-09).
 /// </summary>
-/// <remarks>Nothing is logged: the envelopes are the vault key, encrypted (NFR-10).</remarks>
+/// <remarks>
+///     An account whose vault the server deleted after its subscription ended (UC-76 step 3) is answered 410 with when,
+///     so its devices upload it again rather than create another. Nothing is logged: the envelopes are the vault key,
+///     encrypted (NFR-10).
+/// </remarks>
 public class GetVaultQueryHandler(
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncReadOnlyRepository<VaultEnvelope, long> envelopes)
@@ -35,15 +39,17 @@ public class GetVaultQueryHandler(
             return output.WithError(VaultMessages.AgentDeviceCannotReadVault);
         }
 
-        var accountId = await accounts.Query()
+        var account = await accounts.Query()
             .Where(x => x.PublicId == query.AccountId)
-            .Select(x => (long?)x.Id)
+            .Select(x => new { x.Id, x.VaultDeletedAt })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (accountId is not { } id)
+        if (account is null)
         {
             return output.WithError(AccountMessages.AccountNotFound);
         }
+
+        var id = account.Id;
 
         var stored = await envelopes.Query()
             .Where(x => x.AccountId == id)
@@ -54,7 +60,10 @@ public class GetVaultQueryHandler(
         // A vault is both envelopes or none (UC-09 stores them in one transaction).
         if (passphrase is null || recovery is null)
         {
-            return output.WithError(VaultMessages.VaultNotFound);
+            // Deleted after its subscription ended (UC-76): not a vault never made, which a device would create anew.
+            return account.VaultDeletedAt is { } deletedAt
+                ? output.WithData(new VaultQueryOutput { VaultDeletedAt = deletedAt }).WithError(VaultMessages.VaultDeleted)
+                : output.WithError(VaultMessages.VaultNotFound);
         }
 
         return output

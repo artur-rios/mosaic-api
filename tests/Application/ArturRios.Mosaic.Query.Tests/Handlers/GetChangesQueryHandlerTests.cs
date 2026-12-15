@@ -181,4 +181,22 @@ public class GetChangesQueryHandlerTests
         // Assert
         Assert.Equal([error], output.Errors);
     }
+
+    [UnitTheory]
+    [InlineData(DeviceKind.Full)]
+    [InlineData(DeviceKind.Agent)]
+    public async Task GivenAVaultTheServerDeleted_WhenTheFeedIsRead_ThenItIsGoneWithWhenItWasDeleted(DeviceKind kind)
+    {
+        // Arrange
+        _vault.Account.VaultDeletedAt = SyncVault.Now.AddDays(-1);
+
+        // Act
+        var output = await Handler().HandleAsync(Query(kind: kind), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([VaultMessages.VaultDeleted], output.Errors);
+        Assert.Equal(SyncVault.Now.AddDays(-1), output.Data!.VaultDeletedAt);
+        Assert.Empty(output.Data.Changes);
+    }
 }

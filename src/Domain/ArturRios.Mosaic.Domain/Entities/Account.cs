@@ -42,6 +42,12 @@ public class Account : Entity<long>
     /// <summary>When the server deletes the vault, while a subscription has ended (FR-BL-09).</summary>
     public DateTimeOffset? VaultDeletesAt { get; set; }
 
+    /// <summary>
+    ///     When the daily job deleted the vault after its subscription ended (UC-76 step 3); cleared when a device uploads
+    ///     the vault again (POST /api/vault). It tells a vault the server deleted from one the account never had.
+    /// </summary>
+    public DateTimeOffset? VaultDeletedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public List<Device> Devices { get; set; } = [];

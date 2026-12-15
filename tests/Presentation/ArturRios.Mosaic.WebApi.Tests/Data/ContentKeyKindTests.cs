@@ -113,15 +113,13 @@ public class ContentKeyKindTests(FunctionalFixture fixture) : FunctionalTest(fix
         try
         {
             await migrator.MigrateAsync(BeforeTheKind, Token);
-            var single = Account.Open(Guid.NewGuid(), s_now);
-            var several = Account.Open(Guid.NewGuid(), s_now);
-            var retiredBeside = Account.Open(Guid.NewGuid(), s_now);
-            database.Accounts.AddRange(single, several, retiredBeside);
-            await database.SaveChangesAsync(Token);
-            var singleKey = await InsertKeyAsync(database, single.Id, null);
-            var severalKeys = new[] { await InsertKeyAsync(database, several.Id, null), await InsertKeyAsync(database, several.Id, null) };
-            var retiredKey = await InsertKeyAsync(database, retiredBeside.Id, s_now);
-            var currentKey = await InsertKeyAsync(database, retiredBeside.Id, null);
+            var single = await InsertAccountAsync(database);
+            var several = await InsertAccountAsync(database);
+            var retiredBeside = await InsertAccountAsync(database);
+            var singleKey = await InsertKeyAsync(database, single, null);
+            var severalKeys = new[] { await InsertKeyAsync(database, several, null), await InsertKeyAsync(database, several, null) };
+            var retiredKey = await InsertKeyAsync(database, retiredBeside, s_now);
+            var currentKey = await InsertKeyAsync(database, retiredBeside, null);
 
             // Act
             await migrator.MigrateAsync(cancellationToken: Token);
@@ -137,6 +135,23 @@ public class ContentKeyKindTests(FunctionalFixture fixture) : FunctionalTest(fix
         {
             await database.Database.EnsureDeletedAsync(CancellationToken.None);
         }
+    }
+
+    /// <summary>
+    ///     An account as the schema before the kind stored it, through SQL: the model has columns added since. Answers its
+    ///     identifier.
+    /// </summary>
+    private static async Task<long> InsertAccountAsync(AppDbContext database)
+    {
+        var id = Guid.NewGuid();
+        var identity = Guid.NewGuid();
+        await database.Database.ExecuteSqlAsync(
+            $"INSERT INTO account (public_id, heimdall_identity_id, next_revision, stored_bytes, created_at) VALUES ({id}, {identity}, 1, 0, {s_now})",
+            Token);
+
+        return await database.Database
+            .SqlQuery<long>($"SELECT id AS \"Value\" FROM account WHERE public_id = {id}")
+            .SingleAsync(Token);
     }
 
     /// <summary>A content key as the schema before the kind stored it, through SQL: the model has the kind now.</summary>

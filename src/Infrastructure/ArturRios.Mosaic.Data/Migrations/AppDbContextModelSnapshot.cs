@@ -63,6 +63,10 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("stored_bytes");
 
+                    b.Property<DateTimeOffset?>("VaultDeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vault_deleted_at");
+
                     b.Property<DateTimeOffset?>("VaultDeletesAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("vault_deletes_at");

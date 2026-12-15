@@ -1,10 +1,12 @@
 using ArturRios.Mediator.Command;
 using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Mosaic.Command.Billing;
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Command.Sync;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Sync;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,7 +16,8 @@ public static class CommandServiceCollectionExtensions
 {
     /// <summary>
     ///     Registers the command mediator, the command handlers, and <see cref="IItemDeleter" />, which the daily purge
-    ///     (UC-53) deletes with too.
+    ///     (UC-53) deletes with too, and what the daily jobs of an ended subscription use (UC-76):
+    ///     <see cref="ISubscriptionEnder" /> and <see cref="IEndedVaultDeleter" />.
     /// </summary>
     /// <remarks>
     ///     Commands are dispatched without the request's cancellation token: a write that has begun must
@@ -82,6 +85,8 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<ICommandHandlerAsync<RetireContentKeyCommand, RetireContentKeyCommandOutput>,
             RetireContentKeyCommandHandler>();
         services.AddScoped<IItemDeleter, ItemDeleter>();
+        services.AddScoped<ISubscriptionEnder, SubscriptionEnder>();
+        services.AddScoped<IEndedVaultDeleter, EndedVaultDeleter>();
         services.AddScoped<DeviceActivity>();
 
         return services;
