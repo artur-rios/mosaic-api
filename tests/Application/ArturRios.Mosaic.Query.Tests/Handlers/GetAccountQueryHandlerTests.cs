@@ -126,6 +126,23 @@ public class GetAccountQueryHandlerTests
         Assert.Equal(200, output.Data.Storage.ItemBytes);
     }
 
+    [UnitFact]
+    public async Task GivenAServerWithPayments_WhenAnAccountWithAGrantIsRead_ThenItsPlanSectionSaysItIsGranted()
+    {
+        // Arrange
+        var account = await AccountAsync();
+
+        // Act
+        var output = await Handler(new UploadAllowance(true, true, 200, 10000, "SyncPro", null, Granted: true))
+            .HandleAsync(Query(account), Token);
+
+        // Assert
+        var plan = Assert.IsType<AccountPlanOutput>(output.Data!.Plan);
+        Assert.Equal("SyncPro", plan.Plan);
+        Assert.Null(plan.RenewsAt);
+        Assert.True(plan.Granted);
+    }
+
     [UnitTheory]
     [InlineData(null)]
     [InlineData(1L)]

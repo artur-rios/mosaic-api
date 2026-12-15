@@ -173,6 +173,17 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
             .GetProperty("subscription").Clone();
     }
 
+    private static async Task<JsonElement> ReadAccountPlanAsync(WebApiHost<Program> server, string token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/accounts/me");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await server.Client.SendAsync(request, Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token)).RootElement.GetProperty("data")
+            .GetProperty("plan").Clone();
+    }
+
     private static Task<Domain.Entities.Subscription?> SubscriptionOfAsync(WebApiHost<Program> server, Guid accountId) =>
         QueryDatabaseAsync(server, database => database.Subscriptions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Account.PublicId == accountId, Token));
@@ -334,7 +345,7 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
     }
 
     [FunctionalFact]
-    public async Task GivenTheOwner_WhenAPlanIsGrantedToTheirOwnAccount_ThenTheyHaveIt()
+    public async Task GivenTheOwner_WhenAPlanIsGrantedToTheirOwnAccount_ThenTheyHaveItAndTheirAccountSaysItIsGranted()
     {
         // Arrange
         var server = Start();
@@ -346,6 +357,10 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         // Assert
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("Grant", (await ReadSubscriptionAsync(server, owner.AccessToken)).GetProperty("source").GetString());
+        var plan = await ReadAccountPlanAsync(server, owner.AccessToken);
+        Assert.Equal("SyncPro", plan.GetProperty("plan").GetString());
+        Assert.Equal(JsonValueKind.Null, plan.GetProperty("renewsAt").ValueKind);
+        Assert.True(plan.GetProperty("granted").GetBoolean());
     }
 
     [FunctionalFact]
