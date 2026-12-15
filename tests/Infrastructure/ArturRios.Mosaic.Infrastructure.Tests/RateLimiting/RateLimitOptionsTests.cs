@@ -27,6 +27,7 @@ public class RateLimitOptionsTests
         Assert.Equal(new RateLimitBudget(60, TimeSpan.FromSeconds(3600)), options.CalendarFeed);
         Assert.Equal(new RateLimitBudget(20, TimeSpan.FromSeconds(3600)), options.Checkout);
         Assert.Equal(new RateLimitBudget(30, TimeSpan.FromSeconds(3600)), options.PlanChange);
+        Assert.Equal(new RateLimitBudget(20, TimeSpan.FromSeconds(3600)), options.Portal);
         Assert.Empty(reader.Problems);
     }
 
@@ -55,7 +56,9 @@ public class RateLimitOptionsTests
             ["MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT"] = "17",
             ["MOSAIC_RATE_LIMIT_CHECKOUT_WINDOW_SECONDS"] = "18",
             ["MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT"] = "19",
-            ["MOSAIC_RATE_LIMIT_PLAN_CHANGE_WINDOW_SECONDS"] = "20"
+            ["MOSAIC_RATE_LIMIT_PLAN_CHANGE_WINDOW_SECONDS"] = "20",
+            ["MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT"] = "21",
+            ["MOSAIC_RATE_LIMIT_PORTAL_WINDOW_SECONDS"] = "22"
         });
 
         // Act
@@ -72,6 +75,7 @@ public class RateLimitOptionsTests
         Assert.Equal(new RateLimitBudget(15, TimeSpan.FromSeconds(16)), options.CalendarFeed);
         Assert.Equal(new RateLimitBudget(17, TimeSpan.FromSeconds(18)), options.Checkout);
         Assert.Equal(new RateLimitBudget(19, TimeSpan.FromSeconds(20)), options.PlanChange);
+        Assert.Equal(new RateLimitBudget(21, TimeSpan.FromSeconds(22)), options.Portal);
     }
 
     [UnitTheory]
@@ -80,6 +84,7 @@ public class RateLimitOptionsTests
     [InlineData(RateLimitScopes.CalendarFeed, 11)]
     [InlineData(RateLimitScopes.Checkout, 13)]
     [InlineData(RateLimitScopes.PlanChange, 15)]
+    [InlineData(RateLimitScopes.Portal, 17)]
     [InlineData("login", 3)]
     [InlineData("password-recovery", 3)]
     public void GivenAScope_WhenItsBudgetIsAsked_ThenARenewalCountsPerSessionAClaimPerPairingAFeedPerAccountAndAnyOtherPerTarget(string scope,
@@ -93,7 +98,8 @@ public class RateLimitOptionsTests
             Claim = new RateLimitBudget(7, TimeSpan.FromSeconds(60)),
             CalendarFeed = new RateLimitBudget(11, TimeSpan.FromSeconds(3600)),
             Checkout = new RateLimitBudget(13, TimeSpan.FromSeconds(3600)),
-            PlanChange = new RateLimitBudget(15, TimeSpan.FromSeconds(3600))
+            PlanChange = new RateLimitBudget(15, TimeSpan.FromSeconds(3600)),
+            Portal = new RateLimitBudget(17, TimeSpan.FromSeconds(3600))
         };
 
         // Act

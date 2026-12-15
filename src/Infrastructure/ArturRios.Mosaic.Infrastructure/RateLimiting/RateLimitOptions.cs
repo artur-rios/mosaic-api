@@ -69,6 +69,11 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             changes of its plan (UC-73), from any of its devices, each of which asks Paddle: a User looks at a few
 ///             changes and confirms one, not thirty.
 ///         </item>
+///         <item>
+///             <c>MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT</c> (20) per <c>MOSAIC_RATE_LIMIT_PORTAL_WINDOW_SECONDS</c> (3600):
+///             an account's sessions of Paddle's customer portal (UC-74), from any of its devices, each of which asks
+///             Paddle: a User opens the portal a few times, not twenty.
+///         </item>
 ///     </list>
 /// </remarks>
 public sealed class RateLimitOptions
@@ -95,6 +100,8 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget PlanChange { get; init; } = new(30, TimeSpan.FromSeconds(3600));
 
+    public RateLimitBudget Portal { get; init; } = new(20, TimeSpan.FromSeconds(3600));
+
     /// <summary>The budget <see cref="ITargetRateLimiter" /> spends for <paramref name="scope" />.</summary>
     public RateLimitBudget BudgetOf(string scope) => scope switch
     {
@@ -103,6 +110,7 @@ public sealed class RateLimitOptions
         RateLimitScopes.CalendarFeed => CalendarFeed,
         RateLimitScopes.Checkout => Checkout,
         RateLimitScopes.PlanChange => PlanChange,
+        RateLimitScopes.Portal => Portal,
         _ => Target
     };
 
@@ -121,7 +129,8 @@ public sealed class RateLimitOptions
             Claim = ReadBudget(settings, "CLAIM", defaults.Claim),
             CalendarFeed = ReadBudget(settings, "CALENDAR_FEED", defaults.CalendarFeed),
             Checkout = ReadBudget(settings, "CHECKOUT", defaults.Checkout),
-            PlanChange = ReadBudget(settings, "PLAN_CHANGE", defaults.PlanChange)
+            PlanChange = ReadBudget(settings, "PLAN_CHANGE", defaults.PlanChange),
+            Portal = ReadBudget(settings, "PORTAL", defaults.Portal)
         };
     }
 

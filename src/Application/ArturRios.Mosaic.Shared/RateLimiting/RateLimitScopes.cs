@@ -38,4 +38,10 @@ public static class RateLimitScopes
     ///     <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget, 30 an hour by default, since each asks Paddle.
     /// </summary>
     public const string PlanChange = "plan-change";
+
+    /// <summary>
+    ///     An account's sessions of Paddle's customer portal (UC-74 step 1), from any of its devices: the
+    ///     <c>MOSAIC_RATE_LIMIT_PORTAL_*</c> budget, 20 an hour by default, since each asks Paddle for one.
+    /// </summary>
+    public const string Portal = "portal";
 }

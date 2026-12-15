@@ -60,6 +60,11 @@ public static class MosaicMetrics
         description: "Changes of plan (UC-73), by operation (preview, change, keep, notice or renewal) and outcome, such as "
                      + "now, scheduled, kept, sent, refused, unavailable or missed.");
 
+    private static readonly Counter<long> s_portalSessions = s_meter.CreateCounter<long>(
+        "mosaic.billing.portal_sessions",
+        description: "Sessions of Paddle's customer portal (UC-74), by outcome: opened, payments-disabled, "
+                     + "no-paid-subscription, rate-limited or unavailable.");
+
     public static void HubConnected() => s_hubConnections.Add(1);
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
@@ -117,4 +122,11 @@ public static class MosaicMetrics
     public static void PlanChange(string operation, string outcome) =>
         s_planChanges.Add(1, new KeyValuePair<string, object?>("operation", operation),
             new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <param name="outcome">
+    ///     <c>opened</c>, <c>payments-disabled</c>, <c>no-paid-subscription</c>, <c>rate-limited</c> or
+    ///     <c>unavailable</c>. Never the account, nor a link.
+    /// </param>
+    public static void PortalSession(string outcome) =>
+        s_portalSessions.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 }
