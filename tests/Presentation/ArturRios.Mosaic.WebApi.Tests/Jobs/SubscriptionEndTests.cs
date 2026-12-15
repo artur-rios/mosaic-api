@@ -400,6 +400,9 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
     public async Task GivenAnAccountClosedWhileItsVaultWaitsForDeletion_WhenTheDeletionJobRuns_ThenThereIsNothingLeftToDelete()
     {
         // Arrange
+        // Heimdall's tokens are valid from the second they are signed in, on this computer's clock: the server's must
+        // not read them before that, or the closing's re-authentication finds its token not yet valid.
+        _clock.SetUtcNow(DateTimeOffset.UtcNow.AddSeconds(30));
         var server = Start();
         var email = $"ada.{Guid.NewGuid():N}@example.com";
         Fixture.Heimdall.AddPerson(email, Password, name: "Ada Lovelace");
