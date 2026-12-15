@@ -24,7 +24,8 @@ public static class MosaicMetrics
 
     private static readonly Counter<long> s_paddleNotifications = s_meter.CreateCounter<long>(
         "mosaic.paddle.notifications",
-        description: "Paddle notifications received, by outcome: applied, recorded (nothing to change), repeated, refused or unavailable.");
+        description: "Paddle notifications received, by outcome: applied, recorded (nothing to change), repeated, refused or "
+                     + "unavailable; and duplicate-subscription, a second paid subscription of an account whose own is live.");
 
     private static readonly Counter<long> s_jobRuns = s_meter.CreateCounter<long>(
         "mosaic.jobs.runs",
@@ -58,7 +59,10 @@ public static class MosaicMetrics
 
     public static void HubDisconnected() => s_hubConnections.Add(-1);
 
-    /// <param name="outcome"><c>recorded</c>, <c>repeated</c> or <c>refused</c>.</param>
+    /// <param name="outcome">
+    ///     <c>applied</c>, <c>recorded</c>, <c>repeated</c>, <c>refused</c>, <c>unavailable</c>, or
+    ///     <c>duplicate-subscription</c> beside one of them.
+    /// </param>
     public static void PaddleNotification(string outcome) =>
         s_paddleNotifications.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
