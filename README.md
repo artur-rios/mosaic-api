@@ -20,9 +20,10 @@ The requirements, use cases and operations of the whole product live in
 | `GET /healthcheck` | 8080 | Anyone | `{"status":…,"checks":{"database":…,"storage":…}}`: `200` when both answer, `503` when one does not |
 | `GET /api/about` | 8080 | Anyone | `{"version":"x.y.z"}` |
 | `GET /api/server` | 8080 | Anyone | Whether the server takes payments, and its plans or its limits (UC-71); see [Plans](#plans) |
-| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away, and `KeysChanged` when its keys are replaced. Browsers pass the token as `?access_token=` |
+| `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away, `KeysChanged` when its keys are replaced, and `SubscriptionChanged` when its subscription changes (see [Subscriptions](#subscriptions)). Browsers pass the token as `?access_token=` |
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
-| `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once; `404` when payments are off |
+| `GET /api/subscription` | 8080 | A full device | The account's subscription, scheduled change, first payment, vault deletion date and limits; see [Subscriptions](#subscriptions) |
+| `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
 | `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
 
@@ -76,6 +77,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` | No | `20` | How long one fetch through the calendar pass-through may take, its redirects and its body included: 1 to 120 |
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
+| `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` | No | `30` | How long an ended subscription's vault is kept before it is deleted, 1 to 3650 days; a full refund of the first payment ends the subscription and starts it (UC-75) |
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated: its own, and those of other servers' web versions that move a vault here or follow one moved here (UC-55) |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
@@ -83,14 +85,12 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
-Read by the use cases that need them, not yet by the server:
-`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` and `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` (the Operations &
-Infrastructure Document, §3).
+Read by the use case that needs it, not yet by the server: `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` (the
+Operations & Infrastructure Document, §3).
 
-**A hosted deployment with payments on refuses every upload until billing exists.** With payments on, the server
-stores uploads only for an account with an active subscription or a grant (FR-BL-02). Billing (M-09) has not come
-yet, so no account has one: every `PUT /api/items/{id}` is refused `402`, nothing syncs through that server, and the
-apps keep their changes on the device. Run a server that should sync now with payments off.
+**With payments on, an account syncs only with a subscription that accepts uploads** (FR-BL-02): active, past due
+while Paddle retries the payment, or cancelled until the end of the period paid, within its plan's limits. Otherwise
+`PUT /api/items/{id}` is refused `402`, and the apps keep their changes on the device.
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
 Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses and feeds.
@@ -125,6 +125,48 @@ Document's §4.9.1, kept in one catalog (`PlanCatalog` in the Domain project); s
 `MOSAIC_QUOTA_ITEM_BYTES`, `null` for no limit. The answer is the configuration's: it reads no database, never calls
 Paddle and never shows Paddle's price identifiers. Caches may keep it five minutes. Like `/api/about`, it is not rate
 limited.
+
+## Subscriptions
+
+With payments on, Paddle's notifications (`POST /api/paddle/notifications`, UC-75) keep each account's subscription.
+A notification is applied only when its `Paddle-Signature` verifies (HMAC-SHA256 of `ts:body` under
+`MOSAIC_PADDLE_NOTIFICATION_SECRET`, its timestamp within `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS`), and only once
+by its notification id: a repeat is answered `200` and changes nothing.
+
+- **The account** is the one the checkout named in Paddle's `custom_data` as `mosaic_account_id`, the account's public
+  identifier; Paddle copies it from the checkout to the transaction and the subscription. Without it, a notification
+  applies to the account that already holds its Paddle subscription. A notification for an account the server does
+  not know (or that closed) is recorded, changes nothing and is answered `200`.
+- **The plan and period** come from the subscription's price, matched against the six `MOSAIC_PADDLE_PRICE_*`. A price
+  the server does not know is recorded, changes nothing and logs a warning.
+- `subscription.created` and `.activated` make it active, with its plan, period, period end and Paddle's subscription
+  and customer; `.updated` follows Paddle's plan, period, status and period end; `.past_due` marks it past due
+  (uploads go on); a cancellation, scheduled or done, shows it `Cancelled` until the end of the period paid.
+  `transaction.completed` records the first payment (when, and which transaction) and whether the last one was made
+  with Pix, and makes a subscription whose `subscription.created` has yet to arrive active already.
+- **A full refund of the first payment**, approved within 14 days of it (`adjustment.created` or `.updated`), ends the
+  subscription at once and starts the vault's retention (`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`); the server then
+  asks Paddle to cancel the subscription at once (`POST /subscriptions/{id}/cancel`, `effective_from: immediately`).
+  If Paddle cannot be reached, the subscription stays marked and the daily `subscription-end` job asks again. Any
+  other refund changes nothing.
+- **Order**: Paddle does not deliver in order. A notification older than the last one applied (`occurred_at`) is
+  recorded and skipped, and the first payment's details are only ever filled in, never replaced.
+
+A change the apps show is told to every device of the account over the hub as `SubscriptionChanged`:
+
+```json
+{ "subscription": { "source": "Paddle", "plan": "SyncPlus", "period": "Monthly", "status": "Active", "active": true,
+  "currentPeriodEndsAt": "2027-01-15T12:00:00+00:00", "scheduledChange": null, "paysWithPix": false } }
+```
+
+`status` is `Active`, `PastDue`, `Cancelled` or `Ended`; `active` says whether uploads are accepted;
+`scheduledChange` is `{ plan, period, effectiveAt }` while a plan change waits for the end of the period.
+`GET /api/subscription` (a full device; `403` from an agent device; never cached) answers the same `subscription`
+(`null` without one) with `paymentsEnabled`, `firstPaidAt`, `vaultDeletesAt` and
+`limits: { storedBytes, quotaBytes, itemBytes }`. Neither shows any of Paddle's identifiers.
+
+Closing an account with a live Paddle subscription asks Paddle to cancel it at once first; Paddle unreachable makes
+the closure `503` with nothing deleted.
 
 ## Heimdall's Mosaic scope
 
@@ -182,10 +224,10 @@ answered with a subject-rights-only token, which Heimdall issues so the person c
 data-protection rights; erasing their Mosaic data is one of them, so the closure, and only the closure, reads it
 (`IHeimdallTokenReader.ReadSubjectRightsAsync`): genuine as a full token is (signature, lifetime, issuer), under the
 audience `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` plus `.subject-rights` exactly, with Heimdall's `subjectRightsOnly` mark and
-no other token's. It claims no scope, so its identity having this account is what admits it. Two steps of the closure wait on later use cases,
-each behind an interface whose registered implementation does nothing yet: cancelling the Paddle subscription
-(`ISubscriptionCanceller`, `NoSubscriptionCanceller`, until billing) and erasing the stored contents
-(`IAccountContentEraser`, `NoStoredContentEraser`, until sync stores items). The records go in one statement: every
+no other token's. It claims no scope, so its identity having this account is what admits it. Cancelling the Paddle subscription goes through
+`ISubscriptionCanceller`: `PaddleSubscriptionCanceller` with payments on, `NoSubscriptionCanceller` (nothing to cancel)
+without them. Erasing the stored contents waits on a later use case, behind `IAccountContentEraser`, whose registered
+`NoStoredContentEraser` does nothing yet. The records go in one statement: every
 table that belongs to an account cascades from its row, which a test of the model enforces for each table added.
 The live connections are closed from this server's memory (`SyncHubConnections`), which holds them all while the
 server runs as one instance.

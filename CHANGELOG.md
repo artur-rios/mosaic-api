@@ -262,9 +262,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   centavos; without payments, no plans and the server's `limits` from `MOSAIC_QUOTA_ACCOUNT_BYTES` and
   `MOSAIC_QUOTA_ITEM_BYTES` (`null` for no limit). The figures are one catalog in the server's code; Paddle is never
   called, and its price identifiers are never shown.
+- Applying Paddle's notifications (UC-75): with payments on, a verified notification is recorded once and applied to
+  the account named by `custom_data.mosaic_account_id`: `subscription.created`, `.activated`, `.updated`, `.past_due`
+  and `.canceled` keep its plan, period, status, period end and Paddle's subscription and customer, from the price's
+  `MOSAIC_PADDLE_PRICE_*`; `transaction.completed` records the first payment and Pix; a full refund of the first
+  payment within 14 days ends the subscription at once and has Paddle cancel it, retried by the daily
+  `subscription-end` job when Paddle is unreachable. Unknown accounts and prices, repeats and older notifications are
+  recorded and change nothing. Every device of the account is told `SubscriptionChanged`.
+- `GET /api/subscription` answers the account's subscription, scheduled change, first payment, vault deletion date and
+  limits to a full device.
+- `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` (default 30, 1 to 3650) sets how long an ended subscription's vault is
+  kept.
+- The migration `AddSubscriptions` adds the `subscription` table.
 
 ### Changed
 
+- With payments on, uploads are accepted while the account's subscription is active, past due, or cancelled with
+  its paid period running, within its plan's storage and item limits (FR-BL-02), instead of never;
+  `GET /api/accounts/me` names the plan and when it renews.
+- Closing an account with a live Paddle subscription now cancels it in Paddle at once first.
 - Removing a full device now records each content key the vault keeps as due with the vault key, and
   `keyReplacement.contentKeyIds` lists the keys due without a successor in every case; `retiringKeyIds` lists those
   with one that are not retired yet. Uploads, and opening an agent device's pairing, refuse a replaced key as unknown.
