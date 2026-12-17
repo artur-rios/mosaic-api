@@ -3,7 +3,7 @@
 The sync server of [Mosaic](https://git.techcraftsmen.net/artur-rios/mosaic-docs): it stores each account's
 end-to-end encrypted vault, relays accounts to [Heimdall](https://git.techcraftsmen.net/artur-rios/heimdall-api),
 pushes changes to the account's devices over SignalR, and, on the hosted service only, takes payments through
-Paddle Billing. It never sees a passphrase, an unwrapped key or plaintext.
+Moneta, by card, reached through `ArturRios.Billing.Moneta`. It never sees a passphrase, an unwrapped key or plaintext.
 
 The requirements, use cases and operations of the whole product live in
 [mosaic-docs](https://git.techcraftsmen.net/artur-rios/mosaic-docs); this repository's part is the server.
@@ -11,7 +11,7 @@ The requirements, use cases and operations of the whole product live in
 - .NET 10 and ASP.NET Core, layered as Domain, Application (Command, Query, Shared), Infrastructure (Data,
   Infrastructure) and Presentation (WebApi), on the `ArturRios.*` libraries.
 - PostgreSQL through EF Core, snake_case names; encrypted contents on a storage volume.
-- Device session tokens signed by the server; Heimdall for identities; Paddle for payments.
+- Device session tokens signed by the server; Heimdall for identities; Moneta for payments.
 
 ## Endpoints
 
@@ -22,17 +22,17 @@ The requirements, use cases and operations of the whole product live in
 | `GET /api/server` | 8080 | Anyone | Whether the server takes payments, and its plans or its limits (UC-71); see [Plans](#plans) |
 | `/hubs/sync` | 8080 | A device session | The SignalR hub; a connection joins its account's and its device's groups, and a full device's also its account's full devices' group, which is told `ItemsChanged`; every device of an account is told `VaultMoved` when its vault is moved away, `KeysChanged` when its keys are replaced, and `SubscriptionChanged` when its subscription changes (see [Subscriptions](#subscriptions)). Browsers pass the token as `?access_token=` |
 | `POST /api/calendar-feed` | 8080 | A full device | The web version's pass-through to a subscribed calendar (UC-43): `{ address }` answers the feed as `text/calendar`, or a refusal saying why in `data.reason`. See [The calendar pass-through](#the-calendar-pass-through) |
-| `GET /api/subscription` | 8080 | A full device | The account's subscription, scheduled change, first payment, vault deletion date and limits; see [Subscriptions](#subscriptions) |
-| `POST /api/subscription/checkout` | 8080 | A full device | Starts Paddle's checkout for `{ plan, period }` (UC-72); see [Subscribing](#subscribing) |
-| `POST /api/subscription/change/preview` | 8080 | A full device | When a change to `{ plan, period }` applies and what Paddle charges for it (UC-73); see [Changing the plan](#changing-the-plan) |
+| `GET /api/subscription` | 8080 | A full device | The account's subscription, scheduled change, vault deletion date and limits; see [Subscriptions](#subscriptions) |
+| `POST /api/subscription/checkout` | 8080 | A full device | Starts Moneta's hosted checkout for `{ plan, period }` (UC-72); see [Subscribing](#subscribing) |
+| `POST /api/subscription/change/preview` | 8080 | A full device | When a change to `{ plan, period }` applies and the new plan's price (UC-73); see [Changing the plan](#changing-the-plan) |
 | `POST /api/subscription/change` | 8080 | A full device | Changes the plan to `{ plan, period }`, at once or at the renewal (UC-73) |
 | `DELETE /api/subscription/change` | 8080 | A full device | Keeps the plan, clearing a scheduled change (UC-73 AF-04) |
-| `POST /api/subscription/portal` | 8080 | A full device | Links to Paddle's customer portal for the account's paid subscription (UC-74); see [Managing billing](#managing-billing) |
+| `POST /api/subscription/portal` | 8080 | A full device | A link into Moneta's customer area for the account's paid subscription (UC-74); see [Managing billing](#managing-billing) |
 | `POST /api/admin/grants` | 8080 | The Owner's full device | Grants the account an email names a plan, until a date or with no end (UC-77); see [Granting a plan](#granting-a-plan) |
 | `POST /api/admin/grants/removal` | 8080 | The Owner's full device | Removes the account's grant: it ends now (UC-77) |
-| `POST /api/paddle/notifications` | 8080 | Paddle | Paddle's notifications, verified by their `Paddle-Signature`, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
+| `POST /api/billing/events` | 8080 | Moneta | Moneta's events, verified by their Standard Webhooks signature, recorded once and applied to the account's subscription (UC-75); `404` when payments are off |
 | `GET /metrics` | 9464 | Prometheus | Prometheus text format |
-| `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Paddle's included, with their durations; Heimdall down is `Degraded` |
+| `GET /internal/health` | 9464 | Monitoring | Every check, Heimdall's and (with payments) Moneta's, `billing`, included, with their durations; Heimdall or Moneta down is `Degraded` |
 
 The metrics port is told apart by the connection's local port, never by a header, and is never published.
 Swagger UI is served at `/swagger` in the Local and Development environments.
@@ -63,33 +63,33 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_AUTH_ISSUER` / `MOSAIC_AUTH_AUDIENCE` | Yes | | The tokens' `iss` and `aud` |
 | `MOSAIC_AUTH_ACCESS_TOKEN_SECONDS` | No | `900` | 60 to 3600 |
 | `MOSAIC_AUTH_RENEWAL_TOKEN_DAYS` | No | `30` | 1 to 365 |
-| `MOSAIC_PAYMENTS_ENABLED` | No | `false` | `true` only on the hosted service; then every Paddle setting below is required |
-| `MOSAIC_PADDLE_ENVIRONMENT` | With payments | | `sandbox` or `production` |
-| `MOSAIC_PADDLE_API_KEY` | With payments | | Paddle API key (secret) |
-| `MOSAIC_PADDLE_NOTIFICATION_SECRET` | With payments | | The notification destination's secret key (secret) |
-| `MOSAIC_PADDLE_CLIENT_TOKEN` | With payments | | Public; answered in `GET /api/server`'s `checkout` for the web host's checkout page |
-| `MOSAIC_PADDLE_PRICE_<PLAN>_<PERIOD>` | With payments | | Six prices: `SYNC`, `SYNCPLUS`, `SYNCPRO` × `MONTHLY`, `YEARLY` |
-| `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS` | No | `5` | How old a notification's signed timestamp may be, 1 to 300 |
-| `MOSAIC_PADDLE_TEST_API_URL` | No | | **End-to-end tests only.** The `http` or `https` address of a fake Paddle API the server calls instead of Paddle's. Honoured only in the `E2E` environment; in any other the server refuses to start |
+| `MOSAIC_PAYMENTS_ENABLED` | No | `false` | `true` only on the hosted service; then every Moneta setting below marked "With payments" is required |
+| `MOSAIC_MONETA_BASE_URL` | With payments | | Moneta's address, `https` (or `http` on localhost), with no query or fragment; the server calls its `api/v1/` |
+| `MOSAIC_MONETA_API_KEY` | With payments | | Moneta's API key for Mosaic (secret) |
+| `MOSAIC_MONETA_WEBHOOK_SECRET` | With payments | | The webhook endpoint's signing secret, `whsec_` and its base64 key (secret) |
+| `MOSAIC_MONETA_PRICE_IDS` | With payments | | Moneta's price of each plan and period, `plan:monthlyPriceId:yearlyPriceId` comma-separated, one entry each for `sync`, `syncplus` and `syncpro` |
+| `MOSAIC_MONETA_SUCCESS_URL` / `MOSAIC_MONETA_CANCEL_URL` | With payments | | Where Moneta's hosted checkout returns to, paid or abandoned: the web version's pages |
+| `MOSAIC_MONETA_RETURN_URL` | No | | Where Moneta's customer area returns to |
+| `MOSAIC_MONETA_TEST_API_URL` | No | | **End-to-end tests only.** The `http` or `https` address of a fake Moneta the server calls instead of `MOSAIC_MONETA_BASE_URL`. Honoured only in the `E2E` environment; in any other it is ignored, with a warning at start-up |
 | `MOSAIC_QUOTA_ACCOUNT_BYTES` | No | | Every account's storage quota in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's quota applies |
 | `MOSAIC_QUOTA_ITEM_BYTES` | No | | The largest item a device may upload, in bytes, at least 1, on a server without payments; unset means no limit. Ignored with payments, where the plan's item limit applies |
 | `MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `60` | Anonymous endpoints, per address (IPv6 per /56) |
 | `MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `5` / `300` | Anonymous endpoints, per target (an email, a code); account closures, vault passphrase changes, device removals and the owner's grants, per account |
-| `MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Paddle's notification endpoint, per address |
+| `MOSAIC_RATE_LIMIT_BILLING_EVENTS_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Moneta's events endpoint, per address |
 | `MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Session renewals, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `10` / `60` | Session renewals, per device session, from any address |
 | `MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `120` / `60` | Pairing claims, per address (IPv6 per /56), apart from the sign-ins' budget |
 | `MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `60` | Pairing claims, per pairing, from any address |
 | `MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `60` / `3600` | Fetches through the calendar pass-through, per account, from any of its devices |
 | `MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Checkouts started, per account, from any of its devices |
-| `MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `30` / `3600` | Plan changes previewed, made, or undone in Paddle, per account, from any of its devices |
-| `MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Sessions of Paddle's customer portal, per account, from any of its devices |
+| `MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `30` / `3600` | Plan changes made or kept, per account, from any of its devices (previews spend none) |
+| `MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT` / `_WINDOW_SECONDS` | No | `20` / `3600` | Links into Moneta's customer area, per account, from any of its devices |
 | `MOSAIC_CALENDAR_FEED_MAX_BYTES` | No | `10485760` | The largest feed the calendar pass-through answers, after decompression: 1024 to 104857600 bytes (10 MiB by default, the installed apps' own bound) |
 | `MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS` | No | `20` | How long one fetch through the calendar pass-through may take, its redirects and its body included: 1 to 120 |
 | `MOSAIC_CALENDAR_FEED_TEST_HOSTS` | No | | **End-to-end tests only.** Host names the calendar pass-through reaches without checking their network, comma-separated. Honoured only in the `E2E` environment; in any other the server refuses to start |
 | `MOSAIC_PAIRING_LIFETIME_SECONDS` | No | `600` | How long a pairing's QR code and code work, 60 to 3600 |
 | `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` | No | `7` | How many days before a scheduled downgrade applies the devices are warned that the data no longer fits it, 1 to 60 (UC-73 AF-03) |
-| `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` | No | `30` | How long an ended subscription's vault is kept before it is deleted, 1 to 3650 days, from the end of the period paid or of the grant, or from a refund of the first payment (UC-75, UC-76) |
+| `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` | No | `30` | How long an ended subscription's vault is kept before it is deleted, 1 to 3650 days, from the end of the period paid or of the grant (UC-75, UC-76) |
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated: its own, and those of other servers' web versions that move a vault here or follow one moved here (UC-55) |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
@@ -98,13 +98,15 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |
 
 **With payments on, an account syncs only with a subscription that accepts uploads** (FR-BL-02): active, past due
-while Paddle retries the payment, or cancelled until the end of the period paid, within its plan's limits. Otherwise
-`PUT /api/items/{id}` is refused `402`, and the apps keep their changes on the device. When a subscription ends, the
+while Moneta retries the payment, or cancelled until Moneta ends it, within its plan's limits. Otherwise
+`PUT /api/items/{id}` is refused `402`, and the apps keep their changes on the device; a subscription Moneta suspended
+for a payment overdue (`Unpaid`) is refused with its own message, to pay it in the customer area. When a subscription ends, the
 server keeps the vault for `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` and then deletes it; see
 [Ending a subscription](#ending-a-subscription).
 
 Never logged: tokens, passwords, codes (pairing codes and secrets included), keys (sealed keys included), signatures, encrypted contents, request and response bodies of the
-Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses and feeds.
+Heimdall and Moneta clients, Moneta's event bodies and signature headers, Moneta's identifiers, and calendar addresses
+and feeds.
 
 ## Plans
 
@@ -113,88 +115,88 @@ Heimdall and Paddle clients, Paddle notification bodies, and calendar addresses 
 ```json
 {
   "paymentsEnabled": true,
-  "usdBeforeTax": true,
   "plans": [
     {
       "plan": "Sync",
       "storageBytes": 1073741824,
       "itemBytes": 52428800,
       "prices": [
-        { "period": "Monthly", "usdCents": 400, "brlCents": 1990 },
-        { "period": "Yearly", "usdCents": 4000, "brlCents": 19900 }
+        { "period": "Monthly", "amounts": [{ "currency": "BRL", "amount": 1990 }, { "currency": "USD", "amount": 400 }] },
+        { "period": "Yearly", "amounts": [{ "currency": "BRL", "amount": 19900 }, { "currency": "USD", "amount": 4000 }] }
       ]
     }
   ],
-  "limits": null,
-  "checkout": { "environment": "sandbox", "clientToken": "test_…" }
+  "limits": null
 }
 ```
 
-With payments on, `plans` lists `Sync`, `SyncPlus` and `SyncPro` with the figures of the System Requirements
-Document's §4.9.1, kept in one catalog (`PlanCatalog` in the Domain project); sizes count in powers of 1024 (1 GB is
-1024³ bytes), as the apps show them, and US prices are before tax, which Paddle adds where it is due. With payments off,
-`plans` is empty and `limits` gives `quotaBytes` and `itemBytes` from `MOSAIC_QUOTA_ACCOUNT_BYTES` and
-`MOSAIC_QUOTA_ITEM_BYTES`, `null` for no limit. The answer is the configuration's: it reads no database, never calls
-Paddle and never shows Paddle's price identifiers. Caches may keep it five minutes. Like `/api/about`, it is not rate
-limited. With payments on, `checkout` gives `MOSAIC_PADDLE_ENVIRONMENT` and `MOSAIC_PADDLE_CLIENT_TOKEN`, both public,
-for the web host's checkout page (see [Subscribing](#subscribing)); `null` with payments off.
+With payments on, `plans` lists `Sync`, `SyncPlus` and `SyncPro` with the sizes of the System Requirements Document's
+§4.9.1, kept in one catalog (`PlanCatalog` in the Domain project); sizes count in powers of 1024 (1 GB is 1024³
+bytes), as the apps show them. Their prices are Moneta's catalogue's (`GET products`), each price of
+`MOSAIC_MONETA_PRICE_IDS` in every currency Moneta sells it in, amounts in the currency's minor unit, currencies in
+alphabetical order. The server reads the catalogue at most once an hour and keeps it in memory; while Moneta cannot be
+read it serves the last prices it read, and before any, a plan's `prices` is empty (the apps then show the plan
+without a price). With payments off, `plans` is empty and `limits` gives `quotaBytes` and `itemBytes` from
+`MOSAIC_QUOTA_ACCOUNT_BYTES` and `MOSAIC_QUOTA_ITEM_BYTES`, `null` for no limit. The answer never shows Moneta's
+price identifiers. Caches may keep it five minutes. Like `/api/about`, it is not rate limited.
 
 ## Subscriptions
 
-With payments on, Paddle's notifications (`POST /api/paddle/notifications`, UC-75) keep each account's subscription.
-A notification is applied only when its `Paddle-Signature` verifies (HMAC-SHA256 of `ts:body` under
-`MOSAIC_PADDLE_NOTIFICATION_SECRET`, its timestamp within `MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS`), and only once
-by its notification id: a repeat is answered `200` and changes nothing.
+With payments on, Moneta's events (`POST /api/billing/events`, UC-75) keep each account's subscription. An event is
+taken up only when its Standard Webhooks signature verifies (`webhook-id`, `webhook-timestamp` and
+`webhook-signature`, an HMAC-SHA256 under `MOSAIC_MONETA_WEBHOOK_SECRET`, its timestamp within the package's tolerance
+of the server's clock), and only once by its event id: a repeat is answered `200` and changes nothing. A signature or timestamp that does not verify is
+`401`, a signed body that cannot be read `400`, a body over 1 MiB `413`, and an event that cannot be recorded now
+`503`, which Moneta sends again.
 
-- **The account** is the one the checkout named in Paddle's `custom_data` as `mosaic_account_id`, the account's public
-  identifier; Paddle copies it from the checkout to the transaction and the subscription. Without it, a notification
-  applies to the account that already holds its Paddle subscription. A notification for an account the server does
-  not know (or that closed) is recorded, changes nothing and is answered `200`.
-- **The plan and period** come from the subscription's price, matched against the six `MOSAIC_PADDLE_PRICE_*`. A price
-  the server does not know is recorded, changes nothing and logs a warning.
-- `subscription.created` and `.activated` make it active, with its plan, period, period end and Paddle's subscription
-  and customer; `.updated` follows Paddle's plan, period, status and period end; `.past_due` marks it past due
-  (uploads go on); a cancellation, scheduled or done, shows it `Cancelled` until the end of the period paid.
-  `transaction.completed` records the first payment (when, and which transaction) and whether the last one was made
-  with Pix, and makes a subscription whose `subscription.created` has yet to arrive active already.
-- **A full refund of the first payment**, approved within 14 days of it (`adjustment.created` or `.updated`), ends the
-  subscription at once and starts the vault's retention (`MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`); the server then
-  asks Paddle to cancel the subscription at once (`POST /subscriptions/{id}/cancel`, `effective_from: immediately`).
-  If Paddle cannot be reached, the subscription stays marked and the daily `subscription-end` job asks again. Any
-  other refund changes nothing.
-- **Order**: Paddle does not deliver in order. A notification older than the last one applied (`occurred_at`) is
-  recorded and skipped, and the first payment's details are only ever filled in, never replaced.
+- **The account** is the one the checkout named as its `reference`, the account's public identifier, which Moneta
+  hands back in the subscription's metadata with a proof made under the webhook secret; the server takes it only when
+  the proof verifies. Without it, an event applies to the account that already holds its Moneta subscription. An event
+  that matches no account here (another app's, one of no subscription, or one of an account that closed) is answered
+  `200`, not recorded, and changes nothing; `unknown-subscription` in `mosaic.billing.events` counts them.
+- **The plan and period** come from the subscription's price, matched against `MOSAIC_MONETA_PRICE_IDS`. A price the
+  server does not know is recorded, changes nothing and logs a warning.
+- **The state** follows Moneta's: `Active` (or a trial) makes it `Active`, with its plan, period, period end and
+  Moneta's subscription and customer; `PastDue` marks it past due, uploads going on while Moneta retries; `Suspended`
+  marks it `Unpaid`, uploads refused until the payment is made in the customer area, with no deletion date;
+  `cancelAtPeriodEnd` shows it `Cancelled`, still accepting uploads; `Canceled` ends it at the event's time (see
+  [Ending a subscription](#ending-a-subscription)).
+- **Order**: an event older than the last one applied (`createdAt`) is recorded and skipped. A save that collides with
+  another is tried again, three times at most.
 
 A change the apps show is told to every device of the account over the hub as `SubscriptionChanged`:
 
 ```json
-{ "subscription": { "source": "Paddle", "plan": "SyncPlus", "period": "Monthly", "status": "Active", "active": true,
-  "currentPeriodEndsAt": "2027-01-15T12:00:00+00:00", "scheduledChange": null, "paysWithPix": false } }
+{ "subscription": { "source": "Paid", "plan": "SyncPlus", "period": "Monthly", "status": "Active", "active": true,
+  "currentPeriodEndsAt": "2027-01-15T12:00:00+00:00", "scheduledChange": null } }
 ```
 
-`status` is `Active`, `PastDue`, `Cancelled` or `Ended`; `active` says whether uploads are accepted;
+`source` is `Paid` or `Grant`; `status` is `Active`, `PastDue`, `Unpaid`, `Cancelled` or `Ended`; `active` says
+whether uploads are accepted;
 `scheduledChange` is `{ plan, period, effectiveAt, excessBytes }` while a plan change waits for the renewal
 (see [Changing the plan](#changing-the-plan)).
 `GET /api/subscription` (a full device; `403` from an agent device; never cached) answers the same `subscription`
-(`null` without one) with `paymentsEnabled`, `firstPaidAt`, `vaultDeletesAt`, `vaultDeletedAt` and
-`limits: { storedBytes, quotaBytes, itemBytes }`. Neither shows any of Paddle's identifiers. A subscription past its
-end shows `Ended` from that instant, with the deletion date the daily job will set, before the job runs (see
+(`null` without one) with `paymentsEnabled`, `vaultDeletesAt`, `vaultDeletedAt` and
+`limits: { storedBytes, quotaBytes, itemBytes }`. Neither shows any of Moneta's identifiers. A grant past its end shows
+`Ended` from that instant, with the deletion date the daily job will set, before the job runs (see
 [Ending a subscription](#ending-a-subscription)).
 
-Closing an account with a live Paddle subscription asks Paddle to cancel it at once first; Paddle unreachable makes
-the closure `503` with nothing deleted.
+Closing an account with a live paid subscription asks Moneta to cancel it at once first (one Moneta answers it
+cancelled already counts); Moneta unreachable makes the closure `503` with nothing deleted.
 
 ## Ending a subscription
 
-A subscription ends (UC-76) when it is cancelled and its period paid is over, when a grant's end date passes, or when
-the first payment is refunded (UC-75). A past-due subscription is not ended by the server: it stays past due, accepting
-uploads, until Paddle cancels it, which then ends it as a cancellation. One rule decides "past its end", at the same
-instant, for what `GET /api/subscription` shows, for whether uploads are accepted, and for the daily jobs:
+A paid subscription ends (UC-76) when Moneta says so: its `Canceled` event ends it, at the end of the period for a
+cancellation made for it. A past-due or unpaid subscription is not ended by the server: it stays as it is until
+Moneta cancels it. A grant ends when its end date passes, by one rule that decides "past its end", at the same instant,
+for what `GET /api/subscription` shows, for whether uploads are accepted, and for the daily job.
 
-- **The daily `subscription-end` job** marks each subscription past its end `Ended` and sets the account's vault
-  deletion date: the end plus `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`, the date `vaultDeletesAt` showed already. A
-  renewal or a new subscription saved at the same moment wins, and the job leaves it. Every device is told
-  `SubscriptionChanged`. From then on uploads are refused `402`; the feed, the downloads and `GET /api/vault` stay
+- **The daily `subscription-end` job** marks each grant past its end `Ended`, and each paid subscription cancelled
+  for its period's end whose `Canceled` event has not arrived a day after that end, once Moneta answers that it ended
+  it (`GET subscriptions/{id}`; one Moneta says is still running is left, with a warning, and one Moneta cannot be
+  asked about now is asked on the next run). It sets the account's vault deletion date: the end plus
+  `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`. A renewal or a new subscription saved at the same moment wins, and the
+  job leaves it. Every device is told `SubscriptionChanged`. From then on uploads are refused `402`; the feed, the downloads and `GET /api/vault` stay
   served, so a device can move the vault elsewhere (UC-55), and subscribing again clears the date (AF-01).
 - **The daily `ended-vault-deletion` job** deletes, once the date has passed, the account's items with their
   revisions, its content keys (and with them every key sealed to its devices), its vault envelopes, sealed vault keys,
@@ -219,122 +221,97 @@ them their projects again from a full device (UC-60).
 ## Subscribing
 
 `POST /api/subscription/checkout` (a full device; never cached) starts a checkout for a plan (UC-72). Its body is
-`{ "plan": "SyncPlus", "period": "Monthly" }`, the names `GET /api/server` lists. The server asks Paddle for a
-transaction of the plan's price (`POST /transactions`) whose `custom_data` holds the account's public identifier as
-`mosaic_account_id`, and nothing else about the account, and answers:
+`{ "plan": "SyncPlus", "period": "Monthly" }`, the names `GET /api/server` lists. The server asks Moneta for a hosted
+checkout of the plan's price (`POST checkouts`, quantity 1, returning to `MOSAIC_MONETA_SUCCESS_URL` or
+`MOSAIC_MONETA_CANCEL_URL`) whose `reference` is the account's public identifier, proved in its metadata under the
+webhook secret, and nothing else about the account, and answers:
 
 ```json
-{ "transactionId": "txn_01hv8wptq8987qeep44cyrewp9", "checkoutUrl": "https://<web host>/checkout?_ptxn=txn_01hv8wptq8987qeep44cyrewp9" }
+{ "checkoutId": "chk_…", "checkoutUrl": "https://<moneta>/checkout/chk_…" }
 ```
 
-`checkoutUrl` is Paddle's, the account's default payment link with `_ptxn`; the app opens it, and the card or Pix is
-entered in Paddle's checkout alone. The subscription itself arrives later, by Paddle's notifications (see
-[Subscriptions](#subscriptions)). Refusals: `404` with payments off; `403` from an agent device; `400` for a plan or
-period the server does not sell (names are exact); `409` while the account's subscription is live (active, past due,
-or cancelled before its period ends) or a grant is (a live subscription changes its plan instead); `429` with
-`Retry-After` past `MOSAIC_RATE_LIMIT_CHECKOUT_*`; `503` when Paddle cannot be reached or refuses. A subscription
-that has ended may be subscribed again. `mosaic.billing.checkouts` counts the checkouts by outcome.
+The app opens `checkoutUrl`, and the card is entered in Moneta's checkout alone; Mosaic sells by card only. The
+subscription itself arrives later, by Moneta's events (see [Subscriptions](#subscriptions)). Refusals: `404` with
+payments off; `403` from an agent device; `400` for a plan or period the server does not sell (names are exact);
+`409` while the account's subscription is live (active, past due, or cancelled before Moneta ends it) or a grant is (a
+live subscription changes its plan instead), and `409` with its own message while it is unpaid (pay it in the
+customer area); `429` with `Retry-After` past `MOSAIC_RATE_LIMIT_CHECKOUT_*`; `503` when Moneta cannot be reached or
+refuses. A subscription that has ended may be subscribed again. `mosaic.billing.checkouts` counts the checkouts by
+outcome.
 
 Changing the plan of a live subscription is `POST /api/subscription/change` (see
 [Changing the plan](#changing-the-plan)).
 
-**Owner task.** In Paddle (Checkout › Checkout settings), set the **default payment link** to the web version's
-checkout page, `https://<web host>/checkout`, and, for the live environment, have that domain approved. The page
-opens Paddle's checkout with `GET /api/server`'s `checkout` values.
+Should two checkouts both be paid, the second Moneta subscription is not applied: the server logs a warning, with no
+identifier, and counts `duplicate-subscription` in `mosaic.billing.events`, so the Owner finds it in Moneta, cancels
+and refunds it there.
 
-Should two checkouts both be paid, the second Paddle subscription is not applied: the server logs a warning with
-both Paddle subscription identifiers and counts `duplicate-subscription` in `mosaic.paddle.notifications`, so the Owner
-cancels and refunds it in Paddle.
-
-The end-to-end tests run a fake Paddle API in a container: they start the server with `ASPNETCORE_ENVIRONMENT=E2E`
-and `MOSAIC_PADDLE_TEST_API_URL` naming it. The server honours the setting in that environment alone, refuses to start
-with it in any other, and logs a warning when it is in use.
+The end-to-end tests run a fake Moneta in a container: they start the server with `ASPNETCORE_ENVIRONMENT=E2E` and
+`MOSAIC_MONETA_TEST_API_URL` naming it, and the server sends Moneta's requests there instead. The setting is honoured
+in that environment alone; in any other it is ignored and the server warns of it at start-up, so the API key only
+ever goes to `MOSAIC_MONETA_BASE_URL`.
 
 ## Changing the plan
 
 A full device changes the plan of an active paid subscription (UC-73) with `{ "plan": "SyncPro", "period": "Yearly" }`,
 the names `GET /api/server` lists; `POST /api/subscription/change/preview` first says what the change would do, and
-`POST /api/subscription/change` makes it. Neither is cached.
+`POST /api/subscription/change` makes it. Neither is cached. Every change is asked of Moneta at once
+(`POST subscriptions/{id}/change` with the new price), and Moneta decides how it is paid.
 
-- **A change that makes nothing smaller applies at once** (a bigger plan, or monthly to yearly): Paddle is asked
-  (`PATCH /subscriptions/{id}`, `prorated_immediately`, `on_payment_failure: prevent_change`) to charge the difference
-  for the rest of the period, and keeps the change only if it is paid. The answer is `when: "Now"`; the plan itself
-  changes when Paddle's notification arrives (UC-75), as at checkout. A declined payment is `402` and changes nothing.
+- **A change that makes nothing smaller applies at once** (a bigger plan, or monthly to yearly): Moneta charges the
+  difference and keeps the change only if it is paid. The answer is `when: "Now"`; the plan itself changes when
+  Moneta's event arrives (UC-75), as at checkout.
 - **A change that makes anything smaller waits for the renewal** (a smaller plan, or yearly to monthly, even to a
-  bigger plan), and so does **any change paid with Pix**: Pix Automático authorizes one amount, so nothing can be
-  charged at once, and at the renewal Paddle asks the User to authorize the new amount with Pix; until they do, the
-  subscription shows as past due. The server keeps the change (`when: "Renewal"`, `effectiveAt`, and the subscription
-  with its `scheduledChange`), and the devices are told `SubscriptionChanged`. Paddle has no plan change at renewal,
-  so the daily `scheduled-change` job tells it within three days of the renewal: `PATCH /subscriptions/{id}` with the
-  new price and `do_not_bill`, and the renewal date kept when the period changes. A change scheduled that close to
-  the renewal is told at once, and is refused `409` (`renewal-in-progress`) if Paddle is renewing it already. Paddle's
-  notification of the new price before the renewal keeps the plan paid for; the renewal applies it. Should the
-  renewal still bill the old price, the change moves to the next renewal, with a warning in the log and
-  `renewal`/`missed` in `mosaic.billing.plan_changes`.
+  bigger plan): Moneta schedules it, and the server keeps a record of it (`when: "Renewal"`, `effectiveAt`, and the
+  subscription with its `scheduledChange`), and the devices are told `SubscriptionChanged`. Moneta's event of the
+  renewal applies it and clears the record; until then the plan paid for holds. Should the record not be saved, the
+  change is answered all the same, with a warning in the log: Moneta has scheduled it.
 - **A downgrade the data does not fit is refused** `409` (`data-too-large`) with `storedBytes`, `quotaBytes` and
   `excessBytes`, the least to delete first (AF-02). Should the data outgrow a scheduled downgrade,
   `scheduledChange.excessBytes` says how much to delete from `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` before the
   renewal, and the daily `downgrade-warning` job tells the devices `SubscriptionChanged` (AF-03); the smaller plan
   applies at the renewal anyway, and uploads are refused until the data fits.
-- **Keeping the plan** is `DELETE /api/subscription/change` (AF-04): a change Paddle was not told of is cleared; one
-  it was told of is undone in Paddle first (the current price again, `do_not_bill`), and Paddle's earlier
-  notification of the new price is then skipped as older. Nothing scheduled answers the same.
+- **Keeping the plan** is `DELETE /api/subscription/change` (AF-04): Moneta is asked for the current plan and period
+  again, and the record is cleared. Nothing scheduled answers the same, without asking Moneta.
 
-The preview answers:
+The preview answers the new plan's price from Moneta's catalogue (`null` before any was read), as `GET /api/server`
+lists it; what is charged at once, prorated, Moneta shows when it charges:
 
 ```json
 { "plan": "SyncPro", "period": "Monthly", "when": "Now", "effectiveAt": null,
-  "chargeNow": { "amountMinor": 467, "currency": "USD", "at": null },
-  "renewal": { "amountMinor": 1500, "currency": "USD", "at": "2027-01-15T12:00:00+00:00" }, "refusal": null }
+  "price": { "period": "Monthly", "amounts": [{ "currency": "BRL", "amount": 7490 }, { "currency": "USD", "amount": 1500 }] },
+  "refusal": null }
 ```
 
-Amounts are Paddle's, tax included, in the subscription's currency's lowest denomination; `chargeNow` is `null` when
-nothing is charged now. A refusal answers `data.refusal: { message, code, storedBytes, quotaBytes, excessBytes }`:
-`400` `plan-invalid` for a plan or period the server does not sell; `409` for `no-paid-subscription`, `grant`,
-`subscription-past-due`, `subscription-cancelled`, `change-scheduled` (keep the plan first), `plan-current`,
-`data-too-large` and `renewal-in-progress`; `402` `payment-declined`; `503` `paddle-unavailable` when Paddle cannot be
-reached or refuses. Also `404` with payments off, `403` from an agent device, and `429` with `Retry-After` past
-`MOSAIC_RATE_LIMIT_PLAN_CHANGE_*` (30 an hour), which every preview, change and undoing in Paddle spends.
+A refusal answers `data.refusal: { message, code, storedBytes, quotaBytes, excessBytes }`: `400` `plan-invalid` for a
+plan or period the server does not sell; `409` for `no-paid-subscription`, `grant`, `subscription-past-due`,
+`subscription-unpaid`, `subscription-cancelled`, `change-scheduled` (keep the plan first), `plan-current`,
+`data-too-large`, and `change-refused` when Moneta refuses the change; `503` `billing-unavailable` when Moneta cannot be
+reached. Also `404` with payments off, `403` from an agent device, and, for a change or keeping the plan, `429` with
+`Retry-After` past `MOSAIC_RATE_LIMIT_PLAN_CHANGE_*` (30 an hour); previews spend none.
 `mosaic.billing.plan_changes` counts them by operation and outcome.
-
-**Owner task.** Paddle's documentation does not say whether `do_not_bill` keeps `next_billed_at` when the billing
-period changes. Before taking payments, check it once in the sandbox: schedule a yearly to monthly change, let the
-`scheduled-change` job tell Paddle (or move the renewal within three days), and confirm in the subscription that the
-`items` show the monthly price, `next_billed_at` is still the yearly renewal, and nothing was billed.
 
 ## Managing billing
 
-`POST /api/subscription/portal` (a full device, no body; never cached) opens Paddle's customer portal for the
-account's paid subscription (UC-74), where the User updates the payment method, downloads invoices or cancels. The
-server asks Paddle for a portal session (`POST /customers/{customer_id}/portal-sessions` with
-`{ "subscription_ids": ["sub_…"] }`), sending Paddle's own identifiers of the customer and the subscription and
-nothing else, and answers its links:
+`POST /api/subscription/portal` (a full device, no body; never cached) opens Moneta's customer area for the
+account's paid subscription (UC-74), where the User updates the card, pays what is overdue, downloads invoices or
+cancels. The server asks Moneta for a session link (`POST customers/{id}/session-links`, returning to
+`MOSAIC_MONETA_RETURN_URL` when set), sending Moneta's own identifier of the customer and nothing else, and answers
+it:
 
 ```json
-{ "overview": "https://customer-portal.paddle.com/cpl_…?action=overview&token=pga_…",
-  "cancel": "https://customer-portal.paddle.com/cpl_…?action=cancel_subscription&subscription_id=sub_…&token=pga_…",
-  "updatePaymentMethod": "https://customer-portal.paddle.com/cpl_…?action=update_subscription_payment_method&subscription_id=sub_…&token=pga_…" }
+{ "url": "https://<moneta>/customer/session/…" }
 ```
 
-`cancel` and `updatePaymentMethod` are `null` when Paddle answered none for the subscription. Each link carries a token
-that lets its holder into the customer's portal until Paddle expires it: the server never logs or stores them, and
-the apps open them at once. A link is taken only when it is `https` on Paddle's portal hosts,
-`customer-portal.paddle.com` or `sandbox-customer-portal.paddle.com`, without credentials and at most 4096 characters;
-an overview on any other host is answered `503`, and the log names its host alone (*Paddle answered a customer portal
-link on an unexpected host …*). What the User does in the portal reaches the server as Paddle's notifications
-(UC-75): a cancellation there is scheduled by Paddle for the end of the period, and the subscription shows as
-`Cancelled`, still accepting uploads, until then (AF-01).
+The link lets its holder into the customer's area until Moneta expires it: the server never logs or stores it, and
+the apps open it at once. What the User does there reaches the server as Moneta's events (UC-75): a cancellation is
+for the end of the period, and the subscription shows as `Cancelled`, still accepting uploads, until Moneta ends it
+(AF-01).
 
-The subscription must be Paddle's and live: active, past due, or cancelled within the period paid. Refusals: `404`
+The subscription must be paid and live: active, past due, unpaid, or cancelled before Moneta ends it. Refusals: `404`
 with payments off; `403` from an agent device; `409` without a paid subscription to manage (none, a grant, or one that
-ended); `429` with `Retry-After` past `MOSAIC_RATE_LIMIT_PORTAL_*` (20 an hour); `503` when Paddle cannot be reached,
-refuses, or answers no usable overview. `mosaic.billing.portal_sessions` counts them by outcome.
-
-**Owner task.** Paddle's documentation shows only the live portal's host, `customer-portal.paddle.com`; the sandbox's,
-`sandbox-customer-portal.paddle.com`, is inferred from Paddle's other sandbox hosts. Before the hosted service opens,
-open the customer portal once from the app against the sandbox, and confirm the host of the link it opens. Should
-Paddle use another, the server answers `503` and logs that host, and the hosts above change with it (here, and in the
-apps' opener).
+ended); `429` with `Retry-After` past `MOSAIC_RATE_LIMIT_PORTAL_*` (20 an hour); `503` when Moneta cannot be reached or
+refuses. `mosaic.billing.portal_sessions` counts them by outcome.
 
 ## Granting a plan
 
@@ -353,9 +330,7 @@ own reset page, not the web version's, and the answer says so.
 `SyncPro`, and `endsAt` a future instant, or none for a grant with no end. The account is the one that keeps the email
 (the copy taken at its last sign-in, compared ignoring case). It then has the plan as an active `Grant` subscription
 that accepts uploads, its vault deletion date is cleared, and its devices are told `SubscriptionChanged`. A grant
-replaces a grant's plan and end, and takes the place of a paid subscription that ended (one Paddle has yet to confirm
-it stopped billing is cancelled in Paddle first; `503` `paddle-unavailable` when Paddle cannot be reached, and nothing
-is granted). The answer is the subscription as the devices see it, and `replaced`: `None`, `Grant` or `Subscription`.
+replaces a grant's plan and end, and takes the place of a paid subscription that ended. The answer is the subscription as the devices see it, and `replaced`: `None`, `Grant` or `Subscription`.
 
 **Removing.** `POST /api/admin/grants/removal` takes `{ email, password }` and ends the account's grant now, the one
 way any subscription ends ([Ending a subscription](#ending-a-subscription)): uploads stop, the answer has
@@ -376,12 +351,11 @@ on top.
 (`agent-device-refused`), for a wrong password or code (`credentials-wrong`, `code-wrong`, `challenge-expired`; never
 `401`, which would read as the device's session ending), and for a caller who is not the owner (`not-owner`); `404`
 with payments off, or for an email no account keeps (`account-not-found`, and nothing more); `409` while the account
-pays through Paddle, active, past due or cancelled within its period (`paid-subscription-live`: it must be cancelled
-first), when two accounts keep the email (`email-ambiguous`), and for a removal without a grant (`no-grant`); `429`
+pays through Moneta, active, past due, unpaid or cancelled before Moneta ends it (`paid-subscription-live`: it must be
+cancelled and ended first), when two accounts keep the email (`email-ambiguous`), and for a removal without a grant (`no-grant`); `429`
 with `Retry-After`; `503` when Heimdall cannot be reached (`grant-unavailable`). The log says what was granted, until
 a date or with no end, and what it replaced, never to whom; `mosaic.billing.grants` counts grants and removals by
-outcome. A Paddle notification of the paid subscription a grant replaced, telling of its cancellation afterwards,
-leaves the grant as it is.
+outcome. A Moneta event of the paid subscription a grant replaced, arriving afterwards, leaves the grant as it is.
 
 ## Heimdall's Mosaic scope
 
@@ -439,8 +413,8 @@ answered with a subject-rights-only token, which Heimdall issues so the person c
 data-protection rights; erasing their Mosaic data is one of them, so the closure, and only the closure, reads it
 (`IHeimdallTokenReader.ReadSubjectRightsAsync`): genuine as a full token is (signature, lifetime, issuer), under the
 audience `MOSAIC_HEIMDALL_TOKEN_AUDIENCE` plus `.subject-rights` exactly, with Heimdall's `subjectRightsOnly` mark and
-no other token's. It claims no scope, so its identity having this account is what admits it. Cancelling the Paddle subscription goes through
-`ISubscriptionCanceller`: `PaddleSubscriptionCanceller` with payments on, `NoSubscriptionCanceller` (nothing to cancel)
+no other token's. It claims no scope, so its identity having this account is what admits it. Cancelling the paid subscription goes through
+`ISubscriptionCanceller`: `BillingSubscriptionCanceller` with payments on, `NoSubscriptionCanceller` (nothing to cancel)
 without them. Erasing the stored contents waits on a later use case, behind `IAccountContentEraser`, whose registered
 `NoStoredContentEraser` does nothing yet. The records go in one statement: every
 table that belongs to an account cascades from its row, which a test of the model enforces for each table added.
