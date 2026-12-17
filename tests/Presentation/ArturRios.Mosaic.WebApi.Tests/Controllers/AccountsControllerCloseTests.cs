@@ -2,10 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Mosaic.Data.Configuration;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
-using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Security;
@@ -552,8 +552,8 @@ public class AccountsControllerCloseTests(FunctionalFixture fixture) : Functiona
         Assert.Equal(HttpStatusCode.OK, await ReadAccountAsync(server, device.AccessToken));
     }
 
-    /// <summary>A server that takes payments, whose Paddle API is <paramref name="paddle" />: the real canceller asks it.</summary>
-    private WebApiHost<Program> StartWithPaddle(StubHandler paddle)
+    /// <summary>A server that takes payments, whose Moneta is <paramref name="moneta" />: the real canceller asks it.</summary>
+    private WebApiHost<Program> StartWithMoneta(FakeMoneta moneta)
     {
         foreach (var (name, value) in FunctionalFixture.PaymentsOn())
         {
@@ -564,63 +564,88 @@ public class AccountsControllerCloseTests(FunctionalFixture fixture) : Functiona
         {
             options.LoggerProviders.Add(_logs);
             options.ConfigureServices = services =>
-                services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                    .ConfigurePrimaryHttpMessageHandler(() => paddle);
+                services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => moneta);
         });
     }
 
-    /// <summary>Gives the account a live Paddle subscription, as Paddle's notifications would have (UC-75).</summary>
+    /// <summary>Gives the account a live paid subscription, as Moneta's events would have (UC-75).</summary>
     private static async Task<string> SubscribeAsync(WebApiHost<Program> server, Guid accountId)
     {
-        var paddleSubscriptionId = $"sub_{Guid.NewGuid():N}";
+        var subscriptionId = $"sub_{Guid.NewGuid():N}";
         await using var scope = server.Services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var account = await database.Accounts.SingleAsync(x => x.PublicId == accountId, Token);
         database.Subscriptions.Add(new Subscription
         {
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.SyncPlus,
             Period = BillingPeriod.Monthly,
             Status = SubscriptionStatus.Active,
-            PaddleSubscriptionId = paddleSubscriptionId,
+            ProviderSubscriptionId = subscriptionId,
             CurrentPeriodEndsAt = DateTimeOffset.UtcNow.AddDays(20),
             UpdatedAt = DateTimeOffset.UtcNow
         });
         await database.SaveChangesAsync(Token);
 
-        return paddleSubscriptionId;
+        return subscriptionId;
     }
 
     [FunctionalFact]
-    public async Task GivenALivePaddleSubscription_WhenTheAccountIsClosed_ThenPaddleCancelsItAtOnceAndTheAccountIsGone()
+    public async Task GivenALivePaidSubscription_WhenTheAccountIsClosed_ThenMonetaCancelsItAtOnceAndTheAccountIsGone()
     {
         // Arrange
-        var paddle = new StubHandler(HttpStatusCode.OK, """{"data":{"status":"canceled"}}""");
-        var server = StartWithPaddle(paddle);
+        var moneta = new FakeMoneta();
+        var server = StartWithMoneta(moneta);
         var email = NewEmail();
         Heimdall.AddPerson(email, Password);
         var device = await SignInAsync(server, email);
-        var paddleSubscriptionId = await SubscribeAsync(server, device.AccountId);
+        var subscriptionId = await SubscribeAsync(server, device.AccountId);
 
         // Act
         var answer = await CloseAsync(server, device.AccessToken, new { password = Password });
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, answer.Status);
-        Assert.Equal([$"POST /subscriptions/{paddleSubscriptionId}/cancel"], paddle.Calls);
+        var (call, body) = Assert.Single(moneta.Sent);
+        Assert.Equal($"POST /subscriptions/{subscriptionId}/cancel", call);
+        Assert.Equal("Immediately", JsonDocument.Parse(body!).RootElement.GetProperty("timing").GetString());
         Assert.Equal((0, 0, 0), await RowsOfAsync(server, device.AccountId));
         Assert.Equal(0, await QueryDatabaseAsync(server, database =>
-            database.Subscriptions.CountAsync(x => x.PaddleSubscriptionId == paddleSubscriptionId, Token)));
-        NothingSecretWasLogged(paddleSubscriptionId);
+            database.Subscriptions.CountAsync(x => x.ProviderSubscriptionId == subscriptionId, Token)));
+        NothingSecretWasLogged(subscriptionId);
     }
 
     [FunctionalFact]
-    public async Task GivenPaddleUnavailable_WhenAnAccountWithASubscriptionIsClosed_ThenItIs503AndNothingIsDeleted()
+    public async Task GivenMonetaRefusingASubscriptionItCancelledAlready_WhenTheAccountIsClosed_ThenItIsClosed()
     {
         // Arrange
-        var paddle = new StubHandler(HttpStatusCode.ServiceUnavailable);
-        var server = StartWithPaddle(paddle);
+        var moneta = new FakeMoneta();
+        moneta.Refuse(FakeMoneta.Cancel, "subscription-canceled");
+        var server = StartWithMoneta(moneta);
+        var email = NewEmail();
+        Heimdall.AddPerson(email, Password);
+        var device = await SignInAsync(server, email);
+        var subscriptionId = await SubscribeAsync(server, device.AccountId);
+
+        // Act
+        var answer = await CloseAsync(server, device.AccessToken, new { password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, answer.Status);
+        Assert.Equal([$"POST /subscriptions/{subscriptionId}/cancel", $"GET /subscriptions/{subscriptionId}"],
+            moneta.Calls);
+        Assert.Equal((0, 0, 0), await RowsOfAsync(server, device.AccountId));
+    }
+
+    [FunctionalFact]
+    public async Task GivenMonetaUnavailable_WhenAnAccountWithASubscriptionIsClosed_ThenItIs503AndNothingIsDeleted()
+    {
+        // Arrange
+        var moneta = new FakeMoneta();
+        moneta.Unavailable(FakeMoneta.Cancel);
+        var server = StartWithMoneta(moneta);
         var email = NewEmail();
         Heimdall.AddPerson(email, Password);
         var device = await SignInAsync(server, email);
@@ -632,7 +657,7 @@ public class AccountsControllerCloseTests(FunctionalFixture fixture) : Functiona
         // Assert
         IsRefusedWith(HttpStatusCode.ServiceUnavailable, AccountMessages.CloseUnavailable, answer);
         Assert.Equal((1, 1, 1), await RowsOfAsync(server, device.AccountId));
-        Assert.Equal(1, paddle.Requests);
+        Assert.Single(moneta.Calls);
     }
 
     [FunctionalFact]

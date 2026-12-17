@@ -10,16 +10,10 @@ public enum GrantOutcome
     Granted,
 
     /// <summary>
-    ///     The account pays for a plan through Paddle that still accepts uploads: active, past due, or cancelled within
-    ///     the period paid (AF-03). Nothing changed.
+    ///     The account pays for a plan the provider may still bill: active, past due, cancelled until the provider ends
+    ///     it, or unpaid (AF-03). Nothing changed.
     /// </summary>
-    PaidSubscriptionLive,
-
-    /// <summary>
-    ///     The account's paid subscription ended, and Paddle has yet to confirm it stopped billing it (UC-75): replacing
-    ///     it now would drop the daily retry. Nothing changed; the caller asks Paddle first.
-    /// </summary>
-    PaddleCancelPending
+    PaidSubscriptionLive
 }
 
 /// <summary>What a grant took the place of.</summary>
@@ -31,7 +25,7 @@ public enum GrantReplacement
     /// <summary>A grant: its plan and end are replaced.</summary>
     Grant,
 
-    /// <summary>A paid subscription that no longer accepts uploads.</summary>
+    /// <summary>A paid subscription that ended.</summary>
     Subscription
 }
 
@@ -65,24 +59,19 @@ public static class SubscriptionGrants
     ///     <paramref name="plan" /> until <paramref name="endsAt" />, or with no end, at <paramref name="now" />.
     /// </summary>
     /// <remarks>
-    ///     A grant replaces the plan and end of a grant, and takes the place of a paid subscription that no longer accepts
-    ///     uploads, on the same row: the account holds one subscription. It is refused while a paid subscription still
-    ///     accepts uploads (AF-03), and while Paddle has yet to confirm it stopped billing an ended one. Like a new
-    ///     subscription, it clears the vault's deletion date (UC-76 AF-01).
+    ///     A grant replaces the plan and end of a grant, and takes the place of a paid subscription that ended, on the same
+    ///     row: the account holds one subscription. It is refused while a paid subscription is live
+    ///     (<see cref="Subscription.IsLivePaid" />, AF-03). Like a new subscription, it clears the vault's deletion date
+    ///     (UC-76 AF-01).
     /// </remarks>
     public static GrantResult Grant(Account account, Subscription? current, Plan plan, DateTimeOffset? endsAt,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(account);
 
-        if (current is { Source: SubscriptionSource.Paddle } && current.AcceptsUploads(now))
+        if (current is not null && current.IsLivePaid(now))
         {
             return new GrantResult(GrantOutcome.PaidSubscriptionLive, current, false, GrantReplacement.None);
-        }
-
-        if (current is { PaddleCancelPending: true })
-        {
-            return new GrantResult(GrantOutcome.PaddleCancelPending, current, false, GrantReplacement.None);
         }
 
         var replaced = current switch
@@ -99,14 +88,9 @@ public static class SubscriptionGrants
         subscription.Period = null;
         subscription.Status = SubscriptionStatus.Active;
         subscription.CurrentPeriodEndsAt = endsAt;
-        subscription.PaysWithPix = false;
-        subscription.PaddleSubscriptionId = null;
-        subscription.PaddleCustomerId = null;
-        subscription.FirstPaidAt = null;
-        subscription.FirstTransactionId = null;
+        subscription.ProviderSubscriptionId = null;
+        subscription.ProviderCustomerId = null;
         subscription.LastEventAt = null;
-        subscription.LastPaymentAt = null;
-        subscription.PaddleCancelPending = false;
         subscription.ClearSchedule();
         subscription.UpdatedAt = now;
         account.VaultDeletesAt = null;

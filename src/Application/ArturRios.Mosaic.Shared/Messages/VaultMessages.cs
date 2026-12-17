@@ -28,6 +28,8 @@ public static class VaultMessages
     public const string VaultKeyVersionInvalid = "The vault key's version is a whole number from 1.";
     public const string SubscriptionRequiredToUpload =
         "Uploading the vault again needs an active subscription. Subscribe first.";
+    public const string PaymentOverdueToUpload =
+        "A payment of the subscription is overdue: pay it in the customer area before uploading the vault again.";
 
     // UC-10: unlocking the vault on a device (FR-VK-07, FR-VK-15).
     public const string VaultRead = "Here are the vault's envelopes.";

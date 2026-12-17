@@ -51,16 +51,14 @@ public class GetSubscriptionQueryHandlerTests
         {
             Account = account,
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.SyncPro,
             Period = BillingPeriod.Yearly,
             Status = SubscriptionStatus.Active,
-            PaysWithPix = true,
             CurrentPeriodEndsAt = s_now.AddDays(100),
             ScheduledPlan = Plan.SyncPlus,
             ScheduledPeriod = BillingPeriod.Monthly,
-            FirstPaidAt = s_now.AddDays(-265),
-            PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny"
+            ProviderSubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1"
         }, Token);
 
         // Act
@@ -73,17 +71,15 @@ public class GetSubscriptionQueryHandlerTests
         var read = output.Data!;
         Assert.True(read.PaymentsEnabled);
         var subscription = read.Subscription!;
-        Assert.Equal("Paddle", subscription.Source);
+        Assert.Equal("Paid", subscription.Source);
         Assert.Equal("SyncPro", subscription.Plan);
         Assert.Equal("Yearly", subscription.Period);
         Assert.Equal("Active", subscription.Status);
         Assert.True(subscription.Active);
-        Assert.True(subscription.PaysWithPix);
         Assert.Equal(s_now.AddDays(100), subscription.CurrentPeriodEndsAt);
         Assert.Equal("SyncPlus", subscription.ScheduledChange!.Plan);
         Assert.Equal("Monthly", subscription.ScheduledChange.Period);
         Assert.Equal(s_now.AddDays(100), subscription.ScheduledChange.EffectiveAt);
-        Assert.Equal(s_now.AddDays(-265), read.FirstPaidAt);
         Assert.Null(read.VaultDeletesAt);
         Assert.Equal(4096, read.Limits.StoredBytes);
         Assert.Equal(10000, read.Limits.QuotaBytes);
@@ -107,6 +103,32 @@ public class GetSubscriptionQueryHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenASubscriptionSuspendedForAPaymentOverdue_WhenItIsRead_ThenItShowsUnpaidWithNoDeletionDate()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        await _subscriptions.CreateAsync(new Subscription
+        {
+            Account = account,
+            AccountId = account.Id,
+            Source = SubscriptionSource.Paid,
+            Plan = Plan.Sync,
+            Period = BillingPeriod.Monthly,
+            Status = SubscriptionStatus.Unpaid,
+            CurrentPeriodEndsAt = s_now.AddDays(-9)
+        }, Token);
+
+        // Act
+        var output = await Handler(new UploadAllowance(false, true, null, null, PaymentOverdue: true))
+            .HandleAsync(Query(account), Token);
+
+        // Assert
+        Assert.Equal("Unpaid", output.Data!.Subscription!.Status);
+        Assert.False(output.Data.Subscription.Active);
+        Assert.Null(output.Data.VaultDeletesAt);
+    }
+
+    [UnitFact]
     public async Task GivenAnEndedSubscription_WhenItIsRead_ThenItShowsEndedAndTheVaultsDeletionDate()
     {
         // Arrange
@@ -116,7 +138,7 @@ public class GetSubscriptionQueryHandlerTests
         {
             Account = account,
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.Sync,
             Period = BillingPeriod.Monthly,
             Status = SubscriptionStatus.Ended,
@@ -175,7 +197,7 @@ public class GetSubscriptionQueryHandlerTests
     }
 
     [UnitFact]
-    public async Task GivenACancelledSubscriptionPastItsPeriodNotYetMarkedEnded_WhenItIsRead_ThenItShowsEndedWithTheDateTheJobWillSet()
+    public async Task GivenAGrantPastItsEndNotYetMarkedEnded_WhenItIsRead_ThenItShowsEndedWithTheDateTheJobWillSet()
     {
         // Arrange
         var account = await AccountAsync();
@@ -183,12 +205,10 @@ public class GetSubscriptionQueryHandlerTests
         {
             Account = account,
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Grant,
             Plan = Plan.Sync,
-            Period = BillingPeriod.Monthly,
-            Status = SubscriptionStatus.Cancelled,
-            CurrentPeriodEndsAt = s_now.AddHours(-3),
-            PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny"
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodEndsAt = s_now.AddHours(-3)
         }, Token);
 
         // Act
@@ -204,6 +224,32 @@ public class GetSubscriptionQueryHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenACancelledPaidSubscriptionPastItsPeriod_WhenItIsRead_ThenItShowsCancelledUntilTheProviderEndsIt()
+    {
+        // Arrange
+        var account = await AccountAsync();
+        await _subscriptions.CreateAsync(new Subscription
+        {
+            Account = account,
+            AccountId = account.Id,
+            Source = SubscriptionSource.Paid,
+            Plan = Plan.Sync,
+            Period = BillingPeriod.Monthly,
+            Status = SubscriptionStatus.Cancelled,
+            CurrentPeriodEndsAt = s_now.AddHours(-3),
+            ProviderSubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1"
+        }, Token);
+
+        // Act
+        var output = await Handler(new UploadAllowance(true, true, null, null)).HandleAsync(Query(account), Token);
+
+        // Assert
+        Assert.Equal("Cancelled", output.Data!.Subscription!.Status);
+        Assert.True(output.Data.Subscription.Active);
+        Assert.Null(output.Data.VaultDeletesAt);
+    }
+
+    [UnitFact]
     public async Task GivenAnAccountWhoseVaultWasDeleted_WhenItReadsItsSubscription_ThenItGetsWhenItWasDeleted()
     {
         // Arrange
@@ -213,12 +259,12 @@ public class GetSubscriptionQueryHandlerTests
         {
             Account = account,
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.Sync,
             Period = BillingPeriod.Monthly,
             Status = SubscriptionStatus.Ended,
             CurrentPeriodEndsAt = s_now.AddDays(-32),
-            PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny"
+            ProviderSubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1"
         }, Token);
 
         // Act

@@ -52,11 +52,11 @@ public class EndedVaultDeleterTests
         {
             Account = account,
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.Sync,
             Period = BillingPeriod.Monthly,
             Status = status,
-            PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny",
+            ProviderSubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1",
             CurrentPeriodEndsAt = status == SubscriptionStatus.Active ? s_now.AddDays(30) : s_now.AddDays(-30)
         };
         await _subscriptions.CreateAsync(subscription, Token);

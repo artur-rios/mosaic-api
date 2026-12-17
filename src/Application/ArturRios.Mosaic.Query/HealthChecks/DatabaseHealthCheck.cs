@@ -9,7 +9,7 @@ namespace ArturRios.Mosaic.Query.HealthChecks;
 ///     Whether the database answers: a minimal read through the repository abstraction. Required: the server
 ///     cannot work without it.
 /// </summary>
-public class DatabaseHealthCheck(IAsyncReadOnlyRepository<PaddleNotification, long> reader) : IServiceHealthCheck
+public class DatabaseHealthCheck(IAsyncReadOnlyRepository<BillingEvent, long> reader) : IServiceHealthCheck
 {
     public string Name => "database";
 

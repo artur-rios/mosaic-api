@@ -1,13 +1,15 @@
 using System.Net;
 using System.Net.Http.Headers;
+using ArturRios.Billing;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Jwt;
 using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Scheduling;
+using ArturRios.Mosaic.Infrastructure.Billing;
 using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
-using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.RateLimiting;
 using ArturRios.Mosaic.Infrastructure.Security;
 using ArturRios.Mosaic.Infrastructure.Storage;
@@ -17,7 +19,6 @@ using ArturRios.Mosaic.Shared.Calendar;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Mosaic.Shared.Storage;
@@ -32,12 +33,9 @@ public static class InfrastructureServiceCollectionExtensions
     /// <summary>The name of the <see cref="HttpClient" /> that reaches Heimdall.</summary>
     public const string HeimdallClientName = "heimdall";
 
-    /// <summary>The name of the <see cref="HttpClient" /> that reaches Paddle.</summary>
-    public const string PaddleClientName = "paddle";
-
     /// <summary>
-    ///     Registers what the server reaches outside itself: the storage volume, Heimdall, Paddle (with payments
-    ///     on), the calendar providers, the device sessions' tokens, the per-target rate limiter and the daily jobs, from
+    ///     Registers what the server reaches outside itself: the storage volume, Heimdall, the payment provider (with
+    ///     payments on), the calendar providers, the device sessions' tokens, the per-target rate limiter and the daily jobs, from
     ///     settings that
     ///     <see cref="ServerSettings.EnsureValid" /> has passed.
     /// </summary>
@@ -115,48 +113,35 @@ public static class InfrastructureServiceCollectionExtensions
     private static void AddPayments(this IServiceCollection services, PaymentsOptions payments)
     {
         services.AddSingleton(payments);
-        services.AddSingleton<IPaddleSignatureVerifier, PaddleSignatureVerifier>();
-        // A scheduled change of plan (UC-73) reaches Paddle through its client; without payments there is none to tell.
-        services.AddScoped<IScheduledChangeNotice, PaddleScheduledChangeNotice>();
 
-        if (payments.Paddle is not { } paddle)
+        if (payments.Moneta is not { } moneta)
         {
-            // Without payments no account has a subscription: uploads are held to the configured limits, and a closure
-            // has nothing to cancel.
+            // Without payments no account has a subscription: uploads are held to the configured limits, a closure has
+            // nothing to cancel, nothing is sold, and the provider is never called.
             services.AddSingleton<IUploadAllowance, ConfiguredUploadAllowance>();
             services.AddSingleton<ISubscriptionCanceller, NoSubscriptionCanceller>();
-            services.AddSingleton<IPaddleClient, NoPaddleClient>();
-            services.AddSingleton(PaddlePrices.None);
-            services.AddSingleton(PaddleCheckoutSettings.None);
+            services.AddSingleton<IPlanPrices, NoPlanPrices>();
+            services.AddNullBilling();
 
             return;
         }
 
-        services.AddSingleton(paddle);
-        // The checkout page's public values (UC-72): Paddle's environment and the client-side token.
-        services.AddSingleton(new PaddleCheckoutSettings(
-            paddle.Environment == PaddleEnvironment.Production
-                ? PaddleCheckoutSettings.Production
-                : PaddleCheckoutSettings.Sandbox,
-            paddle.ClientToken));
-        services.AddSingleton(new PaddlePrices(paddle.Prices.ToDictionary(price => price.Value,
-            price => new PlanChoice(price.Key.Plan, price.Key.Period))));
-
-        // With payments, the account's subscription decides its uploads and limits (FR-BL-02), and Paddle is asked to
-        // cancel a subscription the server ends or whose account closes.
+        // With payments, the account's subscription decides its uploads and limits (FR-BL-02), the provider is asked to
+        // cancel a subscription whose account closes, and its prices are read through a cache.
         services.AddScoped<IUploadAllowance, SubscriptionUploadAllowance>();
-        services.AddScoped<ISubscriptionCanceller, PaddleSubscriptionCanceller>();
+        services.AddScoped<ISubscriptionCanceller, BillingSubscriptionCanceller>();
+        services.AddSingleton<IPlanPrices, CachedPlanPrices>();
+        services.AddMonetaBilling(moneta, PaymentsOptions.Registration);
 
-        services.AddHttpClient<IPaddleClient, PaddleClient>(PaddleClientName, client =>
-            {
-                client.BaseAddress = paddle.ApiBaseUrl;
-                client.Timeout = PaddleClient.Timeout;
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", paddle.ApiKey);
-            })
-            .ConfigurePrimaryHttpMessageHandler(CreateHandler)
-            .RemoveAllLoggers();
+        var client = services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(CreateHandler);
 
-        services.AddScoped<IServiceHealthCheck, PaddleHealthCheck>();
+        if (payments.TestApiUrl is { } testApi)
+        {
+            client.AddHttpMessageHandler(() => new MonetaTestApiHandler(testApi));
+        }
+
+        services.AddScoped<IServiceHealthCheck, BillingHealthCheck>();
     }
 
     /// <summary>
@@ -207,7 +192,6 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<IDailyJob, TrashPurgeJob>();
         services.AddScoped<IDailyJob, SubscriptionEndJob>();
-        services.AddScoped<IDailyJob, ScheduledChangeJob>();
         services.AddScoped<IDailyJob, DowngradeWarningJob>();
         services.AddScoped<IDailyJob, EndedVaultDeletionJob>();
 

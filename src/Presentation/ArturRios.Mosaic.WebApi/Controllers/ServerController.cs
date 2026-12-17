@@ -15,8 +15,8 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 /// </summary>
 /// <remarks>
 ///     Anyone may read it (System Requirements Document §7). It is not rate limited, like <c>/api/about</c>: the answer is
-///     the server's configuration, the same for every caller, read without the database and without calling Paddle, and a
-///     limit would let opening the plans spend what sign-ins need. Caches may keep it for <see cref="CacheSeconds" />.
+///     the server's configuration and the payment provider's prices, the same for every caller, read without the database
+///     and with the prices cached, and a limit would let opening the plans spend what sign-ins need. Caches may keep it for <see cref="CacheSeconds" />.
 /// </remarks>
 [Route("api/server")]
 public class ServerController(QueryMediator queries) : Controller

@@ -85,6 +85,44 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("account", (string)null);
                 });
 
+            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.BillingEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasColumnOrder(1);
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("event_id");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("event_type");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<DateTimeOffset>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_event");
+
+                    b.HasIndex("EventId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_event_event_id");
+
+                    b.ToTable("billing_event", (string)null);
+                });
+
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.ContentKey", b =>
                 {
                     b.Property<long>("Id")
@@ -467,44 +505,6 @@ namespace ArturRios.Mosaic.Data.Migrations
                     b.ToTable("key_replacement_claim", (string)null);
                 });
 
-            modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.PaddleNotification", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasColumnName("id")
-                        .HasColumnOrder(1);
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<string>("EventType")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("event_type");
-
-                    b.Property<string>("NotificationId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("notification_id");
-
-                    b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("occurred_at");
-
-                    b.Property<DateTimeOffset>("ProcessedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("processed_at");
-
-                    b.HasKey("Id")
-                        .HasName("pk_paddle_notification");
-
-                    b.HasIndex("NotificationId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_paddle_notification_notification_id");
-
-                    b.ToTable("paddle_notification", (string)null);
-                });
-
             modelBuilder.Entity("ArturRios.Mosaic.Domain.Entities.Pairing", b =>
                 {
                     b.Property<long>("Id")
@@ -765,40 +765,9 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("current_period_ends_at");
 
-                    b.Property<DateTimeOffset?>("FirstPaidAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("first_paid_at");
-
-                    b.Property<string>("FirstTransactionId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("first_transaction_id");
-
                     b.Property<DateTimeOffset?>("LastEventAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_event_at");
-
-                    b.Property<DateTimeOffset?>("LastPaymentAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_payment_at");
-
-                    b.Property<bool>("PaddleCancelPending")
-                        .HasColumnType("boolean")
-                        .HasColumnName("paddle_cancel_pending");
-
-                    b.Property<string>("PaddleCustomerId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("paddle_customer_id");
-
-                    b.Property<string>("PaddleSubscriptionId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("paddle_subscription_id");
-
-                    b.Property<bool>("PaysWithPix")
-                        .HasColumnType("boolean")
-                        .HasColumnName("pays_with_pix");
 
                     b.Property<string>("Period")
                         .HasMaxLength(16)
@@ -810,6 +779,16 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("plan");
+
+                    b.Property<string>("ProviderCustomerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider_customer_id");
+
+                    b.Property<string>("ProviderSubscriptionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider_subscription_id");
 
                     b.Property<DateTimeOffset?>("ScheduledAt")
                         .HasColumnType("timestamp with time zone")
@@ -824,10 +803,6 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("scheduled_plan");
-
-                    b.Property<DateTimeOffset?>("ScheduledSentAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("scheduled_sent_at");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -853,13 +828,9 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_subscription_account_id");
 
-                    b.HasIndex("PaddleCancelPending")
-                        .HasDatabaseName("ix_subscription_paddle_cancel_pending")
-                        .HasFilter("paddle_cancel_pending");
-
-                    b.HasIndex("PaddleSubscriptionId")
+                    b.HasIndex("ProviderSubscriptionId")
                         .IsUnique()
-                        .HasDatabaseName("ix_subscription_paddle_subscription_id");
+                        .HasDatabaseName("ix_subscription_provider_subscription_id");
 
                     b.ToTable("subscription", (string)null);
                 });

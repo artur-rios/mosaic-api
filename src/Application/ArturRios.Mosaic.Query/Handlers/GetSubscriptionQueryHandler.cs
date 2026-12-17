@@ -15,11 +15,10 @@ namespace ArturRios.Mosaic.Query.Handlers;
 
 /// <summary>
 ///     Returns the calling device's account's subscription, its scheduled change and its limits (System Requirements
-///     Document §5.7): the subscription as <c>SubscriptionChanged</c> shows it, the first payment's time and the vault's
-///     deletion date, and the limits its uploads are held to (<see cref="IUploadAllowance" />). Only the account's full
+///     Document §5.7): the subscription as <c>SubscriptionChanged</c> shows it, the vault's deletion date, and the limits its uploads are held to (<see cref="IUploadAllowance" />). Only the account's full
 ///     devices read it (§7).
 /// </summary>
-/// <remarks>Nothing of Paddle's is returned: not its identifiers, nor anything of a payment but its time.</remarks>
+/// <remarks>Nothing of the payment provider's is returned: not its identifiers, nor anything of a payment.</remarks>
 public class GetSubscriptionQueryHandler(
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncReadOnlyRepository<Subscription, long> subscriptions,
@@ -60,7 +59,6 @@ public class GetSubscriptionQueryHandler(
                 Subscription = subscription is null
                     ? null
                     : SubscriptionView.Of(subscription, now, account.StoredBytes, settings.DowngradeWarning),
-                FirstPaidAt = subscription?.FirstPaidAt,
                 VaultDeletesAt = Subscription.VaultDeletionDate(account, subscription, now, settings.VaultRetention),
                 VaultDeletedAt = account.VaultDeletedAt,
                 Limits = new SubscriptionLimitsOutput

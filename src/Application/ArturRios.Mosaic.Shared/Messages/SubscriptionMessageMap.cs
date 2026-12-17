@@ -15,7 +15,7 @@ public static class SubscriptionMessageMap
         [SubscriptionMessages.AgentDeviceCannotSubscribe] = HttpStatusCodes.Forbidden,
         [SubscriptionMessages.PlanInvalid] = HttpStatusCodes.BadRequest,
         [SubscriptionMessages.SubscriptionLive] = HttpStatusCodes.Conflict,
-        [SubscriptionMessages.CheckoutUnavailable] = HttpStatusCodes.ServiceUnavailable,
+        [SubscriptionMessages.BillingUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [IdentityMessages.TooManyAttempts] = HttpStatusCodes.TooManyRequests,
         [SubscriptionMessages.PlanChangePreviewed] = HttpStatusCodes.Ok,
         [SubscriptionMessages.PlanChanging] = HttpStatusCodes.Ok,
@@ -25,16 +25,14 @@ public static class SubscriptionMessageMap
         [SubscriptionMessages.NoPaidSubscription] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.GrantNotChangeable] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.SubscriptionPastDue] = HttpStatusCodes.Conflict,
+        [SubscriptionMessages.SubscriptionUnpaid] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.SubscriptionCancelled] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.ChangeAlreadyScheduled] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.PlanUnchanged] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.DataTooLarge] = HttpStatusCodes.Conflict,
-        [SubscriptionMessages.PaymentDeclined] = ItemMessageMap.PaymentRequired,
-        [SubscriptionMessages.PlanChangeUnavailable] = HttpStatusCodes.ServiceUnavailable,
-        [SubscriptionMessages.RenewalInProgress] = HttpStatusCodes.Conflict,
+        [SubscriptionMessages.ChangeRefused] = HttpStatusCodes.Conflict,
         [SubscriptionMessages.PortalOpened] = HttpStatusCodes.Ok,
         [SubscriptionMessages.AgentDeviceCannotManageBilling] = HttpStatusCodes.Forbidden,
-        [SubscriptionMessages.NoPaidSubscriptionToManage] = HttpStatusCodes.Conflict,
-        [SubscriptionMessages.PortalUnavailable] = HttpStatusCodes.ServiceUnavailable
+        [SubscriptionMessages.NoPaidSubscriptionToManage] = HttpStatusCodes.Conflict
     };
 }

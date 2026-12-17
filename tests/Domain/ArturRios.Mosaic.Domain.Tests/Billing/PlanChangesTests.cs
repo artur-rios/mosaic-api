@@ -7,41 +7,27 @@ namespace ArturRios.Mosaic.Domain.Tests.Billing;
 public class PlanChangesTests
 {
     [UnitTheory]
-    // Nothing gets smaller: a bigger plan, a longer period, or both, apply at once.
-    [InlineData(Plan.Sync, BillingPeriod.Monthly, Plan.SyncPlus, BillingPeriod.Monthly, PlanChangeTiming.Now)]
-    [InlineData(Plan.Sync, BillingPeriod.Yearly, Plan.SyncPro, BillingPeriod.Yearly, PlanChangeTiming.Now)]
+    // A longer period applies at once, whatever the plan: the provider starts a new period with the unused time credited.
     [InlineData(Plan.SyncPlus, BillingPeriod.Monthly, Plan.SyncPlus, BillingPeriod.Yearly, PlanChangeTiming.Now)]
     [InlineData(Plan.Sync, BillingPeriod.Monthly, Plan.SyncPro, BillingPeriod.Yearly, PlanChangeTiming.Now)]
-    // Anything smaller waits for the renewal: a smaller plan, a shorter period, or a mix.
-    [InlineData(Plan.SyncPro, BillingPeriod.Monthly, Plan.Sync, BillingPeriod.Monthly, PlanChangeTiming.Renewal)]
+    [InlineData(Plan.SyncPlus, BillingPeriod.Monthly, Plan.Sync, BillingPeriod.Yearly, PlanChangeTiming.Now)]
+    // A shorter period waits for the renewal, whatever the plan.
     [InlineData(Plan.SyncPlus, BillingPeriod.Yearly, Plan.SyncPlus, BillingPeriod.Monthly, PlanChangeTiming.Renewal)]
     [InlineData(Plan.SyncPlus, BillingPeriod.Yearly, Plan.Sync, BillingPeriod.Monthly, PlanChangeTiming.Renewal)]
-    [InlineData(Plan.SyncPlus, BillingPeriod.Monthly, Plan.Sync, BillingPeriod.Yearly, PlanChangeTiming.Renewal)]
     [InlineData(Plan.Sync, BillingPeriod.Yearly, Plan.SyncPro, BillingPeriod.Monthly, PlanChangeTiming.Renewal)]
-    public void GivenACardPaidPlan_WhenAChangeIsClassified_ThenItAppliesAtOnceOnlyWhenNothingGetsSmaller(Plan fromPlan,
+    // Within a period, a bigger plan applies at once and a smaller one waits for the renewal.
+    [InlineData(Plan.Sync, BillingPeriod.Monthly, Plan.SyncPlus, BillingPeriod.Monthly, PlanChangeTiming.Now)]
+    [InlineData(Plan.Sync, BillingPeriod.Yearly, Plan.SyncPro, BillingPeriod.Yearly, PlanChangeTiming.Now)]
+    [InlineData(Plan.SyncPro, BillingPeriod.Monthly, Plan.Sync, BillingPeriod.Monthly, PlanChangeTiming.Renewal)]
+    [InlineData(Plan.SyncPro, BillingPeriod.Yearly, Plan.SyncPlus, BillingPeriod.Yearly, PlanChangeTiming.Renewal)]
+    public void GivenAPaidPlan_WhenAChangeIsClassified_ThenItAppliesWhenTheProviderAppliesIt(Plan fromPlan,
         BillingPeriod fromPeriod, Plan toPlan, BillingPeriod toPeriod, PlanChangeTiming expected)
     {
         // Act
-        var timing = PlanChanges.TimingOf(new PlanChoice(fromPlan, fromPeriod), new PlanChoice(toPlan, toPeriod),
-            paysWithPix: false);
+        var timing = PlanChanges.TimingOf(new PlanChoice(fromPlan, fromPeriod), new PlanChoice(toPlan, toPeriod));
 
         // Assert
         Assert.Equal(expected, timing);
-    }
-
-    [UnitTheory]
-    [InlineData(Plan.Sync, BillingPeriod.Monthly, Plan.SyncPlus, BillingPeriod.Monthly)]
-    [InlineData(Plan.SyncPlus, BillingPeriod.Monthly, Plan.SyncPlus, BillingPeriod.Yearly)]
-    [InlineData(Plan.SyncPro, BillingPeriod.Monthly, Plan.Sync, BillingPeriod.Monthly)]
-    public void GivenAPixPaidPlan_WhenAChangeIsClassified_ThenItAlwaysWaitsForTheRenewal(Plan fromPlan,
-        BillingPeriod fromPeriod, Plan toPlan, BillingPeriod toPeriod)
-    {
-        // Act
-        var timing = PlanChanges.TimingOf(new PlanChoice(fromPlan, fromPeriod), new PlanChoice(toPlan, toPeriod),
-            paysWithPix: true);
-
-        // Assert
-        Assert.Equal(PlanChangeTiming.Renewal, timing);
     }
 
     [UnitTheory]

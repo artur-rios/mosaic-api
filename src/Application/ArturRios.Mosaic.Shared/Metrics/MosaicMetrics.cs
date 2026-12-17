@@ -22,10 +22,12 @@ public static class MosaicMetrics
         "mosaic.hub.connections",
         description: "Devices connected to the sync hub.");
 
-    private static readonly Counter<long> s_paddleNotifications = s_meter.CreateCounter<long>(
-        "mosaic.paddle.notifications",
-        description: "Paddle notifications received, by outcome: applied, recorded (nothing to change), repeated, refused or "
-                     + "unavailable; and duplicate-subscription, a second paid subscription of an account whose own is live.");
+    private static readonly Counter<long> s_billingEvents = s_meter.CreateCounter<long>(
+        "mosaic.billing.events",
+        description: "The payment provider's events received, by outcome: applied, recorded (nothing to change), repeated, "
+                     + "ignored (not a subscription's), unknown-subscription (of no account here), account-mismatch, "
+                     + "refused or unavailable; and duplicate-subscription, a second paid subscription of an account whose "
+                     + "own is live.");
 
     private static readonly Counter<long> s_jobRuns = s_meter.CreateCounter<long>(
         "mosaic.jobs.runs",
@@ -38,7 +40,7 @@ public static class MosaicMetrics
     private static readonly Counter<long> s_uploads = s_meter.CreateCounter<long>(
         "mosaic.sync.uploads",
         description: "Item uploads, by outcome: stored, conflict, item-too-large, quota-exceeded, subscription-required, "
-                     + "deleted or unavailable.");
+                     + "payment-overdue, deleted or unavailable.");
 
     private static readonly Counter<long> s_deletions = s_meter.CreateCounter<long>(
         "mosaic.sync.deletions",
@@ -53,16 +55,16 @@ public static class MosaicMetrics
     private static readonly Counter<long> s_checkouts = s_meter.CreateCounter<long>(
         "mosaic.billing.checkouts",
         description: "Checkouts started (UC-72), by outcome: started, payments-disabled, plan-invalid, subscription-live, "
-                     + "rate-limited or unavailable.");
+                     + "subscription-unpaid, rate-limited or unavailable.");
 
     private static readonly Counter<long> s_planChanges = s_meter.CreateCounter<long>(
         "mosaic.billing.plan_changes",
-        description: "Changes of plan (UC-73), by operation (preview, change, keep, notice or renewal) and outcome, such as "
-                     + "now, scheduled, kept, sent, refused, unavailable or missed.");
+        description: "Changes of plan (UC-73), by operation (preview, change or keep) and outcome, such as now, scheduled, "
+                     + "kept, or the refusal's code.");
 
     private static readonly Counter<long> s_portalSessions = s_meter.CreateCounter<long>(
         "mosaic.billing.portal_sessions",
-        description: "Sessions of Paddle's customer portal (UC-74), by outcome: opened, payments-disabled, "
+        description: "Sessions of the payment provider's customer area (UC-74), by outcome: opened, payments-disabled, "
                      + "no-paid-subscription, rate-limited or unavailable.");
 
     private static readonly Counter<long> s_grants = s_meter.CreateCounter<long>(
@@ -75,11 +77,11 @@ public static class MosaicMetrics
     public static void HubDisconnected() => s_hubConnections.Add(-1);
 
     /// <param name="outcome">
-    ///     <c>applied</c>, <c>recorded</c>, <c>repeated</c>, <c>refused</c>, <c>unavailable</c>, or
-    ///     <c>duplicate-subscription</c> beside one of them.
+    ///     <c>applied</c>, <c>recorded</c>, <c>repeated</c>, <c>ignored</c>, <c>unknown-subscription</c>,
+    ///     <c>account-mismatch</c>, <c>refused</c>, <c>unavailable</c>, or <c>duplicate-subscription</c> beside one of them.
     /// </param>
-    public static void PaddleNotification(string outcome) =>
-        s_paddleNotifications.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+    public static void BillingEvent(string outcome) =>
+        s_billingEvents.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
     /// <param name="job">The job's name.</param>
     /// <param name="succeeded">Whether the run ended without an exception.</param>
@@ -93,7 +95,7 @@ public static class MosaicMetrics
 
     /// <param name="outcome">
     ///     <c>stored</c>, <c>conflict</c>, <c>item-too-large</c>, <c>quota-exceeded</c>, <c>subscription-required</c>,
-    ///     <c>deleted</c> or <c>unavailable</c>.
+    ///     <c>payment-overdue</c>, <c>deleted</c> or <c>unavailable</c>.
     /// </param>
     public static void Upload(string outcome) =>
         s_uploads.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
@@ -113,17 +115,16 @@ public static class MosaicMetrics
         s_calendarFeeds.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
     /// <param name="outcome">
-    ///     <c>started</c>, <c>payments-disabled</c>, <c>plan-invalid</c>, <c>subscription-live</c>, <c>rate-limited</c> or
-    ///     <c>unavailable</c>. Never the account.
+    ///     <c>started</c>, <c>payments-disabled</c>, <c>plan-invalid</c>, <c>subscription-live</c>,
+    ///     <c>subscription-unpaid</c>, <c>rate-limited</c> or <c>unavailable</c>. Never the account.
     /// </param>
     public static void Checkout(string outcome) =>
         s_checkouts.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
     /// <param name="operation">
-    ///     <c>preview</c>, <c>change</c> or <c>keep</c> (the endpoints), <c>notice</c> (Paddle told of a scheduled change)
-    ///     or <c>renewal</c> (a scheduled change that missed it).
+    ///     <c>preview</c>, <c>change</c> or <c>keep</c> (the endpoints).
     /// </param>
-    /// <param name="outcome">A fixed word, such as <c>now</c>, <c>scheduled</c>, <c>refused</c> or <c>missed</c>. Never the account.</param>
+    /// <param name="outcome">A fixed word, such as <c>now</c>, <c>scheduled</c>, <c>kept</c> or a refusal's code. Never the account.</param>
     public static void PlanChange(string operation, string outcome) =>
         s_planChanges.Add(1, new KeyValuePair<string, object?>("operation", operation),
             new KeyValuePair<string, object?>("outcome", outcome));

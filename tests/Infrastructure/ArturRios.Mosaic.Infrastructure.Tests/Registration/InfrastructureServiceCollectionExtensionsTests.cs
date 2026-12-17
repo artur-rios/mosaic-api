@@ -1,13 +1,16 @@
 using System.Net;
+using ArturRios.Billing;
+using ArturRios.Billing.Moneta.Provider;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Infrastructure.Billing;
 using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
 using ArturRios.Mosaic.Infrastructure.Heimdall;
 using ArturRios.Mosaic.Infrastructure.Jobs;
-using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Infrastructure.Storage;
 using ArturRios.Mosaic.Infrastructure.Sync;
@@ -18,7 +21,6 @@ using ArturRios.Mosaic.Shared.Calendar;
 using ArturRios.Mosaic.Shared.Health;
 using ArturRios.Mosaic.Shared.Identity;
 using ArturRios.Mosaic.Shared.Jobs;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Mosaic.Shared.Storage;
@@ -81,7 +83,7 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
     }
 
     [FunctionalFact]
-    public void GivenSettingsWithoutPayments_WhenTheInfrastructureIsAdded_ThenEverythingButPaddleResolves()
+    public void GivenSettingsWithoutPayments_WhenTheInfrastructureIsAdded_ThenEverythingResolvesAndNothingIsBilled()
     {
         // Arrange
         var values = TestSettings.Valid();
@@ -103,19 +105,16 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         Assert.IsType<VolumeAccountContentEraser>(provider.GetRequiredService<IAccountContentEraser>());
         Assert.IsType<ConfiguredUploadAllowance>(provider.GetRequiredService<IUploadAllowance>());
         Assert.NotNull(provider.GetRequiredService<ITargetRateLimiter>());
-        Assert.NotNull(provider.GetRequiredService<IPaddleSignatureVerifier>());
         Assert.IsType<CalendarFeedFetcher>(provider.GetRequiredService<ICalendarFeedFetcher>());
         Assert.Equal(AccountLimits.Unlimited, provider.GetRequiredService<AccountLimits>());
-        Assert.IsType<NoPaddleClient>(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
-        Assert.Same(PaddleCheckoutSettings.None, provider.GetRequiredService<PaddleCheckoutSettings>());
+        Assert.IsType<NullBillingProvider>(provider.GetRequiredService<IBillingProvider>());
+        Assert.IsType<NoPlanPrices>(provider.GetRequiredService<IPlanPrices>());
         Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
         Assert.Equal(["storage", "heimdall"],
             scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
-        Assert.Equal(5, scope.ServiceProvider.GetServices<IDailyJob>().Count());
-        Assert.IsType<PaddleScheduledChangeNotice>(scope.ServiceProvider.GetRequiredService<IScheduledChangeNotice>());
+        Assert.Equal(4, scope.ServiceProvider.GetServices<IDailyJob>().Count());
         Assert.Equal(TrashSettings.Default, provider.GetRequiredService<TrashSettings>());
         Assert.Equal(SubscriptionSettings.Default, provider.GetRequiredService<SubscriptionSettings>());
-        Assert.Empty(provider.GetRequiredService<PaddlePrices>().ById);
         Assert.IsType<DailyJobScheduler>(Assert.Single(provider.GetServices<IHostedService>()));
     }
 
@@ -179,7 +178,7 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
     }
 
     [FunctionalFact]
-    public void GivenPaymentsOn_WhenThePaddleClientIsBuilt_ThenItUsesTheSandboxWithTheKeyAndFollowsNoRedirect()
+    public void GivenPaymentsOn_WhenMonetasClientIsBuilt_ThenItReachesItsApiWithTheKeyAndFollowsNoRedirect()
     {
         // Arrange
         using var provider = Build(TestSettings.WithPayments());
@@ -188,20 +187,55 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         using var scope = provider.CreateScope();
 
         // Act
-        var client = factory.CreateClient(InfrastructureServiceCollectionExtensions.PaddleClientName);
-        var transport = Innermost<SocketsHttpHandler>(handlers.CreateHandler(InfrastructureServiceCollectionExtensions.PaddleClientName));
+        var client = factory.CreateClient(MonetaBillingRegistration.HttpClientName);
+        var handler = handlers.CreateHandler(MonetaBillingRegistration.HttpClientName);
 
         // Assert
-        Assert.False(transport.AllowAutoRedirect);
-        Assert.Equal(new Uri("https://sandbox-api.paddle.com/"), client.BaseAddress);
+        Assert.False(Innermost<SocketsHttpHandler>(handler).AllowAutoRedirect);
+        Assert.DoesNotContain(Chain(handler), current => current is MonetaTestApiHandler);
+        Assert.Equal(new Uri(new Uri(TestSettings.MonetaUrl), "api/v1/"), client.BaseAddress);
         Assert.Equal("Bearer", client.DefaultRequestHeaders.Authorization!.Scheme);
         Assert.Equal(TestSettings.ApiKey, client.DefaultRequestHeaders.Authorization.Parameter);
-        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
-        Assert.Contains("paddle", scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
+        Assert.IsType<MonetaBillingProvider>(provider.GetRequiredService<IBillingProvider>());
+        Assert.Contains("billing", scope.ServiceProvider.GetServices<IServiceHealthCheck>().Select(check => check.Name));
     }
 
     [FunctionalFact]
-    public void GivenPaymentsOn_WhenTheInfrastructureIsAdded_ThenSubscriptionsDecideUploadsAndPaddleCancelsThem()
+    public void GivenMonetasTestApiInTheE2EEnvironment_WhenItsClientIsBuilt_ThenItsCallsGoToTheFake()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["ASPNETCORE_ENVIRONMENT"] = "E2E";
+        values["MOSAIC_MONETA_TEST_API_URL"] = "http://moneta:8080/";
+        using var provider = Build(values);
+        var handlers = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        // Act
+        var handler = handlers.CreateHandler(MonetaBillingRegistration.HttpClientName);
+
+        // Assert
+        Assert.Contains(Chain(handler), current => current is MonetaTestApiHandler);
+    }
+
+    [FunctionalFact]
+    public void GivenMonetasTestApiOutsideTheE2EEnvironment_WhenItsClientIsBuilt_ThenItIsIgnored()
+    {
+        // Arrange
+        var values = TestSettings.WithPayments();
+        values["ASPNETCORE_ENVIRONMENT"] = "Production";
+        values["MOSAIC_MONETA_TEST_API_URL"] = "http://moneta:8080/";
+        using var provider = Build(values);
+        var handlers = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        // Act
+        var handler = handlers.CreateHandler(MonetaBillingRegistration.HttpClientName);
+
+        // Assert
+        Assert.DoesNotContain(Chain(handler), current => current is MonetaTestApiHandler);
+    }
+
+    [FunctionalFact]
+    public void GivenPaymentsOn_WhenTheInfrastructureIsAdded_ThenSubscriptionsDecideUploadsAndTheProviderCancelsThem()
     {
         // Arrange
         using var provider = Build(TestSettings.WithPayments());
@@ -210,16 +244,13 @@ public sealed class InfrastructureServiceCollectionExtensionsTests : IDisposable
         // Act
         var allowance = scope.ServiceProvider.GetRequiredService<IUploadAllowance>();
         var canceller = scope.ServiceProvider.GetRequiredService<ISubscriptionCanceller>();
-        var prices = provider.GetRequiredService<PaddlePrices>();
+        var prices = provider.GetRequiredService<IPlanPrices>();
 
         // Assert
         Assert.IsType<SubscriptionUploadAllowance>(allowance);
-        Assert.IsType<PaddleSubscriptionCanceller>(canceller);
-        Assert.Equal(6, prices.ById.Count);
-        Assert.Equal(new PlanChoice(Plan.SyncPlus, BillingPeriod.Yearly), prices.ById["pri_unit_syncplus_yearly"]);
-        Assert.Equal(new PaddleCheckoutSettings("sandbox", TestSettings.ClientToken),
-            provider.GetRequiredService<PaddleCheckoutSettings>());
-        Assert.IsType<PaddleClient>(scope.ServiceProvider.GetRequiredService<IPaddleClient>());
+        Assert.IsType<BillingSubscriptionCanceller>(canceller);
+        Assert.IsType<CachedPlanPrices>(prices);
+        Assert.Same(prices, provider.GetRequiredService<IPlanPrices>());
     }
 
     [FunctionalFact]

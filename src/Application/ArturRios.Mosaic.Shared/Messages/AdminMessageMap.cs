@@ -27,7 +27,6 @@ public static class AdminMessageMap
         [AdminMessages.EmailAmbiguous] = HttpStatusCodes.Conflict,
         [AdminMessages.PaidSubscriptionLive] = HttpStatusCodes.Conflict,
         [AdminMessages.NoGrant] = HttpStatusCodes.Conflict,
-        [AdminMessages.PaddleUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [AdminMessages.GrantUnavailable] = HttpStatusCodes.ServiceUnavailable,
         [SubscriptionMessages.PaymentsDisabled] = HttpStatusCodes.NotFound,
         [AccountMessages.AccountNotFound] = HttpStatusCodes.NotFound,

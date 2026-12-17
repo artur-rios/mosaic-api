@@ -20,7 +20,7 @@ src/
 ├── Application/ArturRios.Mosaic.Query                 queries, their handlers, health checks
 ├── Application/ArturRios.Mosaic.Shared                contracts shared by the layers, messages, metrics
 ├── Infrastructure/ArturRios.Mosaic.Data               EF Core: AppDbContext, maps, migrations
-├── Infrastructure/ArturRios.Mosaic.Infrastructure     settings, Heimdall and Paddle clients, storage, jobs, tokens
+├── Infrastructure/ArturRios.Mosaic.Infrastructure     settings, Heimdall client and billing, storage, jobs, tokens
 └── Presentation/ArturRios.Mosaic.WebApi               startup, controllers, the sync hub, metrics, rate limits
 tests/                                                 one test project per source project with logic
 ```
@@ -40,8 +40,9 @@ dotnet test ArturRios.Mosaic.sln --filter "Category=Functional"
 - Mark every test `[UnitFact]`/`[UnitTheory]` or `[FunctionalFact]`/`[FunctionalTheory]` (ArturRios.Util.Test), so
   it has a Category: the test check fails on a test without one.
 - Functional tests run the whole server in memory (`WebApiHost<Program>`) against a real PostgreSQL, a temporary
-  storage directory, a fake Heimdall and Paddle's signatures made with a test secret. They configure the server
-  through environment variables, so they share one collection and run one class at a time.
+  storage directory, a fake Heimdall, a fake Moneta (`FakeMoneta`) and Moneta's events signed with a test secret
+  (`MonetaEvents`). They configure the server through environment variables, so they share one collection and run
+  one class at a time.
 
 ### Coverage
 

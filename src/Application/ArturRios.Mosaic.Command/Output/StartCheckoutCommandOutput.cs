@@ -3,14 +3,14 @@ using ArturRios.Mediator.Command;
 namespace ArturRios.Mosaic.Command.Output;
 
 /// <summary>
-///     The checkout started (UC-72 step 2): Paddle's transaction, and the address of Paddle's checkout for it, which the
-///     app opens.
+///     The checkout started (UC-72 step 2): the payment provider's checkout, and the address of its page, which the app
+///     opens.
 /// </summary>
 public class StartCheckoutCommandOutput : CommandOutput
 {
-    /// <summary>Paddle's identifier of the transaction the checkout pays (<c>txn_…</c>).</summary>
-    public string TransactionId { get; init; } = string.Empty;
+    /// <summary>The provider's identifier of the checkout.</summary>
+    public string CheckoutId { get; init; } = string.Empty;
 
-    /// <summary>Where the app opens Paddle's checkout: the default payment link with <c>_ptxn</c>.</summary>
+    /// <summary>Where the app opens the provider's checkout page.</summary>
     public string CheckoutUrl { get; init; } = string.Empty;
 }

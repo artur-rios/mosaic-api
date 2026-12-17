@@ -1,5 +1,7 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Mosaic.Command.Billing;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Domain.Entities;
@@ -8,7 +10,6 @@ using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Metrics;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Output;
@@ -18,27 +19,25 @@ using Microsoft.Extensions.Logging;
 namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
-///     Keeps the plan, clearing a scheduled change (UC-73 AF-04). One Paddle was not told of is only cleared; one it was
-///     told of is undone in Paddle first, billing the current plan again with nothing charged, and cleared only once
-///     Paddle has.
+///     Keeps the plan, clearing a scheduled change (UC-73 AF-04): the payment provider is asked to keep the current plan
+///     and period, which drops the change it scheduled, and the server clears its record of it once the provider has.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Once Paddle undid it, the subscription's last event moves up to Paddle's time of the undoing: Paddle's earlier
-///         notification of the scheduled price, still on its way, is then older than what the server holds and skipped
-///         (UC-75 AF-03), never applying the smaller plan.
+///         With nothing scheduled, nothing is asked and the plan is kept. The provider's refusal, or the provider
+///         unreachable, keeps the change scheduled. Once the provider dropped it, a record the server cannot clear is
+///         logged and the plan answered kept: an event of the subscription clears it at the renewal.
 ///     </para>
 ///     <para>
-///         With nothing scheduled there is nothing to clear, and the answer is the same. Undoing in Paddle spends one of
-///         the account's <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget. Nothing of the account is logged (NFR-10).
+///         Asking the provider spends one of the account's <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget. The devices are
+///         told <c>SubscriptionChanged</c>. Nothing of the account is logged (NFR-10).
 ///     </para>
 /// </remarks>
 public class KeepPlanCommandHandler(
     AccountLimits limits,
-    PaddlePrices prices,
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncRepository<Subscription, long> subscriptions,
-    IPaddleClient paddle,
+    IBillingProvider provider,
     ILiveConnections liveConnections,
     SubscriptionSettings settings,
     ITargetRateLimiter limiter,
@@ -79,41 +78,44 @@ public class KeepPlanCommandHandler(
             return Kept(subscription, account.StoredBytes);
         }
 
-        if (subscription.ScheduledSentAt is not null)
+        if (!limiter.TryAcquire(RateLimitScopes.PlanChange, command.AccountId.ToString()))
         {
-            if (!limiter.TryAcquire(RateLimitScopes.PlanChange, command.AccountId.ToString()))
+            MosaicMetrics.PlanChange("keep", "rate-limited");
+
+            return RateLimitedOutput.Refuse<KeepPlanCommandOutput?>(IdentityMessages.TooManyAttempts,
+                limiter.WindowOf(RateLimitScopes.PlanChange));
+        }
+
+        if (subscription is { ProviderSubscriptionId: { } subscriptionId, Period: { } period })
+        {
+            // Not the request's token from here on: a change the provider may have dropped is answered and recorded.
+            var kept = await provider.ChangePlanAsync(subscriptionId, BillingPlans.CodeOf(subscription.Plan),
+                BillingPlans.CycleOf(period), Guid.NewGuid().ToString("N"), CancellationToken.None);
+
+            if (kept.Outcome != BillingOutcomes.Ok)
             {
-                MosaicMetrics.PlanChange("keep", "rate-limited");
+                logger.LogInformation("The provider did not drop a scheduled change: it answered {Outcome}", kept.Outcome);
 
-                return RateLimitedOutput.Refuse<KeepPlanCommandOutput?>(IdentityMessages.TooManyAttempts,
-                    limiter.WindowOf(RateLimitScopes.PlanChange));
-            }
-
-            var undo = PlanChangeCheck.NoticeOf(subscription, prices, undo: true);
-            var update = undo is null
-                ? new PaddleUpdate(PaddleUpdateOutcome.Refused)
-                : await paddle.ChangeItemsAsync(undo, cancellationToken);
-
-            if (update.Outcome != PaddleUpdateOutcome.Updated)
-            {
-                return Refused(PlanChangeAnswers.RefusalOf(update.Outcome));
-            }
-
-            if (update.UpdatedAt is { } undoneAt && (subscription.LastEventAt is not { } last || undoneAt > last))
-            {
-                subscription.LastEventAt = undoneAt;
+                return Refused(PlanChangeAnswers.RefusalOf(kept.Outcome));
             }
         }
 
-        subscription.ClearSchedule();
-        subscription.UpdatedAt = clock.GetUtcNow();
-
-        if (!(await subscriptions.UpdateAsync(subscription, CancellationToken.None)).Success)
+        var saved = await SubscriptionUpdates.SaveAsync(subscriptions, subscription, current =>
         {
-            return Refused(PlanChangeAnswers.NotSaved);
+            current.ClearSchedule();
+
+            return true;
+        }, clock);
+
+        if (saved is null)
+        {
+            logger.LogWarning("The provider dropped a scheduled change the server could not clear: an event of the "
+                              + "subscription clears it at the renewal");
+
+            return Kept(subscription, account.StoredBytes);
         }
 
-        var view = SubscriptionView.Of(subscription, clock.GetUtcNow(), account.StoredBytes, settings.DowngradeWarning);
+        var view = SubscriptionView.Of(saved, clock.GetUtcNow(), account.StoredBytes, settings.DowngradeWarning);
         await liveConnections.SubscriptionChangedAsync(command.AccountId, view, CancellationToken.None);
 
         MosaicMetrics.PlanChange("keep", "kept");

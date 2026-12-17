@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Domain.Billing;
@@ -5,49 +6,46 @@ using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Messages;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Logging;
 using ArturRios.Util.Test.Mock;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ArturRios.Mosaic.Command.Tests.Handlers;
 
 public class OpenPortalCommandHandlerTests
 {
-    private const string CustomerId = "ctm_01hv6y1jedq4p1n0yqn5ba3ky4";
-    private const string SubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny";
-    private const string Portal = "https://sandbox-customer-portal.paddle.com/cpl_01j7zbyqs3vah3aafp4jf62qaw";
+    private const string CustomerId = "c4a1d2e3-0000-4000-8000-0000000000a1";
+    private const string SubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1";
 
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly PaddlePortalSession s_session = new(new Uri($"{Portal}?action=overview&token=pga_x"),
-        new Uri($"{Portal}?action=cancel_subscription&subscription_id={SubscriptionId}&token=pga_x"),
-        new Uri($"{Portal}?action=update_subscription_payment_method&subscription_id={SubscriptionId}&token=pga_x"));
+    private static readonly Uri s_session = new("https://moneta.example/customer/session?token=sl_secret");
 
     private readonly AsyncFakeRepository<Account, long> _accounts = new();
     private readonly AsyncFakeRepository<Subscription, long> _subscriptions = new();
-    private readonly Mock<IPaddleClient> _paddle = new();
+    private readonly Mock<IBillingProvider> _provider = new();
     private readonly Mock<ITargetRateLimiter> _limiter = new();
-    private readonly FakeTimeProvider _clock = new(s_now);
     private readonly RecordingLoggerProvider _logs = new();
 
     public OpenPortalCommandHandlerTests()
     {
         _limiter.Setup(limiter => limiter.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
         _limiter.Setup(limiter => limiter.WindowOf(RateLimitScopes.Portal)).Returns(TimeSpan.FromHours(1));
-        _paddle.Setup(paddle => paddle.CreatePortalSessionAsync(It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(s_session);
+        AnswerSession(BillingResult<Uri>.Ok(s_session));
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    private void AnswerSession(BillingResult<Uri> answer) =>
+        _provider.Setup(provider => provider.CreatePortalSessionAsync(It.IsAny<string>(), It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(answer);
+
     private OpenPortalCommandHandler CreateHandler(bool payments = true) =>
-        new(new AccountLimits(payments, null), _accounts, _subscriptions, _paddle.Object, _limiter.Object, _clock,
+        new(new AccountLimits(payments, null), _accounts, _subscriptions, _provider.Object, _limiter.Object,
             new LoggerFactory([_logs]).CreateLogger<OpenPortalCommandHandler>());
 
     private async Task<Account> AccountAsync()
@@ -59,7 +57,7 @@ public class OpenPortalCommandHandlerTests
     }
 
     private async Task SubscriptionAsync(Account account, SubscriptionStatus status = SubscriptionStatus.Active,
-        int periodDaysLeft = 20, SubscriptionSource source = SubscriptionSource.Paddle,
+        int periodDaysLeft = 20, SubscriptionSource source = SubscriptionSource.Paid,
         string? customerId = CustomerId, string? subscriptionId = SubscriptionId)
     {
         await _subscriptions.CreateAsync(new Subscription
@@ -67,10 +65,10 @@ public class OpenPortalCommandHandlerTests
             AccountId = account.Id,
             Source = source,
             Plan = Plan.SyncPlus,
-            Period = source == SubscriptionSource.Paddle ? BillingPeriod.Monthly : null,
+            Period = source == SubscriptionSource.Paid ? BillingPeriod.Monthly : null,
             Status = status,
-            PaddleCustomerId = source == SubscriptionSource.Paddle ? customerId : null,
-            PaddleSubscriptionId = source == SubscriptionSource.Paddle ? subscriptionId : null,
+            ProviderCustomerId = source == SubscriptionSource.Paid ? customerId : null,
+            ProviderSubscriptionId = source == SubscriptionSource.Paid ? subscriptionId : null,
             CurrentPeriodEndsAt = s_now.AddDays(periodDaysLeft),
             UpdatedAt = s_now
         }, Token);
@@ -79,18 +77,18 @@ public class OpenPortalCommandHandlerTests
     private static OpenPortalCommand Command(Account account, DeviceKind kind = DeviceKind.Full) =>
         new() { AccountId = account.PublicId, DeviceKind = kind };
 
-    private void PaddleNotAsked() =>
-        _paddle.Verify(paddle => paddle.CreatePortalSessionAsync(It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<CancellationToken>()), Times.Never);
+    private void ProviderNotAsked() => _provider.VerifyNoOtherCalls();
 
     private void NoLinkWasLogged() =>
-        Assert.All(_logs.Entries, entry => Assert.DoesNotContain("pga_", entry.Message, StringComparison.Ordinal));
+        Assert.All(_logs.Entries, entry => Assert.DoesNotContain("sl_secret", entry.Message, StringComparison.Ordinal));
 
     [UnitTheory]
     [InlineData(SubscriptionStatus.Active, 20)]
     [InlineData(SubscriptionStatus.PastDue, -2)]
     [InlineData(SubscriptionStatus.Cancelled, 3)]
-    public async Task GivenAPaidSubscriptionThatIsLive_WhenThePortalIsOpened_ThenPaddleIsAskedWithItsIdsAloneAndItsLinksAreAnswered(
+    [InlineData(SubscriptionStatus.Cancelled, -1)]
+    [InlineData(SubscriptionStatus.Unpaid, -2)]
+    public async Task GivenAPaidSubscriptionThatIsNotEnded_WhenThePortalIsOpened_ThenTheProviderIsAskedWithItsIdsAndItsLinkIsAnswered(
         SubscriptionStatus status, int periodDaysLeft)
     {
         // Arrange
@@ -103,33 +101,11 @@ public class OpenPortalCommandHandlerTests
         // Assert
         Assert.True(output.Success, string.Join("; ", output.Errors));
         Assert.Equal([SubscriptionMessages.PortalOpened], output.Messages);
-        Assert.Equal(s_session.Overview.AbsoluteUri, output.Data!.Overview);
-        Assert.Equal(s_session.Cancel!.AbsoluteUri, output.Data.Cancel);
-        Assert.Equal(s_session.UpdatePaymentMethod!.AbsoluteUri, output.Data.UpdatePaymentMethod);
-        _paddle.Verify(paddle => paddle.CreatePortalSessionAsync(CustomerId, SubscriptionId, It.IsAny<CancellationToken>()),
-            Times.Once);
+        Assert.Equal(s_session.AbsoluteUri, output.Data!.Url);
+        _provider.Verify(provider => provider.CreatePortalSessionAsync(CustomerId, SubscriptionId,
+            It.IsAny<CancellationToken>()), Times.Once);
         _limiter.Verify(limiter => limiter.TryAcquire(RateLimitScopes.Portal, account.PublicId.ToString()), Times.Once);
         NoLinkWasLogged();
-    }
-
-    [UnitFact]
-    public async Task GivenPaddleAnsweredOnlyTheOverview_WhenThePortalIsOpened_ThenTheOtherLinksAreNull()
-    {
-        // Arrange
-        var account = await AccountAsync();
-        await SubscriptionAsync(account);
-        _paddle.Setup(paddle => paddle.CreatePortalSessionAsync(It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaddlePortalSession(s_session.Overview, null, null));
-
-        // Act
-        var output = await CreateHandler().HandleAsync(Command(account), Token);
-
-        // Assert
-        Assert.True(output.Success);
-        Assert.Equal(s_session.Overview.AbsoluteUri, output.Data!.Overview);
-        Assert.Null(output.Data.Cancel);
-        Assert.Null(output.Data.UpdatePaymentMethod);
     }
 
     [UnitFact]
@@ -143,7 +119,7 @@ public class OpenPortalCommandHandlerTests
 
         // Assert
         Assert.Equal([SubscriptionMessages.PaymentsDisabled], output.Errors);
-        PaddleNotAsked();
+        ProviderNotAsked();
     }
 
     [UnitFact]
@@ -158,7 +134,7 @@ public class OpenPortalCommandHandlerTests
 
         // Assert
         Assert.Equal([SubscriptionMessages.AgentDeviceCannotManageBilling], output.Errors);
-        PaddleNotAsked();
+        ProviderNotAsked();
     }
 
     [UnitFact]
@@ -169,7 +145,7 @@ public class OpenPortalCommandHandlerTests
 
         // Assert
         Assert.Equal([AccountMessages.AccountNotFound], output.Errors);
-        PaddleNotAsked();
+        ProviderNotAsked();
     }
 
     [UnitFact]
@@ -183,16 +159,15 @@ public class OpenPortalCommandHandlerTests
 
         // Assert
         Assert.Equal([SubscriptionMessages.NoPaidSubscriptionToManage], output.Errors);
-        PaddleNotAsked();
+        ProviderNotAsked();
         _limiter.Verify(limiter => limiter.TryAcquire(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [UnitTheory]
     [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Active, 20, CustomerId, SubscriptionId)]
-    [InlineData(SubscriptionSource.Paddle, SubscriptionStatus.Ended, -5, CustomerId, SubscriptionId)]
-    [InlineData(SubscriptionSource.Paddle, SubscriptionStatus.Cancelled, -1, CustomerId, SubscriptionId)]
-    [InlineData(SubscriptionSource.Paddle, SubscriptionStatus.Active, 20, null, SubscriptionId)]
-    [InlineData(SubscriptionSource.Paddle, SubscriptionStatus.Active, 20, CustomerId, null)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Ended, -5, CustomerId, SubscriptionId)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Active, 20, null, SubscriptionId)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Active, 20, CustomerId, null)]
     public async Task GivenNoPaidSubscriptionToManage_WhenThePortalIsOpened_ThenItIsRefused(SubscriptionSource source,
         SubscriptionStatus status, int periodDaysLeft, string? customerId, string? subscriptionId)
     {
@@ -205,7 +180,7 @@ public class OpenPortalCommandHandlerTests
 
         // Assert
         Assert.Equal([SubscriptionMessages.NoPaidSubscriptionToManage], output.Errors);
-        PaddleNotAsked();
+        ProviderNotAsked();
     }
 
     [UnitFact]
@@ -222,23 +197,26 @@ public class OpenPortalCommandHandlerTests
         // Assert
         Assert.Equal([IdentityMessages.TooManyAttempts], output.Errors);
         Assert.Equal(TimeSpan.FromHours(1), Assert.IsType<IRateLimitedOutput>(output, exactMatch: false).RetryAfter);
-        PaddleNotAsked();
+        ProviderNotAsked();
     }
 
-    [UnitFact]
-    public async Task GivenPaddleCannotOpenASession_WhenThePortalIsOpened_ThenItIsUnavailable()
+    [UnitTheory]
+    [InlineData(BillingOutcomes.Unavailable)]
+    [InlineData(BillingOutcomes.Rejected)]
+    public async Task GivenTheProviderCannotOpenASession_WhenThePortalIsOpened_ThenItIsUnavailable(
+        BillingOutcomes outcome)
     {
         // Arrange
         var account = await AccountAsync();
         await SubscriptionAsync(account);
-        _paddle.Setup(paddle => paddle.CreatePortalSessionAsync(It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((PaddlePortalSession?)null);
+        AnswerSession(outcome == BillingOutcomes.Rejected
+            ? BillingResult<Uri>.Rejected("The customer does not exist.")
+            : BillingResult<Uri>.Unavailable());
 
         // Act
         var output = await CreateHandler().HandleAsync(Command(account), Token);
 
         // Assert
-        Assert.Equal([SubscriptionMessages.PortalUnavailable], output.Errors);
+        Assert.Equal([SubscriptionMessages.BillingUnavailable], output.Errors);
     }
 }

@@ -11,6 +11,8 @@ public static class ItemMessages
     public const string QuotaExceeded = "The upload would take the account past its storage quota.";
     public const string SubscriptionRequired =
         "Syncing through this server needs an active subscription. Changes stay on your devices.";
+    public const string PaymentOverdue =
+        "A payment of the subscription is overdue: pay it in the customer area to sync again. Changes stay on your devices.";
     public const string AgentDeviceOutsideProjects = "An agent device changes only its projects' items.";
     public const string AgentDeviceCannotDelete = "An agent device cannot delete items or take them out of the Trash.";
     public const string ContentKeyUnknown = "The vault has no such content key.";

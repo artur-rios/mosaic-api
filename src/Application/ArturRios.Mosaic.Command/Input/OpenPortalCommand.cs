@@ -4,7 +4,7 @@ using ArturRios.Mosaic.Domain.Enums;
 namespace ArturRios.Mosaic.Command.Input;
 
 /// <summary>
-///     Opening Paddle's customer portal for the account's subscription (UC-74 step 1, FR-BL-08):
+///     Opening the payment provider's customer area for the account's subscription (UC-74 step 1, FR-BL-08):
 ///     <c>POST /api/subscription/portal</c>, without a body.
 /// </summary>
 /// <remarks>The account and the device's kind come from the device's access token, never from the request.</remarks>

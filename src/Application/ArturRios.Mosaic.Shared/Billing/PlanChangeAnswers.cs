@@ -1,26 +1,20 @@
+using ArturRios.Billing;
 using ArturRios.Mosaic.Shared.Messages;
-using ArturRios.Mosaic.Shared.Payments;
 
 namespace ArturRios.Mosaic.Shared.Billing;
 
-/// <summary>How a change of plan answers Paddle's refusals of it (UC-73): what the app is told, and its code.</summary>
+/// <summary>How a change of plan answers the payment provider's refusals of it (UC-73): what the app is told, and its code.</summary>
 public static class PlanChangeAnswers
 {
-    /// <summary>The refusal Paddle's <paramref name="outcome" /> is told as.</summary>
-    public static PlanChangeRefusal RefusalOf(PaddleUpdateOutcome outcome) => outcome switch
-    {
-        PaddleUpdateOutcome.PaymentDeclined => new PlanChangeRefusal(SubscriptionMessages.PaymentDeclined,
-            "payment-declined"),
-        PaddleUpdateOutcome.PastDue => new PlanChangeRefusal(SubscriptionMessages.SubscriptionPastDue,
-            "subscription-past-due"),
-        PaddleUpdateOutcome.Cancelled => new PlanChangeRefusal(SubscriptionMessages.SubscriptionCancelled,
-            "subscription-cancelled"),
-        PaddleUpdateOutcome.RenewalLocked => new PlanChangeRefusal(SubscriptionMessages.RenewalInProgress,
-            "renewal-in-progress"),
-        _ => new PlanChangeRefusal(SubscriptionMessages.CheckoutUnavailable, "paddle-unavailable")
-    };
+    /// <summary>
+    ///     The refusal the provider's <paramref name="outcome" /> is told as: the provider refused the change (a declined
+    ///     card, a change already waiting), or could not be reached. Nothing changed either way.
+    /// </summary>
+    public static PlanChangeRefusal RefusalOf(BillingOutcomes outcome) => outcome == BillingOutcomes.Rejected
+        ? new PlanChangeRefusal(SubscriptionMessages.ChangeRefused, "change-refused")
+        : Unavailable;
 
-    /// <summary>The refusal a change that could not be saved is told as.</summary>
-    public static PlanChangeRefusal NotSaved { get; } =
-        new(SubscriptionMessages.PlanChangeUnavailable, "plan-change-unavailable");
+    /// <summary>The refusal of a change the provider could not be reached for.</summary>
+    public static PlanChangeRefusal Unavailable { get; } =
+        new(SubscriptionMessages.BillingUnavailable, "billing-unavailable");
 }

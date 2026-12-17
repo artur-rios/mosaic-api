@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using ArturRios.Mosaic.Infrastructure.Registration;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Mosaic.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
 /// <summary>
-///     <c>GET /api/server</c> (UC-71): anyone reads whether the server takes payments, and its plans or its limits. Paddle
-///     is a stub that counts its requests: reading the plans never calls it.
+///     <c>GET /api/server</c> (UC-71): anyone reads whether the server takes payments, and its plans with Moneta's prices,
+///     or its limits. Moneta is a fake that counts its calls: the catalogue is read once and kept for an hour.
 /// </summary>
 public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
@@ -18,7 +18,7 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
     private const long MegaByte = 1024L * 1024;
     private const long GigaByte = 1024L * MegaByte;
 
-    private readonly StubHandler _paddleApi = new(HttpStatusCode.OK);
+    private readonly FakeMoneta _moneta = new();
 
     private WebApiHost<Program> StartWithPayments()
     {
@@ -28,8 +28,8 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
         }
 
         return StartServer(options => options.ConfigureServices = services =>
-            services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => _paddleApi));
+            services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => _moneta));
     }
 
     private static async Task<(HttpResponseMessage Response, string Body, JsonElement Data)> GetAsync(
@@ -42,18 +42,20 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
     }
 
     [FunctionalFact]
-    public async Task GivenPayments_WhenAnyoneReadsTheServer_ThenItGetsEveryPlanWithItsLimitsAndPricesWithoutPaddleBeingCalled()
+    public async Task GivenPayments_WhenAnyoneReadsTheServer_ThenItGetsEveryPlanWithItsLimitsAndTheCataloguesPrices()
     {
         // Arrange
         var server = StartWithPayments();
 
         // Act
         var (response, body, data) = await GetAsync(server);
+        await GetAsync(server);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(data.GetProperty("paymentsEnabled").GetBoolean());
-        Assert.True(data.GetProperty("usdBeforeTax").GetBoolean());
+        Assert.False(data.TryGetProperty("usdBeforeTax", out _));
+        Assert.False(data.TryGetProperty("checkout", out _));
         Assert.Equal(JsonValueKind.Null, data.GetProperty("limits").ValueKind);
         var plans = data.GetProperty("plans").EnumerateArray().ToList();
         Assert.Equal(["Sync", "SyncPlus", "SyncPro"], plans.Select(plan => plan.GetProperty("plan").GetString()));
@@ -63,16 +65,34 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
             plans.Select(plan => plan.GetProperty("itemBytes").GetInt64()));
         var sync = plans[0].GetProperty("prices").EnumerateArray().ToList();
         Assert.Equal(["Monthly", "Yearly"], sync.Select(price => price.GetProperty("period").GetString()));
-        Assert.Equal([400L, 4000L], sync.Select(price => price.GetProperty("usdCents").GetInt64()));
-        Assert.Equal([1990L, 19900L], sync.Select(price => price.GetProperty("brlCents").GetInt64()));
-        // Paddle's price identifiers stay in the configuration; the checkout page's public values are answered (UC-72).
-        Assert.DoesNotContain("pri_functional", body);
-        Assert.DoesNotContain(FunctionalFixture.PaddleApiKey, body);
-        Assert.DoesNotContain(FunctionalFixture.NotificationSecret, body);
-        var checkout = data.GetProperty("checkout");
-        Assert.Equal("sandbox", checkout.GetProperty("environment").GetString());
-        Assert.Equal("test_functional_tests_client_token", checkout.GetProperty("clientToken").GetString());
-        Assert.Equal(0, _paddleApi.Requests);
+        var monthly = sync[0].GetProperty("amounts").EnumerateArray().ToList();
+        Assert.Equal(["BRL", "USD"], monthly.Select(amount => amount.GetProperty("currency").GetString()));
+        Assert.Equal([1490L, 300L], monthly.Select(amount => amount.GetProperty("amount").GetInt64()));
+        Assert.Equal([14900L, 3000L],
+            sync[1].GetProperty("amounts").EnumerateArray().Select(amount => amount.GetProperty("amount").GetInt64()));
+        // Moneta's price identifiers stay in the configuration, and its keys on the server.
+        Assert.DoesNotContain("price_functional", body);
+        Assert.DoesNotContain(FunctionalFixture.MonetaApiKey, body);
+        Assert.DoesNotContain(FunctionalFixture.WebhookSecret, body);
+        Assert.Equal([FakeMoneta.Products], _moneta.Calls);
+        Assert.Equal($"Bearer {FunctionalFixture.MonetaApiKey}", _moneta.LastAuthorization);
+    }
+
+    [FunctionalFact]
+    public async Task GivenMonetaUnreachable_WhenAnyoneReadsTheServer_ThenThePlansAreGivenWithoutPrices()
+    {
+        // Arrange
+        _moneta.Unavailable(FakeMoneta.Products);
+        var server = StartWithPayments();
+
+        // Act
+        var (response, _, data) = await GetAsync(server);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var plans = data.GetProperty("plans").EnumerateArray().ToList();
+        Assert.Equal(3, plans.Count);
+        Assert.All(plans, plan => Assert.Empty(plan.GetProperty("prices").EnumerateArray()));
     }
 
     [FunctionalFact]
@@ -90,7 +110,6 @@ public class ServerControllerTests(FunctionalFixture fixture) : FunctionalTest(f
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(data.GetProperty("paymentsEnabled").GetBoolean());
         Assert.Empty(data.GetProperty("plans").EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, data.GetProperty("checkout").ValueKind);
         Assert.Equal(5 * GigaByte, data.GetProperty("limits").GetProperty("quotaBytes").GetInt64());
         Assert.Equal(2 * MegaByte, data.GetProperty("limits").GetProperty("itemBytes").GetInt64());
     }

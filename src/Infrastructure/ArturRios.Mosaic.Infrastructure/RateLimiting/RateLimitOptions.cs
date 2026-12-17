@@ -24,9 +24,10 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///             closures (UC-08) and vault passphrase changes (UC-12), each counted per account.
 ///         </item>
 ///         <item>
-///             <c>MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT</c> (120) per <c>MOSAIC_RATE_LIMIT_PADDLE_WINDOW_SECONDS</c>
-///             (60): notifications from one address to <c>POST /api/paddle/notifications</c>. Higher than the
-///             others because Paddle delivers from a handful of addresses, in bursts after a busy minute.
+///             <c>MOSAIC_RATE_LIMIT_BILLING_EVENTS_PERMIT_LIMIT</c> (120) per
+///             <c>MOSAIC_RATE_LIMIT_BILLING_EVENTS_WINDOW_SECONDS</c> (60): the payment provider's events from one
+///             address to <c>POST /api/billing/events</c>. Higher than the others because the provider delivers every
+///             event of the seller, other apps' included, from a handful of addresses, in bursts after a busy minute.
 ///         </item>
 ///         <item>
 ///             <c>MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT</c> (120) per <c>MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS</c>
@@ -60,19 +61,19 @@ public sealed record RateLimitBudget(int PermitLimit, TimeSpan Window);
 ///         </item>
 ///         <item>
 ///             <c>MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT</c> (20) per <c>MOSAIC_RATE_LIMIT_CHECKOUT_WINDOW_SECONDS</c>
-///             (3600): an account's checkouts (UC-72), from any of its devices. Each creates a transaction in Paddle, whose
-///             API allows 240 requests a minute for the whole server: a User picks a plan a few times, not twenty.
+///             (3600): an account's checkouts (UC-72), from any of its devices. Each creates a checkout at the payment
+///             provider: a User picks a plan a few times, not twenty.
 ///         </item>
 ///         <item>
 ///             <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT</c> (30) per
 ///             <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_WINDOW_SECONDS</c> (3600): an account's previews, changes and cancelled
-///             changes of its plan (UC-73), from any of its devices, each of which asks Paddle: a User looks at a few
-///             changes and confirms one, not thirty.
+///             changes of its plan (UC-73), from any of its devices, each change of which asks the payment provider: a
+///             User confirms a change or two, not thirty.
 ///         </item>
 ///         <item>
 ///             <c>MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT</c> (20) per <c>MOSAIC_RATE_LIMIT_PORTAL_WINDOW_SECONDS</c> (3600):
-///             an account's sessions of Paddle's customer portal (UC-74), from any of its devices, each of which asks
-///             Paddle: a User opens the portal a few times, not twenty.
+///             an account's sessions of the payment provider's customer area (UC-74), from any of its devices, each of
+///             which asks the provider: a User opens it a few times, not twenty.
 ///         </item>
 ///     </list>
 /// </remarks>
@@ -84,7 +85,7 @@ public sealed class RateLimitOptions
 
     public RateLimitBudget Target { get; init; } = new(5, TimeSpan.FromSeconds(300));
 
-    public RateLimitBudget Paddle { get; init; } = new(120, TimeSpan.FromSeconds(60));
+    public RateLimitBudget BillingEvents { get; init; } = new(120, TimeSpan.FromSeconds(60));
 
     public RateLimitBudget Renewal { get; init; } = new(120, TimeSpan.FromSeconds(60));
 
@@ -122,7 +123,7 @@ public sealed class RateLimitOptions
         {
             Address = ReadBudget(settings, "ADDRESS", defaults.Address),
             Target = ReadBudget(settings, "TARGET", defaults.Target),
-            Paddle = ReadBudget(settings, "PADDLE", defaults.Paddle),
+            BillingEvents = ReadBudget(settings, "BILLING_EVENTS", defaults.BillingEvents),
             Renewal = ReadBudget(settings, "RENEWAL", defaults.Renewal),
             Session = ReadBudget(settings, "SESSION", defaults.Session),
             Pairing = ReadBudget(settings, "PAIRING", defaults.Pairing),

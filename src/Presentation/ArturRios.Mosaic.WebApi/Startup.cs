@@ -2,9 +2,9 @@ using ArturRios.Data.PostgreSql;
 using ArturRios.Data.Relational.Core.DependencyInjection;
 using ArturRios.Mosaic.Command.Registration;
 using ArturRios.Mosaic.Data.Configuration;
+using ArturRios.Mosaic.Infrastructure.Billing;
 using ArturRios.Mosaic.Infrastructure.CalendarFeeds;
 using ArturRios.Mosaic.Infrastructure.Configuration;
-using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Query.Registration;
 using ArturRios.Mosaic.Shared.Sync;
@@ -103,13 +103,15 @@ public class Startup : WebApiStartup
             throw new InvalidConfigurationException(problems);
         }
 
-        // The same for the end-to-end tests' fake Paddle (PaddleOptions): the API key goes nowhere but Paddle elsewhere.
-        if (settings.Payments.Paddle?.TestApiUrl is not null
+        // The end-to-end tests' fake Moneta is honoured only in their environment (PaymentsOptions), and ignored in any
+        // other, so the API key goes nowhere but Moneta. The host's own environment, which an argument can name too, is
+        // checked again here: one that contradicts the settings' is refused, as for the calendar hosts.
+        if (settings.Payments.TestApiUrl is not null
             && !builder.Environment.IsEnvironment(CalendarFeedOptions.TestEnvironment))
         {
             string[] problems =
             [
-                $"{PaddleOptions.TestApiUrlVariable} is for the end-to-end tests only: it is refused outside the " +
+                $"{PaymentsOptions.TestApiUrlVariable} is for the end-to-end tests only: it is refused outside the " +
                 $"{CalendarFeedOptions.TestEnvironment} environment"
             ];
             Log.Error("The configuration is invalid; the server will not start: {Problems}", problems);
@@ -117,9 +119,15 @@ public class Startup : WebApiStartup
             throw new InvalidConfigurationException(problems);
         }
 
-        if (settings.Payments.Paddle?.TestApiUrl is not null)
+        if (settings.Payments.TestApiUrlIgnored)
         {
-            Log.Warning("Paddle is reached at the end-to-end tests' fake, not at Paddle");
+            Log.Warning("{Variable} is for the end-to-end tests only: it is ignored outside the {Environment} environment",
+                PaymentsOptions.TestApiUrlVariable, CalendarFeedOptions.TestEnvironment);
+        }
+
+        if (settings.Payments.TestApiUrl is not null)
+        {
+            Log.Warning("The payment provider is reached at the end-to-end tests' fake, not at Moneta");
         }
 
         if (settings.CalendarFeed.TestHosts.Count > 0)

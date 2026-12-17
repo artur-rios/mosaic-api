@@ -17,7 +17,7 @@ public class Account : Entity<long>
     /// <summary>The longest email kept: Heimdall's own limit for an address.</summary>
     public const int MaximumEmailLength = 256;
 
-    /// <summary>The account's public identifier; the only account data ever passed to Paddle.</summary>
+    /// <summary>The account's public identifier; the only account data ever passed to the payment provider.</summary>
     public Guid PublicId { get; set; }
 
     /// <summary>Heimdall's public identifier of the identity the account belongs to. Unique.</summary>

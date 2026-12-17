@@ -163,11 +163,6 @@ public abstract class OwnerCommandHandler<TCommand, TOutput>(OwnerCommandService
                 return Refuse(refusal);
             }
 
-            if (change.Retry)
-            {
-                continue;
-            }
-
             var failed = await SaveAsync(target, change.Subscription!, change.IsNew);
 
             if (failed.Count == 0)
@@ -251,13 +246,12 @@ public abstract class OwnerCommandHandler<TCommand, TOutput>(OwnerCommandService
     }
 
     /// <summary>
-    ///     A command's change: its refusal; or that the subscription must be read again; or the subscription to save,
+    ///     A command's change: its refusal; or the subscription to save,
     ///     whether it is new, the message, the output made from the view the devices are told, and what is logged once it
     ///     is saved.
     /// </summary>
     protected sealed record Change(
         GrantRefusal? Refusal = null,
-        bool Retry = false,
         Subscription? Subscription = null,
         bool IsNew = false,
         string Message = "",

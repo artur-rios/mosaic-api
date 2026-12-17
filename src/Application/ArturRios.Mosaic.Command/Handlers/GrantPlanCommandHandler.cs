@@ -20,17 +20,14 @@ namespace ArturRios.Mosaic.Command.Handlers;
 /// </summary>
 /// <remarks>
 ///     <para>
-///         A grant replaces the plan and end of a grant, and takes the place of a paid subscription that no longer
-///         accepts uploads (<see cref="SubscriptionGrants" />). One that still does, active, past due or cancelled within
-///         the period paid, is refused until it is cancelled and its period ends (AF-03). An ended paid subscription that
-///         Paddle has yet to confirm it stopped billing is cancelled in Paddle first, as closing an account does; when
-///         Paddle cannot be reached, nothing is granted.
+///         A grant replaces the plan and end of a grant, and takes the place of a paid subscription that ended
+///         (<see cref="SubscriptionGrants" />). One the payment provider may still bill, active, past due, cancelled until
+///         the provider ends it, or suspended for a payment overdue, is refused until the provider ends it (AF-03).
 ///     </para>
 ///     <para>The log says what was granted and what it replaced, never to whom (NFR-10).</para>
 /// </remarks>
 public class GrantPlanCommandHandler(
     OwnerCommandServices services,
-    ISubscriptionCanceller canceller,
     ILogger<GrantPlanCommandHandler> logger)
     : OwnerCommandHandler<GrantPlanCommand, GrantPlanCommandOutput>(services, logger),
         ICommandHandlerAsync<GrantPlanCommand, GrantPlanCommandOutput>
@@ -47,59 +44,27 @@ public class GrantPlanCommandHandler(
         return command.EndsAt is { } end && end <= now ? AdminMessages.GrantEndPast : null;
     }
 
-    protected override async Task<Change> ChangeAsync(GrantPlanCommand command, Account target,
+    protected override Task<Change> ChangeAsync(GrantPlanCommand command, Account target,
         Subscription? subscription, DateTimeOffset now)
     {
         var plan = PlanNamed(command.Plan)!.Value;
         var result = SubscriptionGrants.Grant(target, subscription, plan, command.EndsAt, now);
 
-        switch (result.Outcome)
+        if (result.Outcome == GrantOutcome.PaidSubscriptionLive)
         {
-            case GrantOutcome.PaidSubscriptionLive:
-                Logger.LogWarning("Refused the owner's grant: the account's paid subscription is live");
+            Logger.LogWarning("Refused the owner's grant: the account's paid subscription is live");
 
-                return new Change(GrantRefusal.PaidSubscriptionLive);
-            case GrantOutcome.PaddleCancelPending:
-                return await CancelInPaddleAsync(target);
+            return Task.FromResult(new Change(GrantRefusal.PaidSubscriptionLive));
         }
 
-        return new Change(Subscription: result.Subscription, IsNew: result.IsNew, Message: AdminMessages.Granted,
+        return Task.FromResult(new Change(Subscription: result.Subscription, IsNew: result.IsNew, Message: AdminMessages.Granted,
             MakeOutput: view => new GrantPlanCommandOutput { Subscription = view, Replaced = result.Replaced.ToString() },
             Saved: () =>
             {
                 MosaicMetrics.OwnerCommand(Operation, "granted");
                 Logger.LogInformation("The owner granted {Plan} to an account {Until}, replacing {Replaced}", plan,
                     command.EndsAt is null ? "with no end" : "until a date", Replacing(result.Replaced));
-            });
-    }
-
-    /// <summary>
-    ///     Asks Paddle to stop billing the account's ended subscription, so a grant does not drop the daily retry (UC-75):
-    ///     once it has, the subscription is read again; when it cannot, nothing is granted.
-    /// </summary>
-    private async Task<Change> CancelInPaddleAsync(Account target)
-    {
-        bool cancelled;
-
-        try
-        {
-            cancelled = await canceller.CancelAsync(target.PublicId, CancellationToken.None);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            Logger.LogWarning("Could not ask Paddle to cancel an ended subscription before a grant ({Failure})",
-                exception.GetType().Name);
-            cancelled = false;
-        }
-
-        if (!cancelled)
-        {
-            Logger.LogWarning("Refused the owner's grant: Paddle has yet to stop billing the account's ended subscription");
-
-            return new Change(GrantRefusal.PaddleUnavailable);
-        }
-
-        return new Change(Retry: true);
+            }));
     }
 
     private static string Replacing(GrantReplacement replaced) => replaced switch

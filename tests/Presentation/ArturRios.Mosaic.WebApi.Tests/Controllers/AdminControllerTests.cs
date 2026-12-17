@@ -19,7 +19,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using static ArturRios.Mosaic.WebApi.Tests.Support.ItemRequests;
-using static ArturRios.Mosaic.WebApi.Tests.Support.PaddleNotifications;
+using static ArturRios.Mosaic.WebApi.Tests.Support.MonetaEvents;
 
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
@@ -372,10 +372,9 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         var (user, email, _) = await UserAsync(server);
         var paidAt = _clock.GetUtcNow().AddSeconds(-30);
         var subscriptionId = NewId("sub");
-        var transactionId = NewId("txn");
-        Assert.Equal(HttpStatusCode.OK, (await PaddleNotifications.PostAsync(server,
-            Envelope("transaction.completed", Transaction(transactionId, subscriptionId, user.AccountId, paidAt),
-                paidAt.AddSeconds(1)), _clock.GetUtcNow(), Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await MonetaEvents.PostAsync(server,
+            Envelope("subscription.created", Subscription(subscriptionId, user.AccountId,
+                periodEndsAt: paidAt.AddMonths(1)), paidAt.AddSeconds(1)), _clock.GetUtcNow(), Token)).StatusCode);
 
         // Act
         var (status, body) = await GrantAsync(server, owner.AccessToken, email);
@@ -384,7 +383,7 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         Assert.Equal(HttpStatusCode.Conflict, status);
         Assert.Equal("paid-subscription-live", RefusalOf(body));
         Assert.Contains("cancelled", body.GetProperty("errors")[0].GetString());
-        Assert.Equal(SubscriptionSource.Paddle, (await SubscriptionOfAsync(server, user.AccountId))!.Source);
+        Assert.Equal(SubscriptionSource.Paid, (await SubscriptionOfAsync(server, user.AccountId))!.Source);
     }
 
     [FunctionalFact]

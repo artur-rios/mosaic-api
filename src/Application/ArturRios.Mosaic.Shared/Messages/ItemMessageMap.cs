@@ -21,6 +21,7 @@ public static class ItemMessageMap
         [ItemMessages.ItemTooLarge] = ContentTooLarge,
         [ItemMessages.QuotaExceeded] = ContentTooLarge,
         [ItemMessages.SubscriptionRequired] = PaymentRequired,
+        [ItemMessages.PaymentOverdue] = PaymentRequired,
         [ItemMessages.AgentDeviceOutsideProjects] = HttpStatusCodes.Forbidden,
         [ItemMessages.AgentDeviceCannotDelete] = HttpStatusCodes.Forbidden,
         [ItemMessages.ContentKeyUnknown] = HttpStatusCodes.BadRequest,

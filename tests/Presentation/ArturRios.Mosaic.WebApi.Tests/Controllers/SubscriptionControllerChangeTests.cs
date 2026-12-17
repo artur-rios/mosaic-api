@@ -2,10 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Mosaic.Command.Sessions;
-using ArturRios.Mosaic.Domain.Billing;
-using ArturRios.Mosaic.Domain.Enums;
-using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Shared.Jobs;
 using ArturRios.Mosaic.WebApi.Hubs;
 using ArturRios.Mosaic.WebApi.Tests.Support;
@@ -18,34 +16,28 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using static ArturRios.Mosaic.WebApi.Tests.Support.ItemRequests;
-using static ArturRios.Mosaic.WebApi.Tests.Support.PaddleNotifications;
+using static ArturRios.Mosaic.WebApi.Tests.Support.MonetaEvents;
 
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
 /// <summary>
-///     UC-73 end to end: previewing, changing and keeping the plan through the real endpoints, Paddle's API a stub and its
-///     notifications signed as Paddle signs them; the daily jobs run on the server's own clock, moved to the renewal, so
-///     the scheduled change is seen reaching Paddle and applying at the renewal only (AF-03 included).
+///     UC-73 end to end: previewing, changing and keeping the plan through the real endpoints, Moneta's API a fake and its
+///     events signed as Standard Webhooks signs them. Moneta decides when a change applies: the server asks it at once,
+///     and its event of the subscription sets the plan, at once or at the renewal.
 /// </summary>
 public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
     private const string ChangeRoute = "/api/subscription/change";
     private const string PreviewRoute = "/api/subscription/change/preview";
-    private const string SyncPlusYearly = "pri_functional_syncplus_yearly";
-    private const string SyncProMonthly = "pri_functional_syncpro_monthly";
-    private const string SyncProYearlyPrice = SyncProYearly;
     private const long MegaByte = 1024L * 1024;
     private const long GigaByte = 1024L * MegaByte;
 
-    private const string ImmediatePreview = """
-        {"data":{"currency_code":"USD","next_billed_at":"2027-01-12T09:30:00Z",
-        "update_summary":{"result":{"action":"charge","amount":"467","currency_code":"USD"}},
-        "recurring_transaction_details":{"totals":{"grand_total":"1500","currency_code":"USD"}}}}
-        """;
+    private static readonly string s_syncPlusYearly = FakeMoneta.PriceId("syncplus", "yearly");
+    private static readonly string s_syncProMonthly = FakeMoneta.PriceId("syncpro", "monthly");
 
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
     private readonly RecordingLoggerProvider _logs = new();
-    private readonly StubHandler _paddle = new(HttpStatusCode.OK, """{"data":{"updated_at":"2026-12-15T10:00:00Z"}}""");
+    private readonly FakeMoneta _moneta = new();
 
     private readonly Guid _identity = Guid.NewGuid();
 
@@ -77,30 +69,28 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
             options.TimeProvider = _clock;
             options.LoggerProviders.Add(_logs);
             options.ConfigureServices = services =>
-                services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                    .ConfigurePrimaryHttpMessageHandler(() => _paddle);
+                services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => _moneta);
         });
     }
 
-    private async Task NotifyAsync(WebApiHost<Program> server, string eventType, object data, DateTimeOffset occurredAt)
+    private async Task NotifyAsync(WebApiHost<Program> server, object data, DateTimeOffset occurredAt)
     {
-        var response = await PostAsync(server, Envelope(eventType, data, occurredAt), Now, Token);
+        var response = await PostAsync(server, Envelope("subscription.updated", data, occurredAt), Now, Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>A checkout paid a second ago: its period ends a month from then.</summary>
+    /// <summary>A checkout paid ten seconds ago: its period ends a month (or a year) from then.</summary>
     private async Task<(string SubscriptionId, DateTimeOffset PeriodEnd)> SubscribeAsync(WebApiHost<Program> server,
-        Guid accountId, string method = "card", string price = SyncPlusMonthly, int months = 1)
+        Guid accountId, string? priceId = null, int months = 1)
     {
         var paidAt = Now.AddSeconds(-10);
         var periodEnd = paidAt.AddMonths(months);
         var subscriptionId = NewId("sub");
-        var transactionId = NewId("txn");
-        await NotifyAsync(server, "transaction.completed",
-            Transaction(transactionId, subscriptionId, accountId, paidAt, method, price: price), paidAt.AddSeconds(1));
-        await NotifyAsync(server, "subscription.created",
-            Subscription(subscriptionId, accountId, price: price, periodEndsAt: periodEnd, firstBilledAt: paidAt,
-                transactionId: transactionId), paidAt.AddSeconds(2));
+        var response = await PostAsync(server, Envelope("subscription.created",
+            Subscription(subscriptionId, accountId, priceId: priceId, periodEndsAt: periodEnd), paidAt.AddSeconds(2)),
+            Now, Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         return (subscriptionId, periodEnd);
     }
@@ -162,63 +152,52 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         await scope.ServiceProvider.GetServices<IDailyJob>().Single(job => job.Name == name).RunAsync(Token);
     }
 
-    /// <summary>
-    ///     The PATCHes sent for <paramref name="subscriptionId" />: the daily jobs run over the whole database, which the
-    ///     functional tests share.
-    /// </summary>
-    private string[] Patches(string subscriptionId) =>
+    /// <summary>The price each change of <paramref name="subscriptionId" /> asked Moneta for, in order.</summary>
+    private string?[] ChangesSent(string subscriptionId) =>
     [
-        .. _paddle.Sent.Select(sent => sent.Call)
-            .Where(call => call.StartsWith($"PATCH /subscriptions/{subscriptionId}", StringComparison.Ordinal))
+        .. _moneta.Sent.Where(sent => sent.Call == $"POST /subscriptions/{subscriptionId}/change")
+            .Select(sent => JsonDocument.Parse(sent.Body!).RootElement.GetProperty("priceId").GetString())
     ];
-
-    /// <summary>The body of the last PATCH sent for <paramref name="subscriptionId" />.</summary>
-    private string? LastPatch(string subscriptionId, string path = "") =>
-        _paddle.Sent.LastOrDefault(sent => sent.Call == $"PATCH /subscriptions/{subscriptionId}{path}").Body;
 
     private static string Refusal(JsonElement data) => data.GetProperty("refusal").GetProperty("code").GetString()!;
 
     [FunctionalFact]
-    public async Task GivenACardPaidPlan_WhenAnUpgradeIsPreviewedAndConfirmed_ThenPaddleChargesTheDifferenceAndItsNotificationAppliesIt()
+    public async Task GivenAPaidPlan_WhenAnUpgradeIsPreviewedAndConfirmed_ThenMonetaIsAskedAndItsEventAppliesIt()
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
         var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        _paddle.Body = ImmediatePreview;
 
         // Act
         var (previewed, preview) = await PreviewAsync(server, device.Access.Token, "SyncPro", "Monthly");
-        _paddle.Body = """{"data":{"updated_at":"2026-12-15T10:00:00Z"}}""";
         var (changed, change) = await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, previewed);
         Assert.Equal("Now", preview.GetProperty("when").GetString());
         Assert.Equal(JsonValueKind.Null, preview.GetProperty("effectiveAt").ValueKind);
-        Assert.Equal(467, preview.GetProperty("chargeNow").GetProperty("amountMinor").GetInt64());
-        Assert.Equal("USD", preview.GetProperty("chargeNow").GetProperty("currency").GetString());
-        Assert.Equal(1500, preview.GetProperty("renewal").GetProperty("amountMinor").GetInt64());
+        Assert.False(preview.TryGetProperty("chargeNow", out _));
+        var price = preview.GetProperty("price");
+        Assert.Equal("Monthly", price.GetProperty("period").GetString());
+        Assert.Equal([7490L, 1500L],
+            price.GetProperty("amounts").EnumerateArray().Select(amount => amount.GetProperty("amount").GetInt64()));
         Assert.Equal(HttpStatusCode.OK, changed);
         Assert.Equal("Now", change.GetProperty("when").GetString());
-        Assert.Equal([$"PATCH /subscriptions/{subscriptionId}/preview", $"PATCH /subscriptions/{subscriptionId}"],
-            Patches(subscriptionId));
-        Assert.Equal(
-            $$$"""{"items":[{"price_id":"{{{SyncProMonthly}}}","quantity":1}],"proration_billing_mode":"prorated_immediately","on_payment_failure":"prevent_change"}""",
-            LastPatch(subscriptionId));
+        Assert.Equal([s_syncProMonthly], ChangesSent(subscriptionId));
 
-        // The server does not set the plan itself: Paddle's notification does (step 2, BR-67).
+        // The server does not set the plan itself: Moneta's event does (step 2, BR-67).
         Assert.Equal("SyncPlus", (await ReadSubscriptionAsync(server, device.Access.Token))
             .GetProperty("subscription").GetProperty("plan").GetString());
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, price: SyncProMonthly, periodEndsAt: periodEnd), Now);
+        await NotifyAsync(server, Subscription(subscriptionId, device.AccountId, priceId: s_syncProMonthly,
+            periodEndsAt: periodEnd), Now);
         var read = await ReadSubscriptionAsync(server, device.Access.Token);
         Assert.Equal("SyncPro", read.GetProperty("subscription").GetProperty("plan").GetString());
         Assert.Equal(100 * GigaByte, read.GetProperty("limits").GetProperty("quotaBytes").GetInt64());
     }
 
     [FunctionalFact]
-    public async Task GivenAMonthlyPlan_WhenItMovesToYearly_ThenItAppliesAtOnceWithTheDifferenceCharged()
+    public async Task GivenAMonthlyPlan_WhenItMovesToYearly_ThenItAppliesAtOnce()
     {
         // Arrange
         var server = Start();
@@ -226,155 +205,62 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         var (subscriptionId, _) = await SubscribeAsync(server, device.AccountId);
 
         // Act
-        var (status, change) = await ChangeAsync(server, device.Access.Token, "SyncPlus", "Yearly");
+        var (status, data) = await ChangeAsync(server, device.Access.Token, "SyncPlus", "Yearly");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("Now", change.GetProperty("when").GetString());
-        Assert.Contains($"\"price_id\":\"{SyncPlusYearly}\"", LastPatch(subscriptionId), StringComparison.Ordinal);
-        Assert.Contains("prorated_immediately", LastPatch(subscriptionId), StringComparison.Ordinal);
+        Assert.Equal("Now", data.GetProperty("when").GetString());
+        Assert.Equal([s_syncPlusYearly], ChangesSent(subscriptionId));
+        Assert.Null((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
     }
 
     [FunctionalFact]
-    public async Task GivenAPixPaidPlan_WhenItIsUpgraded_ThenTheUpgradeWaitsForTheRenewalAndPaddleIsNotAskedNow()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server, _identity);
-        var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId, method: "pix");
-        _paddle.Body = """
-            {"data":{"currency_code":"BRL","next_billed_at":"2027-01-12T09:30:00Z",
-            "update_summary":{"result":{"action":"charge","amount":"0","currency_code":"BRL"}},
-            "recurring_transaction_details":{"totals":{"grand_total":"7490"}}}}
-            """;
-
-        // Act
-        var (previewed, preview) = await PreviewAsync(server, device.Access.Token, "SyncPro", "Monthly");
-        var (changed, change) = await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly");
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, previewed);
-        Assert.Equal("Renewal", preview.GetProperty("when").GetString());
-        Assert.Equal(JsonValueKind.Null, preview.GetProperty("chargeNow").ValueKind);
-        Assert.Equal(7490, preview.GetProperty("renewal").GetProperty("amountMinor").GetInt64());
-        Assert.Equal("BRL", preview.GetProperty("renewal").GetProperty("currency").GetString());
-        Assert.Contains("do_not_bill", LastPatch(subscriptionId, "/preview"), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.OK, changed);
-        Assert.Equal("Renewal", change.GetProperty("when").GetString());
-        Assert.Equal(periodEnd, change.GetProperty("effectiveAt").GetDateTimeOffset(), TimeSpan.FromMilliseconds(1));
-        Assert.Single(Patches(subscriptionId));
-        var scheduled = change.GetProperty("subscription").GetProperty("scheduledChange");
-        Assert.Equal("SyncPro", scheduled.GetProperty("plan").GetString());
-        Assert.Equal("Monthly", scheduled.GetProperty("period").GetString());
-    }
-
-    [FunctionalFact]
-    public async Task GivenADowngradeThatFits_WhenItIsScheduled_ThenPaddleIsToldNearTheRenewalAndTheSmallerPlanAppliesThenOnly()
+    public async Task GivenADowngradeThatFits_WhenItIsChanged_ThenMonetaIsAskedAtOnceAndTheSmallerPlanAppliesAtTheRenewalOnly()
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
         var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        await StoreAsync(server, device.AccountId, 500 * MegaByte);
-
-        // Act: scheduled, and nothing reaches Paddle a month before the renewal.
-        var (status, change) = await ChangeAsync(server, device.Access.Token, "Sync", "Monthly");
-        await RunJobAsync(server, "scheduled-change");
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("Renewal", change.GetProperty("when").GetString());
-        Assert.Empty(Patches(subscriptionId));
-        Assert.Null((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledSentAt);
-
-        // Two days before the renewal, the daily job tells Paddle to bill the smaller plan from it.
-        device = await MoveToAsync(server, periodEnd.AddDays(-2));
-        await RunJobAsync(server, "scheduled-change");
-        Assert.Equal([$"PATCH /subscriptions/{subscriptionId}"], Patches(subscriptionId));
-        Assert.Equal(
-            $$$"""{"items":[{"price_id":"{{{SyncMonthly}}}","quantity":1}],"proration_billing_mode":"do_not_bill"}""",
-            LastPatch(subscriptionId));
-        Assert.NotNull((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledSentAt);
-        await RunJobAsync(server, "scheduled-change");
-        Assert.Single(Patches(subscriptionId));
-
-        // Paddle's notification of the new price, before the renewal, keeps the plan paid for.
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, price: SyncMonthly, periodEndsAt: periodEnd), Now);
-        var held = (await ReadSubscriptionAsync(server, device.Access.Token)).GetProperty("subscription");
-        Assert.Equal("SyncPlus", held.GetProperty("plan").GetString());
-        Assert.Equal("Sync", held.GetProperty("scheduledChange").GetProperty("plan").GetString());
-
-        // The renewal applies it.
-        device = await MoveToAsync(server, periodEnd.AddMinutes(5));
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, price: SyncMonthly, periodEndsAt: periodEnd.AddMonths(1)),
-            periodEnd.AddMinutes(1));
-        var renewed = await ReadSubscriptionAsync(server, device.Access.Token);
-        Assert.Equal("Sync", renewed.GetProperty("subscription").GetProperty("plan").GetString());
-        Assert.Equal(JsonValueKind.Null, renewed.GetProperty("subscription").GetProperty("scheduledChange").ValueKind);
-        Assert.Equal(GigaByte, renewed.GetProperty("limits").GetProperty("quotaBytes").GetInt64());
-    }
-
-    [FunctionalFact]
-    public async Task GivenAYearlyPlan_WhenItMovesToMonthly_ThenItWaitsForTheRenewalWhichPaddleKeeps()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server, _identity);
-        var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId, price: SyncProYearlyPrice,
-            months: 12);
-
-        // Act
-        var (status, change) = await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly");
-        device = await MoveToAsync(server, periodEnd.AddDays(-1));
-        await RunJobAsync(server, "scheduled-change");
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("Renewal", change.GetProperty("when").GetString());
-        Assert.Equal([$"PATCH /subscriptions/{subscriptionId}"], Patches(subscriptionId));
-        Assert.Contains($"\"price_id\":\"{SyncProMonthly}\"", LastPatch(subscriptionId), StringComparison.Ordinal);
-        Assert.Contains("\"proration_billing_mode\":\"do_not_bill\",\"next_billed_at\":\"", LastPatch(subscriptionId),
-            StringComparison.Ordinal);
-    }
-
-    [FunctionalFact]
-    public async Task GivenARenewalWithinThreeDays_WhenADowngradeIsScheduled_ThenPaddleIsToldAtOnce()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server, _identity);
-        var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        device = await MoveToAsync(server, periodEnd.AddDays(-1));
-
-        // Act
-        var (status, _) = await ChangeAsync(server, device.Access.Token, "Sync", "Monthly");
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal([$"PATCH /subscriptions/{subscriptionId}"], Patches(subscriptionId));
-        Assert.NotNull((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledSentAt);
-    }
-
-    [FunctionalFact]
-    public async Task GivenPaddleRenewingNow_WhenADowngradeIsScheduledThatClose_ThenItIsNotScheduled()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server, _identity);
-        var (_, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        device = await MoveToAsync(server, periodEnd.AddMinutes(-10));
-        _paddle.Status = HttpStatusCode.Conflict;
-        _paddle.Body = """{"error":{"type":"request_error","code":"subscription_locked_renewal"}}""";
 
         // Act
         var (status, data) = await ChangeAsync(server, device.Access.Token, "Sync", "Monthly");
 
         // Assert
-        Assert.Equal(HttpStatusCode.Conflict, status);
-        Assert.Equal("renewal-in-progress", Refusal(data));
-        Assert.Null((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("Renewal", data.GetProperty("when").GetString());
+        Assert.Equal(periodEnd.ToUnixTimeSeconds(), data.GetProperty("effectiveAt").GetDateTimeOffset().ToUnixTimeSeconds());
+        Assert.Equal([SyncMonthly], ChangesSent(subscriptionId));
+        var scheduled = (await ReadSubscriptionAsync(server, device.Access.Token)).GetProperty("subscription");
+        Assert.Equal("SyncPlus", scheduled.GetProperty("plan").GetString());
+        Assert.Equal("Sync", scheduled.GetProperty("scheduledChange").GetProperty("plan").GetString());
+
+        // Moneta's event of the renewal applies it, and the schedule is done.
+        device = await MoveToAsync(server, periodEnd.AddMinutes(5));
+        await NotifyAsync(server, Subscription(subscriptionId, device.AccountId, priceId: SyncMonthly,
+            periodEndsAt: periodEnd.AddMonths(1)), periodEnd.AddMinutes(1));
+        var renewed = (await ReadSubscriptionAsync(server, device.Access.Token)).GetProperty("subscription");
+        Assert.Equal("Sync", renewed.GetProperty("plan").GetString());
+        Assert.Equal(JsonValueKind.Null, renewed.GetProperty("scheduledChange").ValueKind);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAYearlyPlan_WhenItMovesToMonthly_ThenItWaitsForTheRenewal()
+    {
+        // Arrange
+        var server = Start();
+        var device = await SignInDeviceAsync(server, _identity);
+        var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId, s_syncPlusYearly, months: 12);
+
+        // Act
+        var (status, data) = await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("Renewal", data.GetProperty("when").GetString());
+        Assert.Equal([s_syncProMonthly], ChangesSent(subscriptionId));
+        var subscription = await SubscriptionOfAsync(server, device.AccountId);
+        Assert.Equal(Domain.Enums.Plan.SyncPro, subscription!.ScheduledPlan);
+        Assert.Equal(periodEnd.ToUnixTimeSeconds(), subscription.ScheduledAt!.Value.ToUnixTimeSeconds());
     }
 
     [FunctionalFact]
@@ -401,8 +287,7 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
             Assert.Equal(5 * MegaByte, refusal.GetProperty("excessBytes").GetInt64());
         }
 
-        Assert.Equal(0, _paddle.Requests);
-        Assert.Null((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
@@ -450,16 +335,13 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         Assert.Equal(3 * MegaByte, (await ReadSubscriptionAsync(server, listener.Access.Token)).GetProperty("subscription")
             .GetProperty("scheduledChange").GetProperty("excessBytes").GetInt64());
 
-        // At the renewal the smaller plan applies anyway, and uploads are refused until the data fits.
+        // Until the renewal the plan paid for holds; at it, the smaller plan applies anyway, and uploads are refused
+        // until the data fits.
         device = await MoveToAsync(server, periodEnd.AddDays(-2));
-        await RunJobAsync(server, "scheduled-change");
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, price: SyncMonthly, periodEndsAt: periodEnd), Now);
         Assert.Equal(HttpStatusCode.OK, (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [1, 2, 3], key)).Status);
         device = await MoveToAsync(server, periodEnd.AddMinutes(5));
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, price: SyncMonthly, periodEndsAt: periodEnd.AddMonths(1)),
-            periodEnd.AddMinutes(1));
+        await NotifyAsync(server, Subscription(subscriptionId, device.AccountId, priceId: SyncMonthly,
+            periodEndsAt: periodEnd.AddMonths(1)), periodEnd.AddMinutes(1));
         var renewed = await ReadSubscriptionAsync(server, device.Access.Token);
         Assert.Equal("Sync", renewed.GetProperty("subscription").GetProperty("plan").GetString());
         Assert.True(renewed.GetProperty("limits").GetProperty("storedBytes").GetInt64()
@@ -502,7 +384,7 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
     }
 
     [FunctionalFact]
-    public async Task GivenADowngradePaddleWasNotToldOf_WhenThePlanIsKept_ThenTheScheduleIsClearedWithoutAskingPaddle()
+    public async Task GivenAScheduledDowngrade_WhenThePlanIsKept_ThenMonetaIsAskedForTheCurrentPlanAndTheScheduleIsCleared()
     {
         // Arrange
         var server = Start();
@@ -518,84 +400,27 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(JsonValueKind.Null, data.GetProperty("subscription").GetProperty("scheduledChange").ValueKind);
         Assert.Equal(HttpStatusCode.OK, again);
-        Assert.Empty(Patches(subscriptionId));
+        Assert.Equal([SyncMonthly, SyncPlusMonthly], ChangesSent(subscriptionId));
         Assert.Null((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
     }
 
     [FunctionalFact]
-    public async Task GivenADowngradePaddleWasToldOf_WhenThePlanIsKept_ThenPaddleBillsTheCurrentPlanAgainAndItsLateNotificationIsSkipped()
+    public async Task GivenMonetaUnreachable_WhenAScheduledDowngradeIsKept_ThenTheChangeStaysScheduled()
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
-        var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
+        await SubscribeAsync(server, device.AccountId);
         await ChangeAsync(server, device.Access.Token, "Sync", "Monthly");
-        device = await MoveToAsync(server, periodEnd.AddDays(-2));
-        await RunJobAsync(server, "scheduled-change");
-        var toldAt = Now;
-        device = await MoveToAsync(server, toldAt.AddMinutes(1));
-        var undoneAt = Now;
-        _paddle.Body = $$$"""{"data":{"updated_at":"{{{undoneAt.UtcDateTime:yyyy-MM-ddTHH:mm:ss.ffffffZ}}}"}}""";
-
-        // Act
-        var (status, _) = await KeepAsync(server, device.Access.Token);
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, price: SyncMonthly, periodEndsAt: periodEnd), toldAt);
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal(2, Patches(subscriptionId).Length);
-        Assert.Equal(
-            $$$"""{"items":[{"price_id":"{{{SyncPlusMonthly}}}","quantity":1}],"proration_billing_mode":"do_not_bill"}""",
-            LastPatch(subscriptionId));
-        var subscription = (await SubscriptionOfAsync(server, device.AccountId))!;
-        Assert.Equal(Plan.SyncPlus, subscription.Plan);
-        Assert.Null(subscription.ScheduledPlan);
-        Assert.Null(subscription.ScheduledSentAt);
-    }
-
-    [FunctionalFact]
-    public async Task GivenPaddleUnreachable_WhenAToldDowngradeIsKept_ThenTheChangeStaysScheduled()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server, _identity);
-        var (_, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        await ChangeAsync(server, device.Access.Token, "Sync", "Monthly");
-        device = await MoveToAsync(server, periodEnd.AddDays(-2));
-        await RunJobAsync(server, "scheduled-change");
-        _paddle.Status = HttpStatusCode.InternalServerError;
+        _moneta.Unavailable(FakeMoneta.Change);
 
         // Act
         var (status, data) = await KeepAsync(server, device.Access.Token);
 
         // Assert
         Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
-        Assert.Equal("paddle-unavailable", Refusal(data));
-        Assert.Equal(Plan.Sync, (await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
-    }
-
-    [FunctionalFact]
-    public async Task GivenAScheduledChange_WhenPaddleRenewsAtTheOldPrice_ThenTheChangeMovesToTheNextRenewalWithAWarning()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server, _identity);
-        var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        await ChangeAsync(server, device.Access.Token, "Sync", "Monthly");
-        device = await MoveToAsync(server, periodEnd.AddMinutes(5));
-
-        // Act
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, periodEndsAt: periodEnd.AddMonths(1)), periodEnd.AddMinutes(1));
-
-        // Assert
-        var subscription = (await SubscriptionOfAsync(server, device.AccountId))!;
-        Assert.Equal(Plan.SyncPlus, subscription.Plan);
-        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
-        Assert.Equal(periodEnd.AddMonths(1), subscription.ScheduledAt!.Value, TimeSpan.FromMilliseconds(1));
-        Assert.Contains(_logs.Entries, entry =>
-            entry.Message == "The scheduled change missed the renewal and moves to the next one");
+        Assert.Equal("billing-unavailable", Refusal(data));
+        Assert.Equal(Domain.Enums.Plan.Sync, (await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
     }
 
     [FunctionalTheory]
@@ -608,7 +433,7 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
-        var (subscriptionId, _) = await SubscribeAsync(server, device.AccountId);
+        await SubscribeAsync(server, device.AccountId);
 
         // Act
         var (status, data) = await ChangeAsync(server, device.Access.Token, plan, period);
@@ -616,7 +441,7 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         // Assert
         Assert.Equal(expected, status);
         Assert.Equal(code, Refusal(data));
-        Assert.Empty(Patches(subscriptionId));
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
@@ -638,21 +463,22 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         Assert.Equal("no-paid-subscription", Refusal(preview));
         Assert.Equal(HttpStatusCode.OK, kept);
         Assert.Equal(JsonValueKind.Null, keep.GetProperty("subscription").ValueKind);
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalTheory]
-    [InlineData("past_due", null, "subscription-past-due")]
-    [InlineData("active", "cancel", "subscription-cancelled")]
-    public async Task GivenASubscriptionPaddleWillNotChange_WhenItsPlanIsChanged_ThenItIsRefusedWithoutAskingPaddle(
-        string status, string? scheduledAction, string code)
+    [InlineData("PastDue", false, "subscription-past-due")]
+    [InlineData("Suspended", false, "subscription-unpaid")]
+    [InlineData("Active", true, "subscription-cancelled")]
+    public async Task GivenASubscriptionThatCannotChange_WhenItsPlanIsChanged_ThenItIsRefusedWithoutAskingMoneta(
+        string state, bool cancelAtPeriodEnd, string code)
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
         var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        await NotifyAsync(server, "subscription.updated", Subscription(subscriptionId, device.AccountId, status,
-            periodEndsAt: periodEnd, scheduledAction: scheduledAction), Now);
+        await NotifyAsync(server, Subscription(subscriptionId, device.AccountId, state, periodEndsAt: periodEnd,
+            cancelAtPeriodEnd: cancelAtPeriodEnd), Now);
 
         // Act
         var (answered, data) = await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly");
@@ -660,7 +486,7 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, answered);
         Assert.Equal(code, Refusal(data));
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
@@ -681,18 +507,24 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
     }
 
     [FunctionalTheory]
-    [InlineData(HttpStatusCode.BadRequest, "subscription_payment_declined", HttpStatusCode.PaymentRequired, "payment-declined")]
-    [InlineData(HttpStatusCode.Conflict, "subscription_locked_renewal", HttpStatusCode.Conflict, "renewal-in-progress")]
-    [InlineData(HttpStatusCode.InternalServerError, "internal_error", HttpStatusCode.ServiceUnavailable, "paddle-unavailable")]
-    public async Task GivenPaddleRefusingAnUpgrade_WhenItIsConfirmed_ThenNothingChangesAndTheAppIsToldWhy(
-        HttpStatusCode paddleStatus, string paddleCode, HttpStatusCode expected, string code)
+    [InlineData(false, HttpStatusCode.Conflict, "change-refused")]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable, "billing-unavailable")]
+    public async Task GivenMonetaNotTakingAnUpgrade_WhenItIsConfirmed_ThenNothingChangesAndTheAppIsToldWhy(
+        bool unreachable, HttpStatusCode expected, string code)
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
         await SubscribeAsync(server, device.AccountId);
-        _paddle.Status = paddleStatus;
-        _paddle.Body = $$$"""{"error":{"type":"request_error","code":"{{{paddleCode}}}"}}""";
+
+        if (unreachable)
+        {
+            _moneta.Unavailable(FakeMoneta.Change);
+        }
+        else
+        {
+            _moneta.Refuse(FakeMoneta.Change, "subscription-not-active");
+        }
 
         // Act
         var (status, data) = await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly");
@@ -701,34 +533,37 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         // Assert
         Assert.Equal(expected, status);
         Assert.Equal(code, Refusal(data));
-        Assert.Equal(expected, previewed);
+        Assert.Equal(HttpStatusCode.OK, previewed);
         Assert.Equal("SyncPlus", (await ReadSubscriptionAsync(server, device.Access.Token))
             .GetProperty("subscription").GetProperty("plan").GetString());
+        Assert.Null((await SubscriptionOfAsync(server, device.AccountId))!.ScheduledPlan);
     }
 
     [FunctionalFact]
-    public async Task GivenAnAccountPastItsBudget_WhenItChangesThePlanAgain_ThenItIsToldToWait()
+    public async Task GivenAnAccountPastItsBudget_WhenItChangesThePlanAgain_ThenItIsToldToWaitAndPreviewsStillAnswer()
     {
         // Arrange
         Env.Set("MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT", "1");
         var server = Start();
         var device = await SignInDeviceAsync(server, _identity);
         var (subscriptionId, _) = await SubscribeAsync(server, device.AccountId);
-        _paddle.Body = ImmediatePreview;
         await PreviewAsync(server, device.Access.Token, "SyncPro", "Monthly");
+        Assert.Equal(HttpStatusCode.OK, (await ChangeAsync(server, device.Access.Token, "SyncPro", "Monthly")).Status);
 
         // Act
         using var request = new HttpRequestMessage(HttpMethod.Post, ChangeRoute)
         {
-            Content = JsonContent.Create(new { plan = "SyncPro", period = "Monthly" })
+            Content = JsonContent.Create(new { plan = "SyncPro", period = "Yearly" })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", device.Access.Token);
         var response = await server.Client.SendAsync(request, Token);
+        var (previewed, _) = await PreviewAsync(server, device.Access.Token, "SyncPro", "Yearly");
 
         // Assert
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         Assert.NotNull(response.Headers.RetryAfter);
-        Assert.Single(Patches(subscriptionId));
+        Assert.Single(ChangesSent(subscriptionId));
+        Assert.Equal(HttpStatusCode.OK, previewed);
     }
 
     [FunctionalFact]
@@ -747,7 +582,7 @@ public class SubscriptionControllerChangeTests(FunctionalFixture fixture) : Func
         Assert.Equal(HttpStatusCode.NotFound, changed);
         Assert.Equal(HttpStatusCode.NotFound, previewed);
         Assert.Equal(HttpStatusCode.NotFound, kept);
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]

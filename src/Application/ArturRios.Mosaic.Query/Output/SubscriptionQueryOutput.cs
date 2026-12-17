@@ -6,7 +6,7 @@ namespace ArturRios.Mosaic.Query.Output;
 /// <summary>
 ///     An account's subscription, its scheduled change and its limits (System Requirements Document §5.7), as the app shows
 ///     them: what <c>SubscriptionChanged</c> announces, and what the app reads to show a checkout's subscription as
-///     pending until Paddle's notification arrives (UC-72 AF-03).
+///     pending until the payment provider's event arrives (UC-72 AF-03).
 /// </summary>
 public class SubscriptionQueryOutput : QueryOutput
 {
@@ -15,9 +15,6 @@ public class SubscriptionQueryOutput : QueryOutput
 
     /// <summary>The subscription; <see langword="null" /> while the account has none.</summary>
     public SubscriptionView? Subscription { get; init; }
-
-    /// <summary>When the first payment was made, from which the 14-day refund window counts (BR-68).</summary>
-    public DateTimeOffset? FirstPaidAt { get; init; }
 
     /// <summary>
     ///     When the server deletes the vault, while the subscription has ended (FR-BL-10): the date the daily job set, or

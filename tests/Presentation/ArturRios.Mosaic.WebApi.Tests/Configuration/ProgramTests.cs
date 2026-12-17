@@ -45,7 +45,7 @@ public class ProgramTests(FunctionalFixture fixture) : FunctionalTest(fixture)
     }
 
     [FunctionalFact]
-    public void GivenAnUnusableSecretAndPaymentsWithoutPaddle_WhenValidated_ThenNoSecretIsPrintedAndEveryPaddleSettingIsNamed()
+    public void GivenAnUnusableSecretAndPaymentsWithoutMoneta_WhenValidated_ThenNoSecretIsPrintedAndEveryMonetaSettingIsNamed()
     {
         // Arrange
         const string shortKey = "functional-short-key";
@@ -62,8 +62,9 @@ public class ProgramTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         Assert.DoesNotContain(FunctionalFixture.PreviousSigningKey, printed);
         Assert.DoesNotContain(Fixture.ConnectionString, printed);
         Assert.Contains("MOSAIC_AUTH_SIGNING_KEY must be at least 32 characters", printed);
-        Assert.Contains("MOSAIC_PADDLE_NOTIFICATION_SECRET is not set", printed);
-        Assert.Contains("MOSAIC_PADDLE_PRICE_SYNCPRO_YEARLY is not set", printed);
+        Assert.Contains("MOSAIC_MONETA_WEBHOOK_SECRET", printed);
+        Assert.Contains("MOSAIC_MONETA_PRICE_IDS", printed);
+        Assert.Contains("MOSAIC_MONETA_SUCCESS_URL is not set", printed);
     }
 
     [FunctionalFact]
@@ -80,12 +81,12 @@ public class ProgramTests(FunctionalFixture fixture) : FunctionalTest(fixture)
     }
 
     [FunctionalTheory]
-    [InlineData("MOSAIC_PADDLE_ENVIRONMENT")]
-    [InlineData("MOSAIC_PADDLE_API_KEY")]
-    [InlineData("MOSAIC_PADDLE_NOTIFICATION_SECRET")]
-    [InlineData("MOSAIC_PADDLE_CLIENT_TOKEN")]
-    [InlineData("MOSAIC_PADDLE_PRICE_SYNCPLUS_YEARLY")]
-    public void GivenPaymentsOnWithAPaddleSettingMissing_WhenTheServerStarts_ThenItRefusesToRunNamingItAndNoSecret(
+    [InlineData("MOSAIC_MONETA_BASE_URL")]
+    [InlineData("MOSAIC_MONETA_API_KEY")]
+    [InlineData("MOSAIC_MONETA_WEBHOOK_SECRET")]
+    [InlineData("MOSAIC_MONETA_PRICE_IDS")]
+    [InlineData("MOSAIC_MONETA_CANCEL_URL")]
+    public void GivenPaymentsOnWithAMonetaSettingMissing_WhenTheServerStarts_ThenItRefusesToRunNamingItAndNoSecret(
         string missing)
     {
         // Arrange
@@ -104,13 +105,13 @@ public class ProgramTests(FunctionalFixture fixture) : FunctionalTest(fixture)
         var refusal = Assert.ThrowsAny<Exception>(starting);
         var printed = _output + _error.ToString();
         Assert.Equal(1, exitCode);
-        Assert.Contains($"{missing} is not set", printed);
-        Assert.DoesNotContain(FunctionalFixture.PaddleApiKey, printed + refusal);
-        Assert.DoesNotContain(FunctionalFixture.NotificationSecret, printed + refusal);
+        Assert.Contains(missing, printed);
+        Assert.DoesNotContain(FunctionalFixture.MonetaApiKey, printed + refusal);
+        Assert.DoesNotContain(FunctionalFixture.WebhookSecret, printed + refusal);
     }
 
     [FunctionalFact]
-    public void GivenPaymentsOnWithEveryPaddleSetting_WhenTheConfigurationIsValidated_ThenItExitsZero()
+    public void GivenPaymentsOnWithEveryMonetaSetting_WhenTheConfigurationIsValidated_ThenItExitsZero()
     {
         // Arrange
         foreach (var (name, value) in FunctionalFixture.PaymentsOn())

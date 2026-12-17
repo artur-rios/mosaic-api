@@ -1,5 +1,7 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mediator.Command.Interfaces;
+using ArturRios.Mosaic.Command.Billing;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Output;
 using ArturRios.Mosaic.Domain.Billing;
@@ -9,7 +11,6 @@ using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Metrics;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Output;
@@ -20,33 +21,31 @@ namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
 ///     Changes the plan of an active paid subscription (UC-73, FR-BL-05, FR-BL-06), as <see cref="PlanChangeCheck" />
-///     decides: a change that makes nothing smaller is asked of Paddle at once, and one that makes anything smaller, or any
-///     change paid with Pix, is scheduled for the renewal.
+///     decides: every change is asked of the payment provider at once, which applies it now or schedules it for the
+///     renewal by its own rule (<see cref="PlanChanges.TimingOf" />).
 /// </summary>
 /// <remarks>
 ///     <para>
-///         <b>At once (step 2).</b> Paddle charges the difference for the rest of the period and keeps the change only if
-///         it is paid. The server stores nothing: Paddle's notification applies the plan (UC-75, BR-67). A declined payment
-///         changes nothing.
+///         <b>At once (step 2).</b> The provider charges for the change and keeps it only if it is paid. The server stores
+///         nothing: the provider's event applies the plan (UC-75, BR-67). A refusal, such as a declined card, changes
+///         nothing.
 ///     </para>
 ///     <para>
-///         <b>At the renewal (step 3, AF-01).</b> The server keeps the change in the subscription, and nothing goes to
-///         Paddle then: the daily job tells Paddle shortly before the renewal (<see cref="IScheduledChangeNotice" />). A
-///         change scheduled when the renewal is that close already is told to Paddle at once, and one Paddle refuses for its
-///         renewal under way is not scheduled. The devices are told <c>SubscriptionChanged</c>.
+///         <b>At the renewal (step 3, AF-01).</b> The provider schedules it, and the server keeps a record of it in the
+///         subscription, which the devices see and the downgrade warning reads (FR-BL-07), until an event shows it applied
+///         or dropped. The devices are told <c>SubscriptionChanged</c>. The provider has scheduled it whether or not the
+///         record is saved: a record that cannot be saved is logged, and the change answered all the same.
 ///     </para>
 ///     <para>
-///         Every change asked of Paddle spends one of the account's <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget, as a
-///         scheduled one does. Nothing of the account is logged (NFR-10).
+///         Every change spends one of the account's <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget. Nothing of the account
+///         is logged (NFR-10).
 ///     </para>
 /// </remarks>
 public class ChangePlanCommandHandler(
     AccountLimits limits,
-    PaddlePrices prices,
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncRepository<Subscription, long> subscriptions,
-    IPaddleClient paddle,
-    IScheduledChangeNotice notice,
+    IBillingProvider provider,
     ILiveConnections liveConnections,
     SubscriptionSettings settings,
     ITargetRateLimiter limiter,
@@ -82,7 +81,7 @@ public class ChangePlanCommandHandler(
         var subscription = await subscriptions.Query()
             .FirstOrDefaultAsync(x => x.AccountId == account.Id, cancellationToken);
         var (change, refusal) = PlanChangeCheck.Check(subscription, account.StoredBytes, command.Plan, command.Period,
-            prices, clock.GetUtcNow());
+            clock.GetUtcNow());
 
         if (change is null)
         {
@@ -97,25 +96,27 @@ public class ChangePlanCommandHandler(
                 limiter.WindowOf(RateLimitScopes.PlanChange));
         }
 
-        return change.Timing == PlanChangeTiming.Now
-            ? await ChangeNowAsync(change, cancellationToken)
-            : await ScheduleAsync(command.AccountId, subscription!, account.StoredBytes, change);
-    }
+        // Not the request's token from here on: a change the provider may have made is answered and recorded.
+        var changed = await provider.ChangePlanAsync(change.SubscriptionId, BillingPlans.CodeOf(change.Target.Plan),
+            BillingPlans.CycleOf(change.Target.Period), Guid.NewGuid().ToString("N"), CancellationToken.None);
 
-    /// <summary>Asks Paddle for the change at once (step 2); its notification applies the plan.</summary>
-    private async Task<DataOutput<ChangePlanCommandOutput?>> ChangeNowAsync(AcceptedPlanChange change,
-        CancellationToken cancellationToken)
-    {
-        var update = await paddle.ChangeItemsAsync(change.Paddle, cancellationToken);
-
-        if (update.Outcome != PaddleUpdateOutcome.Updated)
+        if (changed.Outcome != BillingOutcomes.Ok)
         {
-            return Refused(PlanChangeAnswers.RefusalOf(update.Outcome));
+            logger.LogInformation("The provider did not change a plan: it answered {Outcome}", changed.Outcome);
+
+            return Refused(PlanChangeAnswers.RefusalOf(changed.Outcome));
         }
 
+        return change.Timing == PlanChangeTiming.Now
+            ? ChangedNow(change)
+            : await ScheduledAsync(command.AccountId, subscription!, account.StoredBytes, change);
+    }
+
+    /// <summary>The change the provider applied at once (step 2); its event applies the plan.</summary>
+    private DataOutput<ChangePlanCommandOutput?> ChangedNow(AcceptedPlanChange change)
+    {
         MosaicMetrics.PlanChange("change", "now");
-        logger.LogInformation("Asked Paddle to change a plan to {Plan} {Period} at once", change.Target.Plan,
-            change.Target.Period);
+        logger.LogInformation("Changed a plan to {Plan} {Period} at once", change.Target.Plan, change.Target.Period);
 
         return DataOutput<ChangePlanCommandOutput?>.New
             .WithData(new ChangePlanCommandOutput
@@ -127,36 +128,37 @@ public class ChangePlanCommandHandler(
             .WithMessage(SubscriptionMessages.PlanChanging);
     }
 
-    /// <summary>
-    ///     Schedules the change for the renewal (step 3, AF-01), telling Paddle at once only when the renewal is within
-    ///     <see cref="PlanChanges.PaddleNotice" />, as the daily job would have.
-    /// </summary>
-    private async Task<DataOutput<ChangePlanCommandOutput?>> ScheduleAsync(Guid accountId, Subscription subscription,
+    /// <summary>Records the change the provider scheduled for the renewal (step 3, AF-01), and tells the devices.</summary>
+    private async Task<DataOutput<ChangePlanCommandOutput?>> ScheduledAsync(Guid accountId, Subscription subscription,
         long storedBytes, AcceptedPlanChange change)
     {
+        var saved = await SubscriptionUpdates.SaveAsync(subscriptions, subscription, current =>
+        {
+            // Read again after an event: still the subscription changed, on the plan changed from.
+            if (current is not { ProviderSubscriptionId: { } id, Period: { } period, CurrentPeriodEndsAt: { } renewal }
+                || id != change.SubscriptionId || new PlanChoice(current.Plan, period) != change.Current)
+            {
+                return false;
+            }
+
+            current.Schedule(change.Target, renewal);
+
+            return true;
+        }, clock);
+
         var now = clock.GetUtcNow();
-        subscription.Schedule(change.Target, change.Renewal);
-        subscription.UpdatedAt = now;
+        SubscriptionView? view = null;
 
-        // Not the request's token from here on: a change that has begun to be saved is saved or not, never half.
-        if (!(await subscriptions.UpdateAsync(subscription, CancellationToken.None)).Success)
+        if (saved is null)
         {
-            return Refused(PlanChangeAnswers.NotSaved);
+            logger.LogWarning("The provider scheduled a change of plan the server could not record: an event of the "
+                              + "subscription clears it at the renewal");
         }
-
-        if (change.Renewal - now <= PlanChanges.PaddleNotice
-            && await notice.SendAsync(subscription, CancellationToken.None) is { Outcome: PaddleUpdateOutcome.RenewalLocked })
+        else
         {
-            // Paddle is renewing it now: the change would miss this renewal, so it is not scheduled at all.
-            subscription.ClearSchedule();
-            subscription.UpdatedAt = clock.GetUtcNow();
-            await subscriptions.UpdateAsync(subscription, CancellationToken.None);
-
-            return Refused(PlanChangeAnswers.RefusalOf(PaddleUpdateOutcome.RenewalLocked));
+            view = SubscriptionView.Of(saved, now, storedBytes, settings.DowngradeWarning);
+            await liveConnections.SubscriptionChangedAsync(accountId, view, CancellationToken.None);
         }
-
-        var view = SubscriptionView.Of(subscription, now, storedBytes, settings.DowngradeWarning);
-        await liveConnections.SubscriptionChangedAsync(accountId, view, CancellationToken.None);
 
         MosaicMetrics.PlanChange("change", "scheduled");
         logger.LogInformation("Scheduled a change of plan to {Plan} {Period} for the renewal", change.Target.Plan,
@@ -168,7 +170,7 @@ public class ChangePlanCommandHandler(
                 Plan = change.Target.Plan.ToString(),
                 Period = change.Target.Period.ToString(),
                 When = PlanChangeTiming.Renewal.ToString(),
-                EffectiveAt = change.Renewal,
+                EffectiveAt = saved?.ScheduledAt ?? change.Renewal,
                 Subscription = view
             })
             .WithMessage(SubscriptionMessages.PlanChangeScheduled);

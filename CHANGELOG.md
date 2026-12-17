@@ -10,9 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The server's foundation: the ASP.NET Core solution, its configuration with `--validate-configuration`
-  and `--migrate`, device session tokens, the sync hub at `/hubs/sync`, the Heimdall and Paddle clients,
+  and `--migrate`, device session tokens, the sync hub at `/hubs/sync`, the Heimdall client,
   the content storage volume, rate limits, the daily job scheduler, `/healthcheck`, `/api/about`, the
-  private metrics port with `/metrics` and `/internal/health`, and Paddle's notification endpoint.
+  private metrics port with `/metrics` and `/internal/health`, and the payment provider's events endpoint.
 - The Docker image and the self-hosting Compose file (`deploy/self-host/`), with Heimdall and PostgreSQL.
 - The backup and restore procedure (`docs/operations/backup-and-restore.md`).
 - Registering with an invitation (UC-01): `POST /api/auth/invitations/check` says whether an invitation
@@ -258,56 +258,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (409); while another device holds the replacement's claim, a new project key is 409.
 - Reading the plans (UC-71): `GET /api/server`, anonymous and cacheable for five minutes, says whether the server
   takes payments (`paymentsEnabled`) and, when it does, the plans `Sync`, `SyncPlus` and `SyncPro` with their storage
-  and item size in bytes and their monthly and yearly prices in US cents (before tax, `usdBeforeTax`) and Brazilian
-  centavos; without payments, no plans and the server's `limits` from `MOSAIC_QUOTA_ACCOUNT_BYTES` and
-  `MOSAIC_QUOTA_ITEM_BYTES` (`null` for no limit). The figures are one catalog in the server's code; Paddle is never
-  called, and its price identifiers are never shown.
-- Applying Paddle's notifications (UC-75): with payments on, a verified notification is recorded once and applied to
-  the account named by `custom_data.mosaic_account_id`: `subscription.created`, `.activated`, `.updated`, `.past_due`
-  and `.canceled` keep its plan, period, status, period end and Paddle's subscription and customer, from the price's
-  `MOSAIC_PADDLE_PRICE_*`; `transaction.completed` records the first payment and Pix; a full refund of the first
-  payment within 14 days ends the subscription at once and has Paddle cancel it, retried by the daily
-  `subscription-end` job when Paddle is unreachable. Unknown accounts and prices, repeats and older notifications are
-  recorded and change nothing. Every device of the account is told `SubscriptionChanged`.
-- `GET /api/subscription` answers the account's subscription, scheduled change, first payment, vault deletion date and
-  limits to a full device.
+  and item size in bytes and their monthly and yearly prices as Moneta's catalogue lists them, each in every currency
+  it is sold in (`prices: [{ period, amounts: [{ currency, amount }] }]`, read at most once an hour, the last prices
+  kept while Moneta cannot be read, none before the first read); without payments, no plans and the server's `limits`
+  from `MOSAIC_QUOTA_ACCOUNT_BYTES` and `MOSAIC_QUOTA_ITEM_BYTES` (`null` for no limit). The sizes are one catalog in
+  the server's code; Moneta's price identifiers are never shown.
+- Payments through Moneta, reached only through `ArturRios.Billing` and `ArturRios.Billing.Moneta`, by card only. With
+  `MOSAIC_PAYMENTS_ENABLED`, the server needs `MOSAIC_MONETA_BASE_URL`, `MOSAIC_MONETA_API_KEY`,
+  `MOSAIC_MONETA_WEBHOOK_SECRET`, `MOSAIC_MONETA_PRICE_IDS`, `MOSAIC_MONETA_SUCCESS_URL` and
+  `MOSAIC_MONETA_CANCEL_URL`, and takes `MOSAIC_MONETA_RETURN_URL`; `/internal/health` checks Moneta as `billing`.
+- Applying Moneta's events (UC-75): with payments on, `POST /api/billing/events` takes an event whose Standard
+  Webhooks signature verifies, records it once and applies it to the account its checkout's reference names, proved
+  under the webhook secret: a subscription's state, plan, period and period end follow Moneta's, from the price's
+  entry in `MOSAIC_MONETA_PRICE_IDS`. `Active` makes it active, `PastDue` past due (uploads go on), `Suspended`
+  unpaid (uploads refused with a message of their own, no deletion date), a cancellation at the period's end
+  `Cancelled` (uploads go on until Moneta ends it), and `Canceled` ends it. An event that matches no account is
+  answered `200` and not recorded; unknown prices, repeats and older events are recorded and change nothing. Every
+  device of the account is told `SubscriptionChanged`. `MOSAIC_RATE_LIMIT_BILLING_EVENTS_*` (120 a minute per
+  address) limits the endpoint, and `mosaic.billing.events` counts the events by outcome.
+- `GET /api/subscription` answers the account's subscription (`source` `Paid` or `Grant`; `status` `Active`,
+  `PastDue`, `Unpaid`, `Cancelled` or `Ended`), scheduled change, vault deletion date and limits to a full device.
 - `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS` (default 30, 1 to 3650) sets how long an ended subscription's vault is
   kept.
 - The migration `AddSubscriptions` adds the `subscription` table.
-- Subscribing to a plan (UC-72): `POST /api/subscription/checkout` with `{ plan, period }` creates Paddle's
-  transaction for the plan's price with only the account's public identifier in `custom_data`, and answers its
-  `transactionId` and `checkoutUrl`; `404` with payments off, `403` from an agent device, `400` for a plan or period
-  the server does not sell, `409` while a subscription or grant is live, `503` when Paddle cannot be reached, and
-  `429` past the account's `MOSAIC_RATE_LIMIT_CHECKOUT_*` budget (20 an hour). `mosaic.billing.checkouts` counts them
-  by outcome.
-- With payments on, `GET /api/server` answers `checkout`: Paddle's environment and client-side token, which the web
-  host's checkout page opens Paddle's checkout with.
-- A second paid Paddle subscription for an account whose subscription is live is still not applied, and now logs a
-  warning with both Paddle subscription identifiers, and counts `duplicate-subscription`, so the Owner can refund it.
-- `MOSAIC_PADDLE_TEST_API_URL`, for the end-to-end tests only: the Paddle API address the server calls, honoured only
-  in the `E2E` environment; in any other the server refuses to start.
+- Subscribing to a plan (UC-72): `POST /api/subscription/checkout` with `{ plan, period }` creates Moneta's hosted
+  checkout for the plan's price, with only the account's public identifier as its reference, and answers its
+  `checkoutId` and `checkoutUrl`; `404` with payments off, `403` from an agent device, `400` for a plan or period the
+  server does not sell, `409` while a subscription or grant is live or the subscription is unpaid, `503` when Moneta
+  cannot be reached or refuses, and `429` past the account's `MOSAIC_RATE_LIMIT_CHECKOUT_*` budget (20 an hour).
+  `mosaic.billing.checkouts` counts them by outcome.
+- A second paid subscription for an account whose subscription is live is not applied: it logs a warning without
+  identifiers and counts `duplicate-subscription`, so the Owner can cancel and refund it in Moneta.
+- `MOSAIC_MONETA_TEST_API_URL`, for the end-to-end tests only: the fake Moneta the server calls instead, honoured only
+  in the `E2E` environment; in any other it is ignored, with a warning at start-up.
 - Changing the plan (UC-73): `POST /api/subscription/change/preview` and `POST /api/subscription/change` with
-  `{ plan, period }`. A change that makes nothing smaller is asked of Paddle at once, charging the difference, and its
-  notification applies it; one that makes anything smaller, and any change paid with Pix, is scheduled for the
-  renewal, which the daily `scheduled-change` job tells Paddle within three days of. A downgrade the data does not fit
-  is refused `409` with how much to delete. `DELETE /api/subscription/change` keeps the plan, undoing a change Paddle
-  was told of. Every preview, change and undoing spends the account's `MOSAIC_RATE_LIMIT_PLAN_CHANGE_*` budget (30 an
-  hour); `mosaic.billing.plan_changes` counts them by operation and outcome.
+  `{ plan, period }`. Every change is asked of Moneta at once: one that makes nothing smaller applies at once, Moneta
+  charging the difference, and its event applies it; one that makes anything smaller Moneta schedules for the
+  renewal, and the server keeps a record of it for the devices. The preview answers when the change applies and the
+  new plan's catalogue price. A downgrade the data does not fit is refused `409` with how much to delete; Moneta
+  refusing a change is `409` `change-refused`, and Moneta unreachable `503` `billing-unavailable`.
+  `DELETE /api/subscription/change` keeps the plan, asking Moneta for the current one again. Every change and keeping
+  of the plan spends the account's `MOSAIC_RATE_LIMIT_PLAN_CHANGE_*` budget (30 an hour), previews none;
+  `mosaic.billing.plan_changes` counts them by operation and outcome.
 - `MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS` (default 7, 1 to 60): from then before the renewal, a scheduled
   downgrade the data outgrew shows `scheduledChange.excessBytes`, and the daily `downgrade-warning` job tells the
   devices `SubscriptionChanged`.
-- The migration `AddScheduledChanges` adds when a scheduled change applies and when Paddle was told of it.
-- Managing billing in Paddle's portal (UC-74): `POST /api/subscription/portal` creates a session of Paddle's customer
-  portal for the account's paid subscription, sending Paddle its customer and subscription identifiers alone, and
-  answers the overview and, when Paddle gives them, the links that cancel the subscription and update its payment
-  method. The links are never logged or stored, and are taken only on Paddle's portal hosts; an overview on another
-  host is answered `503` with the host logged. Refused without a paid subscription to manage (`409`), from an agent
-  device (`403`) and with payments off (`404`); each session spends the account's `MOSAIC_RATE_LIMIT_PORTAL_*` budget
-  (20 an hour), and `mosaic.billing.portal_sessions` counts them by outcome.
-- Ending a subscription (UC-76): a subscription cancelled past its period paid, or a grant past its end date, shows
-  `Ended` and refuses uploads from that instant, and the daily `subscription-end` job marks it ended and sets the
-  vault deletion date, the date `GET /api/subscription` already showed; a renewal saved at the same moment wins. A
-  past-due subscription is never ended by the server. After the retention the daily `ended-vault-deletion` job
+- The migration `AddScheduledChanges` adds when a scheduled change applies.
+- Managing billing (UC-74): `POST /api/subscription/portal` creates a session link into Moneta's customer area for the
+  account's paid subscription, sending Moneta its customer identifier alone, and answers it as `url`. The link is
+  never logged or stored. Refused without a paid subscription to manage (`409`), from an agent device (`403`) and
+  with payments off (`404`); allowed for an unpaid subscription, so it can be paid. Each session spends the account's
+  `MOSAIC_RATE_LIMIT_PORTAL_*` budget (20 an hour), and `mosaic.billing.portal_sessions` counts them by outcome.
+- The migration `MoveBillingToMoneta` replaces the former provider's notifications table with `billing_event`,
+  names the subscription's identifiers at the provider provider-neutrally (`provider_subscription_id`,
+  `provider_customer_id`), marks paid subscriptions `Paid`, and drops the columns of the first payment, the payment
+  method and the scheduled change's notice.
+- Ending a subscription (UC-76): a paid subscription ends when Moneta's event says so, and a grant past its end date
+  shows `Ended` and refuses uploads from that instant; the daily `subscription-end` job marks grants ended and sets the
+  vault deletion date, the date `GET /api/subscription` already showed, and ends a paid subscription cancelled for its
+  period's end whose event has not arrived a day after it, once Moneta answers that it ended it; a renewal saved at
+  the same moment wins. A past-due or unpaid subscription is never ended by the server. After the retention the daily `ended-vault-deletion` job
   deletes the account's items, content keys, envelopes, sealed keys, pairings and stored contents, keeping the
   account, its devices and its revision counter, unless a subscription saved one instant earlier accepts uploads.
   Both jobs log counts only.
@@ -330,12 +340,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- With payments on, uploads are accepted while the account's subscription is active, past due, or cancelled with
-  its paid period running, within its plan's storage and item limits (FR-BL-02), instead of never;
+- With payments on, uploads are accepted while the account's subscription is active, past due, or cancelled until
+  Moneta ends it, within its plan's storage and item limits (FR-BL-02), instead of never;
   `GET /api/accounts/me` names the plan and when it renews.
-- Closing an account with a live Paddle subscription now cancels it in Paddle at once first.
-- A Paddle notification that another paid subscription of the account was cancelled or paused no longer takes the
-  place of a live grant.
+- Closing an account with a live paid subscription now cancels it in Moneta at once first.
+- An event of another paid subscription of the account no longer takes the place of a live grant.
 - Removing a full device now records each content key the vault keeps as due with the vault key, and
   `keyReplacement.contentKeyIds` lists the keys due without a successor in every case; `retiringKeyIds` lists those
   with one that are not retired yet. Uploads, and opening an agent device's pairing, refuse a replaced key as unknown.

@@ -14,7 +14,7 @@ public class DatabaseHealthCheckTests
     public async Task GivenADatabaseThatAnswers_WhenChecked_ThenItIsHealthyAndRequired()
     {
         // Arrange
-        var check = new DatabaseHealthCheck(new AsyncFakeRepository<PaddleNotification, long>());
+        var check = new DatabaseHealthCheck(new AsyncFakeRepository<BillingEvent, long>());
 
         // Act
         var status = await check.CheckAsync(TestContext.Current.CancellationToken);
@@ -29,7 +29,7 @@ public class DatabaseHealthCheckTests
     public async Task GivenADatabaseThatFails_WhenChecked_ThenTheFailureIsThrownForTheReportToCount()
     {
         // Arrange
-        var reader = new Mock<IAsyncReadOnlyRepository<PaddleNotification, long>>();
+        var reader = new Mock<IAsyncReadOnlyRepository<BillingEvent, long>>();
         reader.Setup(r => r.Query()).Throws(new InvalidOperationException("connection refused"));
         var check = new DatabaseHealthCheck(reader.Object);
 
