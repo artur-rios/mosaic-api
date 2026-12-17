@@ -4,11 +4,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ArturRios.Billing;
 using ArturRios.Billing.Moneta.Registration;
+using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using Microsoft.Extensions.DependencyInjection;
-using ArturRios.Mosaic.Shared.Messages;
 using static ArturRios.Mosaic.WebApi.Tests.Support.MonetaEvents;
 
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;

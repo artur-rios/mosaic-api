@@ -1,12 +1,12 @@
 using System.Net;
 using System.Text;
+using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
 using ArturRios.Util.Test.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
-using ArturRios.Mosaic.Shared.Messages;
 using static ArturRios.Mosaic.WebApi.Tests.Support.MonetaEvents;
 
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
