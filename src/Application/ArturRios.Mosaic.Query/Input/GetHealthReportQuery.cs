@@ -8,6 +8,6 @@ namespace ArturRios.Mosaic.Query.Input;
 /// </summary>
 public class GetHealthReportQuery : BaseQuery
 {
-    /// <summary>Whether the checks the server can work without (Heimdall, Paddle) are run too.</summary>
+    /// <summary>Whether the checks the server can work without (Heimdall, the payment provider) are run too.</summary>
     public bool IncludeOptional { get; init; }
 }

@@ -21,8 +21,8 @@ public static class RateLimitingConfiguration
     /// <summary>The anonymous endpoints' policy: <see cref="RateLimitOptions.Address" /> per address.</summary>
     public const string AnonymousAddressPolicy = "anonymous-address";
 
-    /// <summary>Paddle's notifications' policy: <see cref="RateLimitOptions.Paddle" /> per address.</summary>
-    public const string PaddleNotificationsPolicy = "paddle-notifications";
+    /// <summary>The payment provider's events' policy: <see cref="RateLimitOptions.BillingEvents" /> per address.</summary>
+    public const string BillingEventsPolicy = "billing-events";
 
     /// <summary>
     ///     Session renewals' policy (UC-05): <see cref="RateLimitOptions.Renewal" /> per address, a budget apart from
@@ -63,7 +63,7 @@ public static class RateLimitingConfiguration
             };
 
             limiter.AddPolicy(AnonymousAddressPolicy, context => PerAddress(context, options.Address));
-            limiter.AddPolicy(PaddleNotificationsPolicy, context => PerAddress(context, options.Paddle));
+            limiter.AddPolicy(BillingEventsPolicy, context => PerAddress(context, options.BillingEvents));
             limiter.AddPolicy(SessionRenewalAddressPolicy, context => PerAddress(context, options.Renewal));
             limiter.AddPolicy(PairingClaimAddressPolicy, context => PerAddress(context, options.Pairing));
         });
@@ -108,7 +108,7 @@ public static class RateLimitingConfiguration
     private static TimeSpan WindowOf(HttpContext context, RateLimitOptions options) =>
         context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
         {
-            PaddleNotificationsPolicy => options.Paddle.Window,
+            BillingEventsPolicy => options.BillingEvents.Window,
             SessionRenewalAddressPolicy => options.Renewal.Window,
             PairingClaimAddressPolicy => options.Pairing.Window,
             _ => options.Address.Window

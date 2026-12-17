@@ -16,7 +16,7 @@ public sealed record HealthCheckResponse(string Status, IReadOnlyDictionary<stri
 ///     <c>GET /healthcheck</c>: liveness and readiness, for the container's probe and the reverse proxy. The
 ///     database and the storage volume answer, or the server is unhealthy and answers 503.
 /// </summary>
-/// <remarks>Only the required checks run here; Heimdall's and Paddle's are <c>/internal/health</c>'s.</remarks>
+/// <remarks>Only the required checks run here; Heimdall's and the payment provider's are <c>/internal/health</c>'s.</remarks>
 [Route("healthcheck")]
 public class HealthCheckController(QueryMediator queries) : Controller
 {

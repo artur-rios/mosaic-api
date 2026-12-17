@@ -21,7 +21,7 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
 
     public DbSet<DeviceSession> DeviceSessions { get; init; }
 
-    public DbSet<PaddleNotification> PaddleNotifications { get; init; }
+    public DbSet<BillingEvent> BillingEvents { get; init; }
 
     public DbSet<VaultEnvelope> VaultEnvelopes { get; init; }
 
@@ -55,7 +55,7 @@ public class AppDbContext(DbContextOptions options) : BaseDbContext(options)
         modelBuilder.Entity<Account>().Configure();
         modelBuilder.Entity<Device>().Configure();
         modelBuilder.Entity<DeviceSession>().Configure();
-        modelBuilder.Entity<PaddleNotification>().Configure();
+        modelBuilder.Entity<BillingEvent>().Configure();
         modelBuilder.Entity<VaultEnvelope>().Configure();
         modelBuilder.Entity<ContentKey>().Configure();
         modelBuilder.Entity<DeviceKeyGrant>().Configure();

@@ -26,8 +26,8 @@ public class CommandServiceCollectionExtensionsTests
         // Assert
         Assert.Contains(services, d => d.ServiceType == typeof(CommandMediator));
         Assert.Contains(services, d =>
-            d.ServiceType == typeof(ICommandHandlerAsync<RecordPaddleNotificationCommand, RecordPaddleNotificationCommandOutput>)
-            && d.ImplementationType == typeof(RecordPaddleNotificationCommandHandler));
+            d.ServiceType == typeof(ICommandHandlerAsync<RecordBillingEventCommand, RecordBillingEventCommandOutput>)
+            && d.ImplementationType == typeof(RecordBillingEventCommandHandler));
         Assert.Contains(services, d =>
             d.ServiceType == typeof(ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>)
             && d.ImplementationType == typeof(RegisterCommandHandler));

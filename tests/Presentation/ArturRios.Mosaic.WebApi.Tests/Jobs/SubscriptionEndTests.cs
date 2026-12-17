@@ -2,10 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
-using ArturRios.Mosaic.Infrastructure.Registration;
+using ArturRios.Mosaic.Infrastructure.Jobs;
 using ArturRios.Mosaic.Shared.Jobs;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.WebApi.Tests.Support;
@@ -14,17 +15,19 @@ using ArturRios.Util.Test.Functional;
 using ArturRios.Util.Test.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using static ArturRios.Mosaic.WebApi.Tests.Support.ItemRequests;
-using static ArturRios.Mosaic.WebApi.Tests.Support.PaddleNotifications;
+using static ArturRios.Mosaic.WebApi.Tests.Support.MonetaEvents;
 
 namespace ArturRios.Mosaic.WebApi.Tests.Jobs;
 
 /// <summary>
-///     UC-76 end to end on the server: a subscription past its end is shown ended, refuses uploads and is marked ended by
-///     the daily job, all three at the same instant and with the same deletion date; 30 days later the deletion job
-///     deletes the vault and keeps the account, and a device that holds the vault uploads it again once subscribed. The
-///     jobs run as the scheduler runs them, on a clock the test holds still; Paddle's API is a stub.
+///     UC-76 end to end on the server: a grant past its end is shown ended, refuses uploads and is marked ended by the
+///     daily job, all three at the same instant and with the same deletion date; a paid subscription ends when Moneta
+///     says so, the job reading back one whose event never arrived; 30 days later the deletion job deletes the vault and
+///     keeps the account, and a device that holds the vault uploads it again once subscribed. The jobs run as the
+///     scheduler runs them, on a clock the test holds still; Moneta is a fake.
 /// </summary>
 public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
@@ -36,7 +39,7 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
 
     private readonly RecordingLoggerProvider _logs = new();
-    private readonly StubHandler _paddle = new(HttpStatusCode.OK, """{"data":{"status":"canceled"}}""");
+    private readonly FakeMoneta _moneta = new();
 
     private DateTimeOffset Now => _clock.GetUtcNow();
 
@@ -52,10 +55,17 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
             options.TimeProvider = _clock;
             options.LoggerProviders.Add(_logs);
             options.ConfigureServices = services =>
-                services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                    .ConfigurePrimaryHttpMessageHandler(() => _paddle);
+                services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => _moneta);
         });
     }
+
+    /// <summary>
+    ///     The calls Moneta was sent about <paramref name="subscriptionId" />: the daily jobs run over the whole database,
+    ///     which the functional tests share.
+    /// </summary>
+    private string[] CallsFor(string subscriptionId) =>
+        [.. _moneta.Calls.Where(call => call.Contains(subscriptionId, StringComparison.Ordinal))];
 
     private static async Task RunAsync(WebApiHost<Program> server, string job)
     {
@@ -63,9 +73,12 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         await scope.ServiceProvider.GetServices<IDailyJob>().Single(x => x.Name == job).RunAsync(Token);
     }
 
-    /// <summary>Gives the account a subscription as the notifications or a grant leave it.</summary>
-    private Task SubscriptionAsync(WebApiHost<Program> server, Guid accountId, SubscriptionStatus status,
-        DateTimeOffset? periodEndsAt, SubscriptionSource source = SubscriptionSource.Paddle) =>
+    /// <summary>
+    ///     Gives the account a subscription as Moneta's events or a grant leave it: Moneta's identifier of it, for a paid
+    ///     one.
+    /// </summary>
+    private Task<string?> SubscriptionAsync(WebApiHost<Program> server, Guid accountId, SubscriptionStatus status,
+        DateTimeOffset? periodEndsAt, SubscriptionSource source = SubscriptionSource.Paid) =>
         QueryDatabaseAsync(server, async database =>
         {
             var account = await database.Accounts.SingleAsync(x => x.PublicId == accountId, Token);
@@ -79,13 +92,14 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
 
             subscription.Source = source;
             subscription.Plan = Plan.Sync;
-            subscription.Period = source == SubscriptionSource.Paddle ? BillingPeriod.Monthly : null;
+            subscription.Period = source == SubscriptionSource.Paid ? BillingPeriod.Monthly : null;
             subscription.Status = status;
-            subscription.PaddleSubscriptionId = source == SubscriptionSource.Paddle ? NewId("sub") : null;
+            subscription.ProviderSubscriptionId = source == SubscriptionSource.Paid ? NewId("sub") : null;
             subscription.CurrentPeriodEndsAt = periodEndsAt;
             subscription.UpdatedAt = Now.AddDays(-10);
+            await database.SaveChangesAsync(Token);
 
-            return await database.SaveChangesAsync(Token);
+            return subscription.ProviderSubscriptionId;
         });
 
     private static Task<(Subscription? Subscription, Account Account)> StoredAsync(WebApiHost<Program> server,
@@ -191,14 +205,14 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
             await database.Devices.CountAsync(x => x.Account.PublicId == accountId, Token)));
 
     [FunctionalFact]
-    public async Task GivenACancelledSubscription_WhenItsPeriodEnds_ThenTheViewTheUploadsAndTheJobAgreeAtThatInstant()
+    public async Task GivenAGrantUntilADate_WhenTheDatePasses_ThenTheViewTheUploadsAndTheJobAgreeAtThatInstant()
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server);
         var key = await ContentKeyAsync(server, device.DeviceId);
-        var periodEnd = Now.AddSeconds(1);
-        await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.Cancelled, periodEnd);
+        var grantEnd = Now.AddSeconds(1);
+        await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.Active, grantEnd, SubscriptionSource.Grant);
 
         // Act: one second before the end, then at it.
         var before = await ReadSubscriptionAsync(server, device.Access.Token);
@@ -213,22 +227,92 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         var (stored, account) = await StoredAsync(server, device.AccountId);
 
         // Assert
-        Assert.Equal("Cancelled", StatusOf(before));
+        Assert.Equal("Active", StatusOf(before));
         Assert.Null(DeletesAt(before));
         Assert.Equal(HttpStatusCode.OK, uploadBefore);
-        Assert.Equal(SubscriptionStatus.Cancelled, storedBefore!.Status);
+        Assert.Equal(SubscriptionStatus.Active, storedBefore!.Status);
 
         Assert.Equal("Ended", StatusOf(shown));
         Assert.False(shown.GetProperty("subscription").GetProperty("active").GetBoolean());
-        Assert.Equal(periodEnd + s_retention, DeletesAt(shown));
+        Assert.Equal(grantEnd + s_retention, DeletesAt(shown));
         Assert.Equal(HttpStatusCode.PaymentRequired, uploadAtEnd);
 
         Assert.Equal(SubscriptionStatus.Ended, stored!.Status);
-        Assert.Equal(periodEnd, stored.CurrentPeriodEndsAt);
-        Assert.Equal(periodEnd + s_retention, account.VaultDeletesAt);
+        Assert.Equal(grantEnd + s_retention, account.VaultDeletesAt);
         Assert.Equal("Ended", StatusOf(afterJob));
         Assert.Equal(DeletesAt(shown), DeletesAt(afterJob));
-        Assert.Equal(0, _paddle.Requests);
+    }
+
+    [FunctionalFact]
+    public async Task GivenAPaidSubscriptionCancelledForItsPeriodsEnd_WhenItsEventNeverArrives_ThenItSyncsUntilMonetaSaysItEnded()
+    {
+        // Arrange
+        var server = Start();
+        var identity = Guid.NewGuid();
+        var device = await SignInDeviceAsync(server, identity);
+        var key = await ContentKeyAsync(server, device.DeviceId);
+        var periodEnd = Now.AddSeconds(1);
+        var subscriptionId = await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.Cancelled, periodEnd);
+
+        // Act: past the end, Moneta's event is still awaited; a day after it, the job asks Moneta. The clock moves by
+        // hours, and an access token lasts minutes: the device signs in again each time.
+        _clock.Advance(TimeSpan.FromHours(1));
+        device = await SignInDeviceAsync(server, identity);
+        await RunAsync(server, "subscription-end");
+        var waiting = await ReadSubscriptionAsync(server, device.Access.Token);
+        var uploadWaiting = (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [1], key)).Status;
+        var callsWaiting = CallsFor(subscriptionId!);
+        _clock.Advance(SubscriptionEndJob.EventGrace);
+        device = await SignInDeviceAsync(server, identity);
+        await RunAsync(server, "subscription-end");
+        var ended = await ReadSubscriptionAsync(server, device.Access.Token);
+        var uploadEnded = (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [2], key)).Status;
+        var (stored, account) = await StoredAsync(server, device.AccountId);
+
+        // Assert
+        Assert.Equal("Cancelled", StatusOf(waiting));
+        Assert.True(waiting.GetProperty("subscription").GetProperty("active").GetBoolean());
+        Assert.Null(DeletesAt(waiting));
+        Assert.Equal(HttpStatusCode.OK, uploadWaiting);
+        Assert.Empty(callsWaiting);
+
+        Assert.Equal([$"GET /subscriptions/{subscriptionId}"], CallsFor(subscriptionId!));
+        Assert.Equal("Ended", StatusOf(ended));
+        Assert.Equal(periodEnd + s_retention, DeletesAt(ended));
+        Assert.Equal(HttpStatusCode.PaymentRequired, uploadEnded);
+        Assert.Equal(SubscriptionStatus.Ended, stored!.Status);
+        Assert.Equal(periodEnd, stored.CurrentPeriodEndsAt);
+        Assert.Equal(periodEnd + s_retention, account.VaultDeletesAt);
+    }
+
+    [FunctionalTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenACancelledSubscriptionMonetaHasNotEnded_WhenTheJobAsksIt_ThenItIsLeftAsItIs(bool unreachable)
+    {
+        // Arrange
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.Cancelled, Now.AddDays(-2));
+
+        if (unreachable)
+        {
+            _moneta.Unavailable(FakeMoneta.Subscription);
+        }
+        else
+        {
+            _moneta.SubscriptionIs("Active");
+        }
+
+        // Act
+        await RunAsync(server, "subscription-end");
+
+        // Assert
+        var (stored, account) = await StoredAsync(server, device.AccountId);
+        Assert.Equal(SubscriptionStatus.Cancelled, stored!.Status);
+        Assert.Null(account.VaultDeletesAt);
+        Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.DoesNotContain(_logs.Entries, entry => entry.ToString().Contains(stored.ProviderSubscriptionId!));
     }
 
     [FunctionalFact]
@@ -262,24 +346,30 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
             (await SendAsync(server, HttpMethod.Get, "/api/vault", device.Access.Token)).Status);
     }
 
-    [FunctionalFact]
-    public async Task GivenAPastDueSubscriptionPastItsPeriod_WhenTheJobRuns_ThenItIsLeftAloneAndStillAcceptsUploads()
+    [FunctionalTheory]
+    [InlineData(SubscriptionStatus.PastDue, HttpStatusCode.OK)]
+    [InlineData(SubscriptionStatus.Unpaid, HttpStatusCode.PaymentRequired)]
+    public async Task GivenAnOverduePaymentPastItsPeriod_WhenTheJobRuns_ThenItIsLeftAloneWithNoDeletionDate(
+        SubscriptionStatus status, HttpStatusCode upload)
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server);
         var key = await ContentKeyAsync(server, device.DeviceId);
-        await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.PastDue, Now.AddDays(-5));
+        await SubscriptionAsync(server, device.AccountId, status, Now.AddDays(-5));
 
         // Act
         await RunAsync(server, "subscription-end");
 
         // Assert
         var (stored, account) = await StoredAsync(server, device.AccountId);
-        Assert.Equal(SubscriptionStatus.PastDue, stored!.Status);
+        Assert.Equal(status, stored!.Status);
         Assert.Null(account.VaultDeletesAt);
-        Assert.Equal("PastDue", StatusOf(await ReadSubscriptionAsync(server, device.Access.Token)));
-        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [1], key)).Status);
+        var read = await ReadSubscriptionAsync(server, device.Access.Token);
+        Assert.Equal(status.ToString(), StatusOf(read));
+        Assert.Null(DeletesAt(read));
+        Assert.Equal(upload, (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [1], key)).Status);
+        Assert.Empty(CallsFor(stored.ProviderSubscriptionId!));
     }
 
     [FunctionalFact]
@@ -294,14 +384,10 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         await RunAsync(server, "subscription-end");
         Assert.Equal(Now.AddDays(1), DeletesAt(await ReadSubscriptionAsync(server, device.Access.Token)));
 
-        // Act: a new checkout, as Paddle notifies it.
+        // Act: a new checkout, as Moneta's event tells of it.
         var subscriptionId = NewId("sub");
-        var transactionId = NewId("txn");
-        await PostAsync(server, PaddleNotifications.Envelope("transaction.completed",
-            Transaction(transactionId, subscriptionId, device.AccountId, Now), Now), Now, Token);
-        await PostAsync(server, PaddleNotifications.Envelope("subscription.created",
-            Subscription(subscriptionId, device.AccountId, periodEndsAt: Now.AddMonths(1), firstBilledAt: Now,
-                transactionId: transactionId), Now), Now, Token);
+        Assert.Equal(HttpStatusCode.OK, (await MonetaEvents.PostAsync(server, MonetaEvents.Envelope("subscription.created",
+            Subscription(subscriptionId, device.AccountId, periodEndsAt: Now.AddMonths(1)), Now), Now, Token)).StatusCode);
         await RunAsync(server, "ended-vault-deletion");
         var read = await ReadSubscriptionAsync(server, device.Access.Token);
         // Even a deletion date left behind is not acted on: the job checks the subscription again before deleting.

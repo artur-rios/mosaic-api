@@ -107,6 +107,13 @@ public class CreateVaultCommandHandler(
 
             var allowance = await allowances.ForAccountAsync(command.AccountId, cancellationToken);
 
+            if (allowance.PaymentOverdue)
+            {
+                logger.LogInformation("Refused a deleted vault's upload: a payment of the subscription is overdue");
+
+                return Failure(VaultMessages.PaymentOverdueToUpload);
+            }
+
             if (allowance.PaymentsEnabled && !allowance.SubscriptionActive)
             {
                 logger.LogInformation("Refused a deleted vault's upload: the account has no active subscription");

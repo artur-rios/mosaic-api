@@ -8,21 +8,21 @@ namespace ArturRios.Mosaic.WebApi.Metrics;
 
 /// <summary>
 ///     <c>GET /internal/health</c> on the metrics port (Operations &amp; Infrastructure Document §5): every check,
-///     Heimdall's and (with payments on) Paddle's included, with how long each took.
+///     Heimdall's and (with payments on) the payment provider's included, with how long each took.
 /// </summary>
 /// <remarks>
 ///     <para>The body:</para>
 ///     <code>
 /// {
 ///   "status": "Healthy | Degraded | Unhealthy",
-///   "checks": { "database": "…", "storage": "…", "heimdall": "…", "paddle": "…" },
-///   "durationsMs": { "database": 3, "storage": 1, "heimdall": 12, "paddle": 80 }
+///   "checks": { "database": "…", "storage": "…", "heimdall": "…", "billing": "…" },
+///   "durationsMs": { "database": 3, "storage": 1, "heimdall": 12, "billing": 80 }
 /// }
 ///     </code>
 ///     <para>
-///         200 unless the server is unhealthy, 503 then. A failing Heimdall or Paddle makes it degraded, not
+///         200 unless the server is unhealthy, 503 then. A failing Heimdall or payment provider makes it degraded, not
 ///         unhealthy. The report is kept <see cref="CacheFor" />, so a scraper polling it hard does not turn
-///         into load on Heimdall and Paddle.
+///         into load on Heimdall and the provider.
 ///     </para>
 /// </remarks>
 public static class InternalHealthEndpoint

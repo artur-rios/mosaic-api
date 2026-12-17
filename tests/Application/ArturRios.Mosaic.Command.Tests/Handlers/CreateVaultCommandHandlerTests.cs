@@ -316,6 +316,24 @@ public class CreateVaultCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenAVaultTheServerDeleted_WhenADeviceUploadsItAgainWithAPaymentOverdue_ThenItIsRefusedAsPaymentOverdue()
+    {
+        // Arrange
+        var deletedAt = SignInTestBed.Now.AddDays(-3);
+        _account.VaultDeletedAt = deletedAt;
+        _allowance.Setup(x => x.ForAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UploadAllowance(false, true, null, null, PaymentOverdue: true));
+
+        // Act
+        var output = await Handler().HandleAsync(Command(_account, x => x.VaultKeyVersion = 1), Token);
+
+        // Assert
+        Assert.Equal([VaultMessages.PaymentOverdueToUpload], output.Errors);
+        Assert.Equal(deletedAt, _account.VaultDeletedAt);
+        Assert.Empty(_envelopes.Query());
+    }
+
+    [UnitFact]
     public async Task GivenAVaultTheServerDeleted_WhenADeviceCreatesANewVaultNamingNoKeyVersion_ThenItIsToldTheVaultWasDeleted()
     {
         // Arrange

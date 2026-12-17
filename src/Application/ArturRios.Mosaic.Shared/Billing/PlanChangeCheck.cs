@@ -2,17 +2,17 @@ using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Messages;
-using ArturRios.Mosaic.Shared.Payments;
 
 namespace ArturRios.Mosaic.Shared.Billing;
 
-/// <summary>A change of plan the server accepts (UC-73): what it moves to, when, and what Paddle is asked.</summary>
+/// <summary>A change of plan the server accepts (UC-73): what it moves to, and when.</summary>
+/// <param name="Current">The plan and period it moves from.</param>
 /// <param name="Target">The plan and period it moves to.</param>
-/// <param name="Timing">Whether it applies at once or at the renewal.</param>
-/// <param name="Renewal">The renewal of the period paid: when a scheduled change applies.</param>
-/// <param name="Paddle">The change Paddle is asked to make, or to preview.</param>
-public sealed record AcceptedPlanChange(PlanChoice Target, PlanChangeTiming Timing, DateTimeOffset Renewal,
-    PaddleItemsChange Paddle);
+/// <param name="Timing">Whether the provider applies it at once or at the renewal.</param>
+/// <param name="Renewal">The renewal of the period paid: when a change for the renewal applies.</param>
+/// <param name="SubscriptionId">The provider's identifier of the subscription to change.</param>
+public sealed record AcceptedPlanChange(PlanChoice Current, PlanChoice Target, PlanChangeTiming Timing,
+    DateTimeOffset Renewal, string SubscriptionId);
 
 /// <summary>Why a change of plan is refused, with what the app shows of it.</summary>
 /// <param name="Message">The refusal, one of <see cref="SubscriptionMessages" />.</param>
@@ -34,19 +34,15 @@ public static class PlanChangeCheck
     ///     named as <c>GET /api/server</c> names them, for an account storing <paramref name="storedBytes" />.
     /// </summary>
     public static (AcceptedPlanChange? Change, PlanChangeRefusal? Refusal) Check(Subscription? subscription,
-        long storedBytes, string? plan, string? period, PaddlePrices prices, DateTimeOffset now)
+        long storedBytes, string? plan, string? period, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(prices);
-
-        if (Named<Plan>(plan) is not { } targetPlan || Named<BillingPeriod>(period) is not { } targetPeriod
-                                                    || prices.IdOf(new PlanChoice(targetPlan, targetPeriod)) is not { } priceId)
+        if (BillingPlans.Named(plan, period) is not { } target)
         {
             return Refuse(SubscriptionMessages.PlanInvalid, "plan-invalid");
         }
 
-        var target = new PlanChoice(targetPlan, targetPeriod);
-
-        if (subscription is null || subscription.Status == SubscriptionStatus.Ended || !subscription.AcceptsUploads(now))
+        if (subscription is null || subscription.Status == SubscriptionStatus.Ended
+                                 || (subscription.Source == SubscriptionSource.Grant && !subscription.AcceptsUploads(now)))
         {
             return Refuse(SubscriptionMessages.NoPaidSubscription, "no-paid-subscription");
         }
@@ -56,17 +52,20 @@ public static class PlanChangeCheck
             return Refuse(SubscriptionMessages.GrantNotChangeable, "grant");
         }
 
-        if (subscription.Status == SubscriptionStatus.PastDue)
+        switch (subscription.Status)
         {
-            return Refuse(SubscriptionMessages.SubscriptionPastDue, "subscription-past-due");
+            case SubscriptionStatus.PastDue:
+                return Refuse(SubscriptionMessages.SubscriptionPastDue, "subscription-past-due");
+            case SubscriptionStatus.Unpaid:
+                return Refuse(SubscriptionMessages.SubscriptionUnpaid, "subscription-unpaid");
+            case SubscriptionStatus.Cancelled:
+                return Refuse(SubscriptionMessages.SubscriptionCancelled, "subscription-cancelled");
         }
 
-        if (subscription.Status == SubscriptionStatus.Cancelled)
-        {
-            return Refuse(SubscriptionMessages.SubscriptionCancelled, "subscription-cancelled");
-        }
-
-        if (subscription is not { PaddleSubscriptionId: { } paddleId, Period: { } currentPeriod, CurrentPeriodEndsAt: { } renewal })
+        if (subscription is not
+            {
+                ProviderSubscriptionId: { } subscriptionId, Period: { } currentPeriod, CurrentPeriodEndsAt: { } renewal
+            })
         {
             return Refuse(SubscriptionMessages.NoPaidSubscription, "no-paid-subscription");
         }
@@ -90,46 +89,10 @@ public static class PlanChangeCheck
                 PlanCatalog.Of(target.Plan).StorageBytes, excess));
         }
 
-        var timing = PlanChanges.TimingOf(current, target, subscription.PaysWithPix);
-        var paddle = timing == PlanChangeTiming.Now
-            ? new PaddleItemsChange(paddleId, priceId, PaddleBilling.ProratedImmediately)
-            : new PaddleItemsChange(paddleId, priceId, PaddleBilling.DoNotBill,
-                target.Period != current.Period ? renewal : null);
-
-        return (new AcceptedPlanChange(target, timing, renewal, paddle), null);
-    }
-
-    /// <summary>
-    ///     The change that tells Paddle to bill <paramref name="subscription" />'s scheduled change from its renewal
-    ///     (UC-73 step 3), or, with <paramref name="undo" />, to bill its current plan again (AF-04): nothing billed now,
-    ///     and the renewal kept when the period changes. <see langword="null" /> when there is none to tell, or a price is
-    ///     not configured.
-    /// </summary>
-    public static PaddleItemsChange? NoticeOf(Subscription subscription, PaddlePrices prices, bool undo = false)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-        ArgumentNullException.ThrowIfNull(prices);
-
-        if (subscription is not
-            {
-                PaddleSubscriptionId: { } paddleId, Period: { } period, ScheduledChoice: { } scheduled,
-                ScheduledAt: { } renewal
-            })
-        {
-            return null;
-        }
-
-        var target = undo ? new PlanChoice(subscription.Plan, period) : scheduled;
-
-        return prices.IdOf(target) is { } priceId
-            ? new PaddleItemsChange(paddleId, priceId, PaddleBilling.DoNotBill,
-                scheduled.Period != period ? renewal : null)
-            : null;
+        return (new AcceptedPlanChange(current, target, PlanChanges.TimingOf(current, target), renewal, subscriptionId),
+            null);
     }
 
     private static (AcceptedPlanChange?, PlanChangeRefusal?) Refuse(string message, string code) =>
         (null, new PlanChangeRefusal(message, code));
-
-    private static T? Named<T>(string? name) where T : struct, Enum =>
-        Enum.GetValues<T>().Select(value => (T?)value).FirstOrDefault(value => value.ToString() == name);
 }

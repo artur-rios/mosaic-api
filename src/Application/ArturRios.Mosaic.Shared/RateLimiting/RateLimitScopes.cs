@@ -29,19 +29,20 @@ public static class RateLimitScopes
 
     /// <summary>
     ///     An account's checkouts (UC-72 step 2), from any of its devices: the <c>MOSAIC_RATE_LIMIT_CHECKOUT_*</c> budget, 20
-    ///     an hour by default, so a device cannot use the server to create transactions in Paddle without end.
+    ///     an hour by default, so a device cannot use the server to create checkouts at the payment provider without end.
     /// </summary>
     public const string Checkout = "checkout";
 
     /// <summary>
     ///     An account's previews, changes and cancelled changes of its plan (UC-73), from any of its devices: the
-    ///     <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget, 30 an hour by default, since each asks Paddle.
+    ///     <c>MOSAIC_RATE_LIMIT_PLAN_CHANGE_*</c> budget, 30 an hour by default, since a change asks the payment
+    ///     provider.
     /// </summary>
     public const string PlanChange = "plan-change";
 
     /// <summary>
-    ///     An account's sessions of Paddle's customer portal (UC-74 step 1), from any of its devices: the
-    ///     <c>MOSAIC_RATE_LIMIT_PORTAL_*</c> budget, 20 an hour by default, since each asks Paddle for one.
+    ///     An account's sessions of the payment provider's customer area (UC-74 step 1), from any of its devices: the
+    ///     <c>MOSAIC_RATE_LIMIT_PORTAL_*</c> budget, 20 an hour by default, since each asks the provider for one.
     /// </summary>
     public const string Portal = "portal";
 }

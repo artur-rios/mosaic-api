@@ -20,10 +20,20 @@ public class SubscriptionEnder(
     TimeProvider clock,
     ILogger<SubscriptionEnder> logger) : ISubscriptionEnder
 {
-    /// <summary>How many times the end is saved while notifications of the subscription keep being saved first.</summary>
+    /// <summary>How many times the end is saved while events of the subscription keep being saved first.</summary>
     public const int SaveAttempts = 3;
 
-    public async Task<SubscriptionEndOutcome> EndAsync(Guid accountId, CancellationToken cancellationToken)
+    public Task<SubscriptionEndOutcome> EndAsync(Guid accountId, CancellationToken cancellationToken) =>
+        EndAsync(accountId, (subscription, account, now) =>
+            subscription.EndPastItsEnd(account, now, settings.VaultRetention));
+
+    public Task<SubscriptionEndOutcome> EndCancelledAsync(Guid accountId, CancellationToken cancellationToken) =>
+        EndAsync(accountId, (subscription, account, now) =>
+            subscription.EndCancelled(account, now, settings.VaultRetention));
+
+    /// <summary>Ends the account's subscription when <paramref name="end" /> ends it, read afresh on each attempt.</summary>
+    private async Task<SubscriptionEndOutcome> EndAsync(Guid accountId,
+        Func<Subscription, Account, DateTimeOffset, bool> end)
     {
         for (var attempt = 1; attempt <= SaveAttempts; attempt++)
         {
@@ -35,7 +45,7 @@ public class SubscriptionEnder(
                 : await subscriptions.Query().FirstOrDefaultAsync(x => x.AccountId == account.Id, CancellationToken.None);
             var now = clock.GetUtcNow();
 
-            if (account is null || subscription is null || !subscription.EndPastItsEnd(account, now, settings.VaultRetention))
+            if (account is null || subscription is null || !end(subscription, account, now))
             {
                 return SubscriptionEndOutcome.NotDue;
             }

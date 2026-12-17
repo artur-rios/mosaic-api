@@ -4,8 +4,8 @@ using ArturRios.Mosaic.Shared.Billing;
 namespace ArturRios.Mosaic.Command.Output;
 
 /// <summary>
-///     A change of plan made (UC-73): asked of Paddle at once, its notification applying the plan (step 2), or scheduled
-///     for the renewal (step 3, AF-01); or why it is refused.
+///     A change of plan made (UC-73): applied by the payment provider at once, its event applying the plan (step 2), or
+///     scheduled with it for the renewal (step 3, AF-01); or why it is refused.
 /// </summary>
 public class ChangePlanCommandOutput : CommandOutput
 {

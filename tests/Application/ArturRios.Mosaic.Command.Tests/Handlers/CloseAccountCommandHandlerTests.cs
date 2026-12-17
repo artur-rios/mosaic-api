@@ -708,7 +708,7 @@ public class CloseAccountCommandHandlerTests
     {
         // Arrange
         _subscriptions.Setup(x => x.CancelAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException($"Paddle refused {SignInCommands.Password}"));
+            .ThrowsAsync(new HttpRequestException($"The provider refused {SignInCommands.Password}"));
 
         // Act
         var output = await Handler().HandleAsync(WithPassword());

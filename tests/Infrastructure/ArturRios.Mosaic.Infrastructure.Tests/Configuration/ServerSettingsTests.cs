@@ -1,7 +1,7 @@
 using System.Net;
 using ArturRios.Mosaic.Domain.Enums;
+using ArturRios.Mosaic.Infrastructure.Billing;
 using ArturRios.Mosaic.Infrastructure.Configuration;
-using ArturRios.Mosaic.Infrastructure.Paddle;
 using ArturRios.Mosaic.Infrastructure.Tests.Support;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Util.Test.Attributes;
@@ -23,7 +23,7 @@ public class ServerSettingsTests
         Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
         Assert.Same(settings, settings.EnsureValid());
         Assert.False(settings.Payments.Enabled);
-        Assert.Null(settings.Payments.Paddle);
+        Assert.Null(settings.Payments.Moneta);
         Assert.Equal(9464, settings.MetricsPort);
         Assert.Equal("logs", settings.LogPath);
         Assert.Equal(TimeSpan.FromDays(30), settings.LogRetention);
@@ -381,7 +381,7 @@ public class ServerSettingsTests
     }
 
     [UnitFact]
-    public void GivenPaymentsOnWithoutPaddle_WhenRead_ThenEveryPaddleSettingIsNamed()
+    public void GivenPaymentsOnWithoutMoneta_WhenRead_ThenEveryMonetaSettingIsNamedWithoutAValue()
     {
         // Arrange
         var values = TestSettings.Valid();
@@ -391,23 +391,25 @@ public class ServerSettingsTests
         var settings = TestSettings.Read(values);
 
         // Assert
-        Assert.Equal(
-        [
-            "MOSAIC_PADDLE_ENVIRONMENT is not set",
-            "MOSAIC_PADDLE_PRICE_SYNC_MONTHLY is not set",
-            "MOSAIC_PADDLE_PRICE_SYNC_YEARLY is not set",
-            "MOSAIC_PADDLE_PRICE_SYNCPLUS_MONTHLY is not set",
-            "MOSAIC_PADDLE_PRICE_SYNCPLUS_YEARLY is not set",
-            "MOSAIC_PADDLE_PRICE_SYNCPRO_MONTHLY is not set",
-            "MOSAIC_PADDLE_PRICE_SYNCPRO_YEARLY is not set",
-            "MOSAIC_PADDLE_API_KEY is not set",
-            "MOSAIC_PADDLE_NOTIFICATION_SECRET is not set",
-            "MOSAIC_PADDLE_CLIENT_TOKEN is not set"
-        ], settings.Problems);
+        Assert.False(settings.IsValid);
+        Assert.Contains("MOSAIC_MONETA_SUCCESS_URL is not set", settings.Problems);
+        Assert.Contains("MOSAIC_MONETA_CANCEL_URL is not set", settings.Problems);
+        var moneta = Assert.Single(settings.Problems, problem => problem.StartsWith("Moneta:", StringComparison.Ordinal));
+
+        foreach (var name in new[]
+                 {
+                     "MOSAIC_MONETA_BASE_URL", "MOSAIC_MONETA_API_KEY", "MOSAIC_MONETA_WEBHOOK_SECRET",
+                     "MOSAIC_MONETA_PRICE_IDS"
+                 })
+        {
+            Assert.Contains(name, moneta, StringComparison.Ordinal);
+        }
+
+        Assert.Null(settings.Payments.Moneta);
     }
 
     [UnitFact]
-    public void GivenPaymentsOnWithEveryPaddleSetting_WhenRead_ThenPaddleIsConfigured()
+    public void GivenPaymentsOnWithEveryMonetaSetting_WhenRead_ThenMonetaIsConfigured()
     {
         // Arrange
         var values = TestSettings.WithPayments();
@@ -417,102 +419,93 @@ public class ServerSettingsTests
 
         // Assert
         Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
-        var paddle = settings.Payments.Paddle!;
         Assert.True(settings.Payments.Enabled);
-        Assert.Equal(PaddleEnvironment.Sandbox, paddle.Environment);
-        Assert.Equal(new Uri("https://sandbox-api.paddle.com/"), paddle.ApiBaseUrl);
-        Assert.Equal(TestSettings.ApiKey, paddle.ApiKey);
-        Assert.Equal(TestSettings.NotificationSecret, paddle.NotificationSecret);
-        Assert.Equal(TimeSpan.FromSeconds(5), paddle.SignatureTolerance);
-        Assert.Equal(6, paddle.Prices.Count);
-        Assert.Equal("pri_unit_syncplus_yearly", paddle.Prices[(Plan.SyncPlus, BillingPeriod.Yearly)]);
+        var moneta = settings.Payments.Moneta!;
+        Assert.Equal(new Uri(TestSettings.MonetaUrl), moneta.BaseUrl);
+        Assert.Equal(TestSettings.ApiKey, moneta.ApiKey);
+        Assert.Equal(TestSettings.WebhookSecret, moneta.WebhookSecret);
+        Assert.Equal(new Uri("https://mosaic.test/checkout/done"), moneta.SuccessUrl);
+        Assert.Equal(new Uri("https://mosaic.test/checkout/cancelled"), moneta.CancelUrl);
+        Assert.Null(moneta.ReturnUrl);
+        Assert.Null(settings.Payments.TestApiUrl);
+        Assert.False(settings.Payments.TestApiUrlIgnored);
     }
 
-    [UnitFact]
-    public void GivenPaddlesLiveEnvironmentAndATolerance_WhenRead_ThenTheLiveApiAndTheToleranceAreUsed()
+    [UnitTheory]
+    [InlineData("MOSAIC_MONETA_PRICE_IDS", "sync:a:b,syncplus:c:d")]
+    [InlineData("MOSAIC_MONETA_WEBHOOK_SECRET", "not-a-webhook-secret")]
+    [InlineData("MOSAIC_MONETA_BASE_URL", "moneta.test")]
+    public void GivenAMonetaSettingTheProviderRefuses_WhenRead_ThenItIsAProblemNamingItAndNotItsValue(string name,
+        string value)
     {
         // Arrange
         var values = TestSettings.WithPayments();
-        values["MOSAIC_PADDLE_ENVIRONMENT"] = "Production";
-        values["MOSAIC_PADDLE_SIGNATURE_TOLERANCE_SECONDS"] = "30";
+        values[name] = value;
 
         // Act
-        var paddle = TestSettings.Read(values).Payments.Paddle!;
+        var settings = TestSettings.Read(values);
 
         // Assert
-        Assert.Equal(PaddleEnvironment.Production, paddle.Environment);
-        Assert.Equal(new Uri("https://api.paddle.com/"), paddle.ApiBaseUrl);
-        Assert.Equal(TimeSpan.FromSeconds(30), paddle.SignatureTolerance);
+        var problem = Assert.Single(settings.Problems);
+        Assert.Contains(name, problem, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, problem, StringComparison.Ordinal);
+        Assert.Null(settings.Payments.Moneta);
     }
 
     [UnitFact]
-    public void GivenAPaddleTestApiInTheE2EEnvironment_WhenRead_ThenPaddleIsReachedThere()
+    public void GivenAMonetaTestApiInTheE2EEnvironment_WhenRead_ThenMonetaIsReachedThere()
     {
         // Arrange
         var values = TestSettings.WithPayments();
         values["ASPNETCORE_ENVIRONMENT"] = "E2E";
-        values["MOSAIC_PADDLE_TEST_API_URL"] = "http://paddle:8080/";
+        values["MOSAIC_MONETA_TEST_API_URL"] = "http://moneta:8080/";
 
         // Act
         var settings = TestSettings.Read(values);
 
         // Assert
         Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
-        Assert.Equal(new Uri("http://paddle:8080/"), settings.Payments.Paddle!.TestApiUrl);
-        Assert.Equal(new Uri("http://paddle:8080/"), settings.Payments.Paddle.ApiBaseUrl);
+        Assert.Equal(new Uri("http://moneta:8080/"), settings.Payments.TestApiUrl);
+        Assert.False(settings.Payments.TestApiUrlIgnored);
     }
 
     [UnitTheory]
     [InlineData(null)]
     [InlineData("Production")]
     [InlineData("Development")]
-    public void GivenAPaddleTestApiOutsideTheE2EEnvironment_WhenRead_ThenItIsAProblem(string? environment)
+    public void GivenAMonetaTestApiOutsideTheE2EEnvironment_WhenRead_ThenItIsIgnoredAndSaidSo(string? environment)
     {
         // Arrange
         var values = TestSettings.WithPayments();
         values["ASPNETCORE_ENVIRONMENT"] = environment;
-        values["MOSAIC_PADDLE_TEST_API_URL"] = "http://paddle:8080/";
+        values["MOSAIC_MONETA_TEST_API_URL"] = "http://moneta:8080/";
 
         // Act
         var settings = TestSettings.Read(values);
 
         // Assert
-        Assert.Equal("MOSAIC_PADDLE_TEST_API_URL is for the end-to-end tests only: it is refused outside the E2E environment",
-            Assert.Single(settings.Problems));
-        Assert.Null(settings.Payments.Paddle!.TestApiUrl);
-        Assert.Equal(new Uri("https://sandbox-api.paddle.com/"), settings.Payments.Paddle.ApiBaseUrl);
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Null(settings.Payments.TestApiUrl);
+        Assert.True(settings.Payments.TestApiUrlIgnored);
+        Assert.Equal(new Uri(TestSettings.MonetaUrl), settings.Payments.Moneta!.BaseUrl);
     }
 
     [UnitTheory]
-    [InlineData("paddle:8080")]
-    [InlineData("ftp://paddle/")]
-    [InlineData("http://user:secret@paddle/")]
-    public void GivenAPaddleTestApiThatIsNotAnAddress_WhenRead_ThenItIsAProblem(string value)
+    [InlineData("moneta:8080")]
+    [InlineData("ftp://moneta/")]
+    [InlineData("http://user:secret@moneta/")]
+    public void GivenAMonetaTestApiThatIsNotAnAddress_WhenRead_ThenItIsAProblem(string value)
     {
         // Arrange
         var values = TestSettings.WithPayments();
         values["ASPNETCORE_ENVIRONMENT"] = "E2E";
-        values["MOSAIC_PADDLE_TEST_API_URL"] = value;
+        values["MOSAIC_MONETA_TEST_API_URL"] = value;
 
         // Act
         var settings = TestSettings.Read(values);
 
         // Assert
-        Assert.Equal("MOSAIC_PADDLE_TEST_API_URL is not an http or https address", Assert.Single(settings.Problems));
-    }
-
-    [UnitFact]
-    public void GivenAnUnknownPaddleEnvironment_WhenRead_ThenItIsAProblem()
-    {
-        // Arrange
-        var values = TestSettings.WithPayments();
-        values["MOSAIC_PADDLE_ENVIRONMENT"] = "staging";
-
-        // Act
-        var settings = TestSettings.Read(values);
-
-        // Assert
-        Assert.Equal("MOSAIC_PADDLE_ENVIRONMENT is neither sandbox nor production", Assert.Single(settings.Problems));
+        Assert.Equal("MOSAIC_MONETA_TEST_API_URL is not an http or https address", Assert.Single(settings.Problems));
     }
 
     [UnitFact]

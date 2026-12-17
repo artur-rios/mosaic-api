@@ -29,7 +29,6 @@ public class GrantCommandHandlersTests
     private readonly AsyncFakeRepository<Subscription, long> _subscriptions = new();
     private readonly RecordingUnitOfWork _unitOfWork = new();
     private readonly Mock<ILiveConnections> _live = new();
-    private readonly Mock<ISubscriptionCanceller> _canceller = new(MockBehavior.Strict);
     private readonly Account _owner;
     private readonly Account _target;
 
@@ -59,7 +58,7 @@ public class GrantCommandHandlersTests
 
     private GrantPlanCommandHandler Granting(bool payments = true,
         ArturRios.Data.Relational.Core.Interfaces.IAsyncRepository<Subscription, long>? subscriptions = null) =>
-        new(Services(payments, subscriptions), _canceller.Object, _bed.Logger<GrantPlanCommandHandler>());
+        new(Services(payments, subscriptions), _bed.Logger<GrantPlanCommandHandler>());
 
     private RemoveGrantCommandHandler Removing() => new(Services(), _bed.Logger<RemoveGrantCommandHandler>());
 
@@ -92,18 +91,17 @@ public class GrantCommandHandlersTests
     }
 
     private async Task<Subscription> SubscriptionAsync(Account account, SubscriptionSource source,
-        SubscriptionStatus status, DateTimeOffset? endsAt, bool cancelPending = false)
+        SubscriptionStatus status, DateTimeOffset? endsAt)
     {
         var subscription = new Subscription
         {
             AccountId = account.Id,
             Source = source,
             Plan = Plan.Sync,
-            Period = source == SubscriptionSource.Paddle ? BillingPeriod.Monthly : null,
+            Period = source == SubscriptionSource.Paid ? BillingPeriod.Monthly : null,
             Status = status,
-            PaddleSubscriptionId = source == SubscriptionSource.Paddle ? "sub_01hv8x29kz0t586xy6zn1a62ny" : null,
+            ProviderSubscriptionId = source == SubscriptionSource.Paid ? "c4a1d2e3-0000-4000-8000-0000000000b1" : null,
             CurrentPeriodEndsAt = endsAt,
-            PaddleCancelPending = cancelPending,
             UpdatedAt = s_now.AddDays(-3)
         };
         await _subscriptions.CreateAsync(subscription, Token);
@@ -160,7 +158,7 @@ public class GrantCommandHandlersTests
         Assert.Equal(SubscriptionStatus.Active, subscription.Status);
         Assert.Equal(s_now.AddDays(90), subscription.CurrentPeriodEndsAt);
         Assert.Equal("None", output.Data!.Replaced);
-        Assert.Equal(new SubscriptionView("Grant", "SyncPlus", null, "Active", true, s_now.AddDays(90), null, false),
+        Assert.Equal(new SubscriptionView("Grant", "SyncPlus", null, "Active", true, s_now.AddDays(90), null),
             output.Data.Subscription);
         Assert.Null(output.Data.Refusal);
         Assert.Equal(1, _unitOfWork.Transactions);
@@ -218,7 +216,7 @@ public class GrantCommandHandlersTests
     public async Task GivenAnEndedPaidSubscriptionAndTheVaultDated_WhenAPlanIsGranted_ThenTheGrantReplacesItAndTheDateIsCleared()
     {
         // Arrange
-        await SubscriptionAsync(_target, SubscriptionSource.Paddle, SubscriptionStatus.Ended, s_now.AddDays(-4));
+        await SubscriptionAsync(_target, SubscriptionSource.Paid, SubscriptionStatus.Ended, s_now.AddDays(-4));
         _target.VaultDeletesAt = s_now.AddDays(26);
 
         // Act
@@ -231,62 +229,17 @@ public class GrantCommandHandlersTests
         Assert.Null(_target.VaultDeletesAt);
     }
 
-    [UnitFact]
-    public async Task GivenAnEndedPaidSubscriptionPaddleIsStillToCancel_WhenAPlanIsGranted_ThenPaddleIsAskedFirst()
-    {
-        // Arrange
-        var current = await SubscriptionAsync(_target, SubscriptionSource.Paddle, SubscriptionStatus.Ended,
-            s_now.AddDays(-1), cancelPending: true);
-        _canceller.Setup(x => x.CancelAsync(_target.PublicId, It.IsAny<CancellationToken>()))
-            .Callback(() => current.PaddleCancelPending = false).ReturnsAsync(true);
-
-        // Act
-        var output = await Granting().HandleAsync(Grant(), Token);
-
-        // Assert
-        Assert.True(output.Success);
-        Assert.Equal(SubscriptionSource.Grant, current.Source);
-        _canceller.Verify(x => x.CancelAsync(_target.PublicId, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [UnitTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GivenPaddleCannotCancelAnEndedPaidSubscription_WhenAPlanIsGranted_ThenNothingIsGranted(bool throws)
-    {
-        // Arrange
-        var current = await SubscriptionAsync(_target, SubscriptionSource.Paddle, SubscriptionStatus.Ended,
-            s_now.AddDays(-1), cancelPending: true);
-        var setup = _canceller.Setup(x => x.CancelAsync(_target.PublicId, It.IsAny<CancellationToken>()));
-
-        if (throws)
-        {
-            setup.ThrowsAsync(new HttpRequestException("down"));
-        }
-        else
-        {
-            setup.ReturnsAsync(false);
-        }
-
-        // Act
-        var output = await Granting().HandleAsync(Grant(), Token);
-
-        // Assert
-        IsRefused(output, GrantRefusal.PaddleUnavailable);
-        Assert.Equal(SubscriptionSource.Paddle, current.Source);
-        Assert.True(current.PaddleCancelPending);
-        NothingWasAnnounced();
-    }
-
     [UnitTheory]
     [InlineData(SubscriptionStatus.Active, 20)]
     [InlineData(SubscriptionStatus.PastDue, -5)]
     [InlineData(SubscriptionStatus.Cancelled, 5)]
-    public async Task GivenAPaidSubscriptionThatAcceptsUploads_WhenAPlanIsGranted_ThenItIsRefusedUntilItIsCancelled(
+    [InlineData(SubscriptionStatus.Cancelled, -2)]
+    [InlineData(SubscriptionStatus.Unpaid, -9)]
+    public async Task GivenAPaidSubscriptionTheProviderMayStillBill_WhenAPlanIsGranted_ThenItIsRefusedUntilItEnds(
         SubscriptionStatus status, int daysToEnd)
     {
         // Arrange
-        var current = await SubscriptionAsync(_target, SubscriptionSource.Paddle, status, s_now.AddDays(daysToEnd));
+        var current = await SubscriptionAsync(_target, SubscriptionSource.Paid, status, s_now.AddDays(daysToEnd));
 
         // Act
         var output = await Granting().HandleAsync(Grant(), Token);
@@ -294,7 +247,7 @@ public class GrantCommandHandlersTests
         // Assert
         IsRefused(output, GrantRefusal.PaidSubscriptionLive);
         Assert.Contains("cancelled", output.Errors.Single());
-        Assert.Equal(SubscriptionSource.Paddle, current.Source);
+        Assert.Equal(SubscriptionSource.Paid, current.Source);
         Assert.Equal(0, _unitOfWork.Transactions);
         NothingWasAnnounced();
         NothingIdentifyingWasLogged();
@@ -559,7 +512,7 @@ public class GrantCommandHandlersTests
 
     [UnitTheory]
     [InlineData(null, null, null)]
-    [InlineData(SubscriptionSource.Paddle, SubscriptionStatus.Active, 20)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Active, 20)]
     [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Ended, -2)]
     [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Active, -2)]
     public async Task GivenNoGrantThatAcceptsUploads_WhenTheGrantIsRemoved_ThenItIsRefusedAndNothingChanges(

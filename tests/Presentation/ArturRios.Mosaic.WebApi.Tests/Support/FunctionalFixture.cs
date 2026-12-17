@@ -15,8 +15,8 @@ public sealed class FunctionalFixture : IAsyncLifetime
     public const string PreviousSigningKey = "functional-tests-device-session-signing-key-0";
     public const string Issuer = "mosaic-functional-tests";
     public const string Audience = "mosaic-functional-tests-devices";
-    public const string NotificationSecret = "pdl_ntfset_functional_tests_secret";
-    public const string PaddleApiKey = "pdl_sdbx_apikey_functional_tests_key";
+    public const string WebhookSecret = "whsec_ZnVuY3Rpb25hbC10ZXN0cy13ZWJob29rLWtleS0wMDE=";
+    public const string MonetaApiKey = "functional-tests-moneta-api-key";
 
     /// <summary>
     ///     The major version the hosted service and the self-hosting Compose file run, pinned by digest. Durability
@@ -85,22 +85,19 @@ public sealed class FunctionalFixture : IAsyncLifetime
         }
     }
 
-    /// <summary>The settings Paddle needs, to add to <see cref="Environment" /> when a test turns payments on.</summary>
+    /// <summary>
+    ///     The settings Moneta needs, to add to <see cref="Environment" /> when a test turns payments on. Its address is
+    ///     never reached: the tests answer for it with <see cref="FakeMoneta" />.
+    /// </summary>
     public static IEnumerable<(string Name, string? Value)> PaymentsOn()
     {
         yield return ("MOSAIC_PAYMENTS_ENABLED", "true");
-        yield return ("MOSAIC_PADDLE_ENVIRONMENT", "sandbox");
-        yield return ("MOSAIC_PADDLE_API_KEY", PaddleApiKey);
-        yield return ("MOSAIC_PADDLE_NOTIFICATION_SECRET", NotificationSecret);
-        yield return ("MOSAIC_PADDLE_CLIENT_TOKEN", "test_functional_tests_client_token");
-
-        foreach (var plan in new[] { "SYNC", "SYNCPLUS", "SYNCPRO" })
-        {
-            foreach (var period in new[] { "MONTHLY", "YEARLY" })
-            {
-                yield return ($"MOSAIC_PADDLE_PRICE_{plan}_{period}", $"pri_functional_{plan.ToLowerInvariant()}_{period.ToLowerInvariant()}");
-            }
-        }
+        yield return ("MOSAIC_MONETA_BASE_URL", FakeMoneta.BaseUrl);
+        yield return ("MOSAIC_MONETA_API_KEY", MonetaApiKey);
+        yield return ("MOSAIC_MONETA_WEBHOOK_SECRET", WebhookSecret);
+        yield return ("MOSAIC_MONETA_PRICE_IDS", FakeMoneta.PriceIds);
+        yield return ("MOSAIC_MONETA_SUCCESS_URL", "https://mosaic.test/checkout/done");
+        yield return ("MOSAIC_MONETA_CANCEL_URL", "https://mosaic.test/checkout/cancelled");
     }
 
     public async ValueTask DisposeAsync()

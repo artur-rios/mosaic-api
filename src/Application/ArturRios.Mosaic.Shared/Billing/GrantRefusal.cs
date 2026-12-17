@@ -17,7 +17,6 @@ public sealed record GrantRefusal(string Message, string Code)
     public static readonly GrantRefusal EmailAmbiguous = new(AdminMessages.EmailAmbiguous, "email-ambiguous");
     public static readonly GrantRefusal PaidSubscriptionLive = new(AdminMessages.PaidSubscriptionLive, "paid-subscription-live");
     public static readonly GrantRefusal NoGrant = new(AdminMessages.NoGrant, "no-grant");
-    public static readonly GrantRefusal PaddleUnavailable = new(AdminMessages.PaddleUnavailable, "paddle-unavailable");
     public static readonly GrantRefusal Unavailable = new(AdminMessages.GrantUnavailable, "grant-unavailable");
     public static readonly GrantRefusal TooManyAttempts = new(IdentityMessages.TooManyAttempts, "too-many-attempts");
 

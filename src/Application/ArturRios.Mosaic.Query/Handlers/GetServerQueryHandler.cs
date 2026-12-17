@@ -3,8 +3,8 @@ using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Query.Input;
 using ArturRios.Mosaic.Query.Output;
 using ArturRios.Mosaic.Shared.Accounts;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Output;
 
 namespace ArturRios.Mosaic.Query.Handlers;
@@ -14,26 +14,31 @@ namespace ArturRios.Mosaic.Query.Handlers;
 ///     <see cref="PlanCatalog" /> with their storage, item size and prices; without, no plans and the configured limits.
 /// </summary>
 /// <remarks>
-///     It reads only the server's configuration: no database, and no call to Paddle, whose price identifiers stay in the
-///     configuration and are never shown; with payments, the checkout page's public values are (UC-72). The answer is the
-///     same for every caller.
+///     It reads no database. The prices are the payment provider's catalogue's, read through <see cref="IPlanPrices" />'
+///     cache, never its price identifiers; a plan shows none while they could not be read yet. The answer is the same
+///     for every caller.
 /// </remarks>
-public class GetServerQueryHandler(AccountLimits limits, PaddleCheckoutSettings checkout)
+public class GetServerQueryHandler(AccountLimits limits, IPlanPrices prices)
     : IQueryHandlerAsync<GetServerQuery, ServerQueryOutput>
 {
-    public Task<DataOutput<ServerQueryOutput?>> HandleAsync(GetServerQuery query,
+    public async Task<DataOutput<ServerQueryOutput?>> HandleAsync(GetServerQuery query,
         CancellationToken cancellationToken = default)
     {
-        var server = limits.PaymentsEnabled
-            ? new ServerQueryOutput
+        ServerQueryOutput server;
+
+        if (limits.PaymentsEnabled)
+        {
+            var listed = await prices.GetAsync(cancellationToken);
+
+            server = new ServerQueryOutput
             {
                 PaymentsEnabled = true,
-                Plans = [.. PlanCatalog.All.Select(PlanOf)],
-                Checkout = checkout.Enabled
-                    ? new ServerCheckoutOutput { Environment = checkout.Environment, ClientToken = checkout.ClientToken }
-                    : null
-            }
-            : new ServerQueryOutput
+                Plans = [.. PlanCatalog.All.Select(terms => PlanOf(terms, listed))]
+            };
+        }
+        else
+        {
+            server = new ServerQueryOutput
             {
                 PaymentsEnabled = false,
                 Limits = new ServerLimitsOutput
@@ -42,23 +47,21 @@ public class GetServerQueryHandler(AccountLimits limits, PaddleCheckoutSettings 
                     ItemBytes = limits.ConfiguredItemBytes
                 }
             };
+        }
 
-        return Task.FromResult(DataOutput<ServerQueryOutput?>.New.WithData(server).WithMessage(ServerMessages.ServerRead));
+        return DataOutput<ServerQueryOutput?>.New.WithData(server).WithMessage(ServerMessages.ServerRead);
     }
 
-    private static ServerPlanOutput PlanOf(PlanTerms terms) => new()
+    private static ServerPlanOutput PlanOf(PlanTerms terms, IReadOnlyList<PlanPrice> prices) => new()
     {
         Plan = terms.Plan.ToString(),
         StorageBytes = terms.StorageBytes,
         ItemBytes = terms.ItemBytes,
         Prices =
         [
-            .. terms.Prices.Select(price => new ServerPlanPriceOutput
-            {
-                Period = price.Period.ToString(),
-                UsdCents = price.UsdCents,
-                BrlCents = price.BrlCents
-            })
+            .. prices.Where(price => price.Choice.Plan == terms.Plan)
+                .OrderBy(price => price.Choice.Period)
+                .Select(PlanPriceOutput.Of)
         ]
     };
 }

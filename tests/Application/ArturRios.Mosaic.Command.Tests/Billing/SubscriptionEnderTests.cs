@@ -30,7 +30,7 @@ public class SubscriptionEnderTests
             new FakeTimeProvider(s_now), NullLogger<SubscriptionEnder>.Instance);
 
     private async Task<(Account, Subscription)> SubscriptionAsync(SubscriptionStatus status, DateTimeOffset? periodEndsAt,
-        SubscriptionSource source = SubscriptionSource.Paddle)
+        SubscriptionSource source = SubscriptionSource.Paid)
     {
         var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-60));
         await _accounts.CreateAsync(account, Token);
@@ -40,9 +40,9 @@ public class SubscriptionEnderTests
             AccountId = account.Id,
             Source = source,
             Plan = Plan.SyncPlus,
-            Period = source == SubscriptionSource.Paddle ? BillingPeriod.Monthly : null,
+            Period = source == SubscriptionSource.Paid ? BillingPeriod.Monthly : null,
             Status = status,
-            PaddleSubscriptionId = source == SubscriptionSource.Paddle ? "sub_01hv8x29kz0t586xy6zn1a62ny" : null,
+            ProviderSubscriptionId = source == SubscriptionSource.Paid ? "c4a1d2e3-0000-4000-8000-0000000000b1" : null,
             CurrentPeriodEndsAt = periodEndsAt
         };
         await _subscriptions.CreateAsync(subscription, Token);
@@ -51,18 +51,18 @@ public class SubscriptionEnderTests
     }
 
     [UnitFact]
-    public async Task GivenACancelledSubscriptionPastItsPeriod_WhenItIsEnded_ThenItIsSavedEndedWithTheVaultDatedAndAnnounced()
+    public async Task GivenACancelledSubscriptionTheProviderEnded_WhenItIsEnded_ThenItIsSavedEndedWithTheVaultDatedAndAnnounced()
     {
         // Arrange
         var (account, subscription) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddHours(-2));
 
         // Act
-        var outcome = await Ender().EndAsync(account.PublicId, Token);
+        var outcome = await Ender().EndCancelledAsync(account.PublicId, Token);
 
         // Assert
         Assert.Equal(SubscriptionEndOutcome.Ended, outcome);
         Assert.Equal(SubscriptionStatus.Ended, subscription.Status);
-        Assert.False(subscription.PaddleCancelPending);
+        Assert.Equal(s_now.AddHours(-2), subscription.CurrentPeriodEndsAt);
         Assert.Equal(s_now.AddHours(-2).AddDays(SubscriptionSettings.DefaultVaultRetentionDays), account.VaultDeletesAt);
         Assert.Equal(1, _unitOfWork.Transactions);
         Assert.False(_unitOfWork.RolledBack);
@@ -88,14 +88,17 @@ public class SubscriptionEnderTests
     }
 
     [UnitTheory]
-    [InlineData(SubscriptionStatus.PastDue, -20)]
-    [InlineData(SubscriptionStatus.Active, -1)]
-    [InlineData(SubscriptionStatus.Cancelled, 1)]
-    [InlineData(SubscriptionStatus.Ended, -1)]
-    public async Task GivenASubscriptionNotPastItsEnd_WhenItIsEnded_ThenNothingChanges(SubscriptionStatus status, int days)
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.PastDue, -20)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Active, -1)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Cancelled, -1)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Unpaid, -9)]
+    [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Active, 1)]
+    [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Ended, -1)]
+    public async Task GivenASubscriptionNotPastItsEnd_WhenItIsEnded_ThenNothingChanges(SubscriptionSource source,
+        SubscriptionStatus status, int days)
     {
         // Arrange
-        var (account, subscription) = await SubscriptionAsync(status, s_now.AddDays(days));
+        var (account, subscription) = await SubscriptionAsync(status, s_now.AddDays(days), source);
 
         // Act
         var outcome = await Ender().EndAsync(account.PublicId, Token);
@@ -106,6 +109,27 @@ public class SubscriptionEnderTests
         Assert.Null(account.VaultDeletesAt);
         Assert.Equal(0, _unitOfWork.Transactions);
         _live.VerifyNoOtherCalls();
+    }
+
+    [UnitTheory]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Active)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.PastDue)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Unpaid)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Ended)]
+    [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Active)]
+    public async Task GivenASubscriptionNotCancelled_WhenItsCancellationIsEnded_ThenNothingChanges(
+        SubscriptionSource source, SubscriptionStatus status)
+    {
+        // Arrange
+        var (account, subscription) = await SubscriptionAsync(status, s_now.AddDays(-2), source);
+
+        // Act
+        var outcome = await Ender().EndCancelledAsync(account.PublicId, Token);
+
+        // Assert
+        Assert.Equal(SubscriptionEndOutcome.NotDue, outcome);
+        Assert.Equal(status, subscription.Status);
+        Assert.Equal(0, _unitOfWork.Transactions);
     }
 
     [UnitFact]
@@ -127,7 +151,7 @@ public class SubscriptionEnderTests
     {
         // Arrange
         var (account, subscription) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddHours(-1));
-        // Paddle's notification of a new period, saved first: what the database holds when the end's save is refused.
+        // The provider's event of a new period, saved first: what the database holds when the end's save is refused.
         var racing = new FlakyUpdates<Subscription>(_subscriptions, RelationalErrors.ConcurrencyMessage, 1, () =>
         {
             subscription.Status = SubscriptionStatus.Active;
@@ -136,7 +160,7 @@ public class SubscriptionEnderTests
         });
 
         // Act
-        var outcome = await Ender(racing).EndAsync(account.PublicId, Token);
+        var outcome = await Ender(racing).EndCancelledAsync(account.PublicId, Token);
 
         // Assert
         Assert.Equal(SubscriptionEndOutcome.NotDue, outcome);
@@ -159,7 +183,7 @@ public class SubscriptionEnderTests
         });
 
         // Act
-        var outcome = await Ender(racing).EndAsync(account.PublicId, Token);
+        var outcome = await Ender(racing).EndCancelledAsync(account.PublicId, Token);
 
         // Assert
         Assert.Equal(SubscriptionEndOutcome.Ended, outcome);
@@ -175,7 +199,7 @@ public class SubscriptionEnderTests
         var failing = new FailingUpdates<Subscription>(_subscriptions, RelationalErrors.GenericMessage);
 
         // Act
-        var outcome = await Ender(failing).EndAsync(account.PublicId, Token);
+        var outcome = await Ender(failing).EndCancelledAsync(account.PublicId, Token);
 
         // Assert
         Assert.Equal(SubscriptionEndOutcome.Unavailable, outcome);

@@ -29,8 +29,8 @@ public static class CommandServiceCollectionExtensions
         services.AddScoped<CommandMediator>();
 
         services.AddScoped<
-            ICommandHandlerAsync<RecordPaddleNotificationCommand, RecordPaddleNotificationCommandOutput>,
-            RecordPaddleNotificationCommandHandler>();
+            ICommandHandlerAsync<RecordBillingEventCommand, RecordBillingEventCommandOutput>,
+            RecordBillingEventCommandHandler>();
         services.AddScoped<DeviceSignIn>();
         services.AddScoped<ICommandHandlerAsync<RegisterCommand, RegisterCommandOutput>, RegisterCommandHandler>();
         services.AddScoped<ICommandHandlerAsync<SignInCommand, SignInCommandOutput>, SignInCommandHandler>();

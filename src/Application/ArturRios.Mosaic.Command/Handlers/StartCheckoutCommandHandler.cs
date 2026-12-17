@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Mosaic.Command.Input;
@@ -6,9 +7,9 @@ using ArturRios.Mosaic.Domain.Billing;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Accounts;
+using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Metrics;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -17,27 +18,28 @@ using Microsoft.Extensions.Logging;
 namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
-///     Starts a checkout for a plan and a period (UC-72 step 2, FR-BL-03): Paddle creates the transaction of the plan's
-///     price, carrying the account's public identifier and nothing else of it, and the app opens Paddle's checkout for it.
+///     Starts a checkout for a plan and a period (UC-72 step 2, FR-BL-03): the payment provider creates a checkout of the
+///     plan's price, carrying the account's public identifier as its signed reference and nothing else of the account,
+///     and the app opens its page.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         With payments off there is nothing to sell: the endpoint does not exist. Only a full device subscribes (§7). An
-///         account whose subscription is live (active, past due, cancelled within the period paid, or a grant) is refused
-///         (AF-04): it changes the plan instead (UC-73). An ended one subscribes again (UC-76 AF-01).
+///         account whose subscription is live (active, past due, cancelled until the provider ends it, or a grant) is
+///         refused (AF-04): it changes the plan instead (UC-73). One suspended for a payment overdue pays it in the
+///         customer area instead. An ended one subscribes again (UC-76 AF-01).
 ///     </para>
 ///     <para>
 ///         Each checkout spends one of the account's <c>MOSAIC_RATE_LIMIT_CHECKOUT_*</c> budget. Nothing is stored: the
-///         payment's notification names the account (UC-75 step 3). Paddle unreachable, refusing, or answering no usable
-///         checkout address is told as unavailable, without Paddle's body.
+///         subscription's event names the account (UC-75 step 3). The provider unreachable or refusing is told as
+///         unavailable, without its answer.
 ///     </para>
 /// </remarks>
 public class StartCheckoutCommandHandler(
     AccountLimits limits,
-    PaddlePrices prices,
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncReadOnlyRepository<Subscription, long> subscriptions,
-    IPaddleClient paddle,
+    IBillingProvider provider,
     ITargetRateLimiter limiter,
     TimeProvider clock,
     ILogger<StartCheckoutCommandHandler> logger)
@@ -60,7 +62,7 @@ public class StartCheckoutCommandHandler(
             return Failure(SubscriptionMessages.AgentDeviceCannotSubscribe);
         }
 
-        if (ChoiceOf(command) is not { } choice || prices.IdOf(choice) is not { } priceId)
+        if (BillingPlans.Named(command.Plan, command.Period) is not { } choice)
         {
             MosaicMetrics.Checkout("plan-invalid");
 
@@ -79,6 +81,13 @@ public class StartCheckoutCommandHandler(
 
         var subscription = await subscriptions.Query().FirstOrDefaultAsync(x => x.AccountId == id, cancellationToken);
 
+        if (subscription is { Source: SubscriptionSource.Paid, Status: SubscriptionStatus.Unpaid })
+        {
+            MosaicMetrics.Checkout("subscription-unpaid");
+
+            return Failure(SubscriptionMessages.SubscriptionUnpaid);
+        }
+
         if (subscription is not null && subscription.AcceptsUploads(clock.GetUtcNow()))
         {
             MosaicMetrics.Checkout("subscription-live");
@@ -95,33 +104,25 @@ public class StartCheckoutCommandHandler(
                 limiter.WindowOf(RateLimitScopes.Checkout));
         }
 
-        if (await paddle.CreateCheckoutAsync(priceId, command.AccountId, cancellationToken) is not { } checkout)
+        var request = CheckoutRequest.ForSubscription(BillingPlans.CodeOf(choice.Plan),
+            BillingPlans.CycleOf(choice.Period), command.AccountId.ToString("D"), CheckoutStyles.Hosted);
+        var checkout = await provider.CreateCheckoutAsync(request, Guid.NewGuid().ToString("N"), cancellationToken);
+
+        if (checkout is not { Outcome: BillingOutcomes.Ok, Value: { Url: { } url } session })
         {
             MosaicMetrics.Checkout("unavailable");
+            logger.LogWarning("Could not start a checkout: the provider answered {Outcome}", checkout.Outcome);
 
-            return Failure(SubscriptionMessages.CheckoutUnavailable);
+            return Failure(SubscriptionMessages.BillingUnavailable);
         }
 
         MosaicMetrics.Checkout("started");
         logger.LogInformation("Started a checkout for {Plan} {Period}", choice.Plan, choice.Period);
 
         return DataOutput<StartCheckoutCommandOutput?>.New
-            .WithData(new StartCheckoutCommandOutput
-            {
-                TransactionId = checkout.TransactionId,
-                CheckoutUrl = checkout.Url.AbsoluteUri
-            })
+            .WithData(new StartCheckoutCommandOutput { CheckoutId = session.Id, CheckoutUrl = url.AbsoluteUri })
             .WithMessage(SubscriptionMessages.CheckoutStarted);
     }
-
-    /// <summary>The plan and period the command names, by their exact names; null for anything else.</summary>
-    private static PlanChoice? ChoiceOf(StartCheckoutCommand command) =>
-        Named<Plan>(command.Plan) is { } plan && Named<BillingPeriod>(command.Period) is { } period
-            ? new PlanChoice(plan, period)
-            : null;
-
-    private static T? Named<T>(string? name) where T : struct, Enum =>
-        Enum.GetValues<T>().Select(value => (T?)value).FirstOrDefault(value => value.ToString() == name);
 
     private static DataOutput<StartCheckoutCommandOutput?> Failure(string message) =>
         DataOutput<StartCheckoutCommandOutput?>.New.WithError(message);

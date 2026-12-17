@@ -1,3 +1,6 @@
+using ArturRios.Billing;
+using ArturRios.Data.Relational.Core.Repositories;
+using ArturRios.Mosaic.Command.Billing;
 using ArturRios.Mosaic.Command.Handlers;
 using ArturRios.Mosaic.Command.Input;
 using ArturRios.Mosaic.Command.Tests.Support;
@@ -7,7 +10,6 @@ using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Billing;
 using ArturRios.Mosaic.Shared.Messages;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Mosaic.Shared.Sync;
 using ArturRios.Util.Test.Attributes;
@@ -20,44 +22,40 @@ namespace ArturRios.Mosaic.Command.Tests.Handlers;
 
 public class ChangePlanCommandHandlerTests
 {
-    private const string PaddleId = "sub_01hv8x29kz0t586xy6zn1a62ny";
+    private const string SubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1";
 
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
 
     private readonly AsyncFakeRepository<Account, long> _accounts = new();
     private readonly AsyncFakeRepository<Subscription, long> _subscriptions = new();
-    private readonly Mock<IPaddleClient> _paddle = new();
-    private readonly Mock<IScheduledChangeNotice> _notice = new();
+    private readonly Mock<IBillingProvider> _provider = new();
     private readonly Mock<ILiveConnections> _live = new();
     private readonly Mock<ITargetRateLimiter> _limiter = new();
     private readonly FakeTimeProvider _clock = new(s_now);
-
-    private readonly PaddlePrices _prices = new(
-        (from plan in Enum.GetValues<Plan>()
-         from period in Enum.GetValues<BillingPeriod>()
-         select new PlanChoice(plan, period))
-        .ToDictionary(choice => $"pri_{choice.Plan}_{choice.Period}".ToLowerInvariant()));
 
     public ChangePlanCommandHandlerTests()
     {
         _limiter.Setup(limiter => limiter.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
         _limiter.Setup(limiter => limiter.WindowOf(RateLimitScopes.PlanChange)).Returns(TimeSpan.FromHours(1));
-        _paddle.Setup(paddle => paddle.ChangeItemsAsync(It.IsAny<PaddleItemsChange>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaddleUpdate(PaddleUpdateOutcome.Updated, s_now));
-        _notice.Setup(notice => notice.SendAsync(It.IsAny<Subscription>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaddleUpdate(PaddleUpdateOutcome.Updated, s_now));
+        AnswerChange(BillingResult<bool>.Ok(true));
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    private void AnswerChange(BillingResult<bool> answer) =>
+        _provider.Setup(provider => provider.ChangePlanAsync(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<BillingCycles>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(answer);
+
     private ChangePlanCommandHandler CreateHandler(bool payments = true,
         Data.Relational.Core.Interfaces.IAsyncRepository<Subscription, long>? subscriptions = null) =>
-        new(new AccountLimits(payments, null), _prices, _accounts, subscriptions ?? _subscriptions, _paddle.Object,
-            _notice.Object, _live.Object, SubscriptionSettings.Default, _limiter.Object, _clock,
+        new(new AccountLimits(payments, null), _accounts, subscriptions ?? _subscriptions, _provider.Object,
+            _live.Object, SubscriptionSettings.Default, _limiter.Object, _clock,
             NullLogger<ChangePlanCommandHandler>.Instance);
 
-    private async Task<(Account Account, Subscription Subscription)> PaidAsync(int daysToRenewal = 20,
-        bool pix = false, long storedBytes = 0)
+    private async Task<(Account Account, Subscription Subscription)> PaidAsync(
+        BillingPeriod period = BillingPeriod.Monthly, long storedBytes = 0,
+        SubscriptionStatus status = SubscriptionStatus.Active)
     {
         var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-40));
         account.StoredBytes = storedBytes;
@@ -65,13 +63,12 @@ public class ChangePlanCommandHandlerTests
         var subscription = new Subscription
         {
             AccountId = account.Id,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.SyncPlus,
-            Period = BillingPeriod.Monthly,
-            Status = SubscriptionStatus.Active,
-            PaysWithPix = pix,
-            PaddleSubscriptionId = PaddleId,
-            CurrentPeriodEndsAt = s_now.AddDays(daysToRenewal),
+            Period = period,
+            Status = status,
+            ProviderSubscriptionId = SubscriptionId,
+            CurrentPeriodEndsAt = s_now.AddDays(20),
             UpdatedAt = s_now.AddDays(-30)
         };
         await _subscriptions.CreateAsync(subscription, Token);
@@ -83,41 +80,127 @@ public class ChangePlanCommandHandlerTests
         DeviceKind kind = DeviceKind.Full) =>
         new() { AccountId = account.PublicId, DeviceKind = kind, Plan = plan, Period = period };
 
-    [UnitFact]
-    public async Task GivenACardPaidPlan_WhenUpgraded_ThenPaddleIsAskedAtOnceAndNothingIsStored()
+    private void VerifyChange(string planCode, BillingCycles cycle) =>
+        _provider.Verify(provider => provider.ChangePlanAsync(SubscriptionId, planCode, cycle,
+            It.Is<string>(key => key.Length > 0), It.IsAny<CancellationToken>()), Times.Once);
+
+    [UnitTheory]
+    [InlineData("SyncPro", "Monthly", "syncpro", BillingCycles.Monthly)]
+    [InlineData("SyncPlus", "Yearly", "syncplus", BillingCycles.Yearly)]
+    [InlineData("Sync", "Yearly", "sync", BillingCycles.Yearly)]
+    public async Task GivenAPaidPlan_WhenChangedToOneTheProviderAppliesAtOnce_ThenItIsAskedAndNothingIsStored(
+        string plan, string period, string planCode, BillingCycles cycle)
     {
         // Arrange
         var (account, subscription) = await PaidAsync();
 
         // Act
-        var output = await CreateHandler().HandleAsync(Command(account, "SyncPro"), Token);
+        var output = await CreateHandler().HandleAsync(Command(account, plan, period), Token);
 
         // Assert
         Assert.True(output.Success, string.Join("; ", output.Errors));
         Assert.Equal([SubscriptionMessages.PlanChanging], output.Messages);
         Assert.Equal("Now", output.Data!.When);
-        _paddle.Verify(paddle => paddle.ChangeItemsAsync(
-            new PaddleItemsChange(PaddleId, "pri_syncpro_monthly", PaddleBilling.ProratedImmediately),
-            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Null(output.Data.EffectiveAt);
+        VerifyChange(planCode, cycle);
         Assert.Equal(Plan.SyncPlus, subscription.Plan);
         Assert.Null(subscription.ScheduledPlan);
+        _live.VerifyNoOtherCalls();
         _limiter.Verify(limiter => limiter.TryAcquire(RateLimitScopes.PlanChange, account.PublicId.ToString()), Times.Once);
     }
 
     [UnitTheory]
-    [InlineData(PaddleUpdateOutcome.PaymentDeclined, "payment-declined")]
-    [InlineData(PaddleUpdateOutcome.PastDue, "subscription-past-due")]
-    [InlineData(PaddleUpdateOutcome.Cancelled, "subscription-cancelled")]
-    [InlineData(PaddleUpdateOutcome.RenewalLocked, "renewal-in-progress")]
-    [InlineData(PaddleUpdateOutcome.Unavailable, "paddle-unavailable")]
-    [InlineData(PaddleUpdateOutcome.Refused, "paddle-unavailable")]
-    public async Task GivenPaddleRefusingAnUpgrade_WhenAsked_ThenItIsRefusedNamingWhy(PaddleUpdateOutcome outcome,
-        string code)
+    [InlineData(BillingOutcomes.Rejected, "change-refused", SubscriptionMessages.ChangeRefused)]
+    [InlineData(BillingOutcomes.Unavailable, "billing-unavailable", SubscriptionMessages.BillingUnavailable)]
+    public async Task GivenTheProviderRefusingAChange_WhenAsked_ThenItIsRefusedNamingWhyAndNothingIsStored(
+        BillingOutcomes outcome, string code, string message)
+    {
+        // Arrange
+        var (account, subscription) = await PaidAsync();
+        AnswerChange(outcome == BillingOutcomes.Rejected
+            ? BillingResult<bool>.Rejected("The card was declined.")
+            : BillingResult<bool>.Unavailable());
+
+        // Act
+        var output = await CreateHandler().HandleAsync(Command(account, "Sync"), Token);
+
+        // Assert
+        Assert.False(output.Success);
+        Assert.Equal([message], output.Errors);
+        Assert.Equal(code, output.Data!.Refusal!.Code);
+        Assert.Null(subscription.ScheduledPlan);
+        _live.VerifyNoOtherCalls();
+    }
+
+    [UnitTheory]
+    [InlineData("Sync", "Monthly", BillingPeriod.Monthly, "sync", BillingCycles.Monthly)]
+    [InlineData("SyncPro", "Monthly", BillingPeriod.Yearly, "syncpro", BillingCycles.Monthly)]
+    public async Task GivenAChangeTheProviderAppliesAtTheRenewal_WhenAsked_ThenItIsAskedRecordedAndTheDevicesTold(
+        string plan, string period, BillingPeriod currentPeriod, string planCode, BillingCycles cycle)
+    {
+        // Arrange
+        var (account, subscription) = await PaidAsync(currentPeriod);
+
+        // Act
+        var output = await CreateHandler().HandleAsync(Command(account, plan, period), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal([SubscriptionMessages.PlanChangeScheduled], output.Messages);
+        Assert.Equal("Renewal", output.Data!.When);
+        Assert.Equal(s_now.AddDays(20), output.Data.EffectiveAt);
+        VerifyChange(planCode, cycle);
+        Assert.Equal(plan, subscription.ScheduledPlan.ToString());
+        Assert.Equal(s_now.AddDays(20), subscription.ScheduledAt);
+        Assert.Equal(s_now, subscription.UpdatedAt);
+        Assert.Equal(plan, output.Data.Subscription!.ScheduledChange!.Plan);
+        _live.Verify(live => live.SubscriptionChangedAsync(account.PublicId, It.IsAny<SubscriptionView>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenTheRecordCannotBeSaved_WhenTheProviderScheduledAChange_ThenItIsAnsweredScheduledAndNoOneIsTold()
     {
         // Arrange
         var (account, _) = await PaidAsync();
-        _paddle.Setup(paddle => paddle.ChangeItemsAsync(It.IsAny<PaddleItemsChange>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaddleUpdate(outcome, null));
+        var failing = new FailingUpdates<Subscription>(_subscriptions, RelationalErrors.ConcurrencyMessage);
+
+        // Act
+        var output = await CreateHandler(subscriptions: failing).HandleAsync(Command(account, "Sync"), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal("Renewal", output.Data!.When);
+        Assert.Equal(s_now.AddDays(20), output.Data.EffectiveAt);
+        Assert.Null(output.Data.Subscription);
+        Assert.Equal(SubscriptionUpdates.SaveAttempts, failing.Updates);
+        _live.VerifyNoOtherCalls();
+    }
+
+    [UnitFact]
+    public async Task GivenAnotherSaveError_WhenTheProviderScheduledAChange_ThenItIsNotTriedAgain()
+    {
+        // Arrange
+        var (account, _) = await PaidAsync();
+        var failing = new FailingUpdates<Subscription>(_subscriptions, "The database is down.");
+
+        // Act
+        var output = await CreateHandler(subscriptions: failing).HandleAsync(Command(account, "Sync"), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal(1, failing.Updates);
+    }
+
+    [UnitTheory]
+    [InlineData(SubscriptionStatus.PastDue, "subscription-past-due")]
+    [InlineData(SubscriptionStatus.Unpaid, "subscription-unpaid")]
+    [InlineData(SubscriptionStatus.Cancelled, "subscription-cancelled")]
+    public async Task GivenASubscriptionThatCannotChange_WhenAChangeIsAsked_ThenItIsRefusedWithoutTheProvider(
+        SubscriptionStatus status, string code)
+    {
+        // Arrange
+        var (account, _) = await PaidAsync(status: status);
 
         // Act
         var output = await CreateHandler().HandleAsync(Command(account, "SyncPro"), Token);
@@ -125,110 +208,7 @@ public class ChangePlanCommandHandlerTests
         // Assert
         Assert.False(output.Success);
         Assert.Equal(code, output.Data!.Refusal!.Code);
-    }
-
-    [UnitFact]
-    public async Task GivenADowngradeFarFromTheRenewal_WhenAsked_ThenItIsScheduledAndTheDevicesToldWithoutPaddle()
-    {
-        // Arrange
-        var (account, subscription) = await PaidAsync();
-
-        // Act
-        var output = await CreateHandler().HandleAsync(Command(account, "Sync"), Token);
-
-        // Assert
-        Assert.True(output.Success, string.Join("; ", output.Errors));
-        Assert.Equal([SubscriptionMessages.PlanChangeScheduled], output.Messages);
-        Assert.Equal("Renewal", output.Data!.When);
-        Assert.Equal(s_now.AddDays(20), output.Data.EffectiveAt);
-        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
-        Assert.Equal(s_now.AddDays(20), subscription.ScheduledAt);
-        Assert.Null(subscription.ScheduledSentAt);
-        Assert.Equal("Sync", output.Data.Subscription!.ScheduledChange!.Plan);
-        _paddle.VerifyNoOtherCalls();
-        _notice.VerifyNoOtherCalls();
-        _live.Verify(live => live.SubscriptionChangedAsync(account.PublicId, It.IsAny<SubscriptionView>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [UnitFact]
-    public async Task GivenAPixPaidPlan_WhenUpgraded_ThenItIsScheduledForTheRenewal()
-    {
-        // Arrange
-        var (account, subscription) = await PaidAsync(pix: true);
-
-        // Act
-        var output = await CreateHandler().HandleAsync(Command(account, "SyncPro", "Yearly"), Token);
-
-        // Assert
-        Assert.Equal("Renewal", output.Data!.When);
-        Assert.Equal(new PlanChoice(Plan.SyncPro, BillingPeriod.Yearly), subscription.ScheduledChoice);
-        _paddle.VerifyNoOtherCalls();
-    }
-
-    [UnitFact]
-    public async Task GivenARenewalWithinThreeDays_WhenADowngradeIsScheduled_ThenPaddleIsToldAtOnce()
-    {
-        // Arrange
-        var (account, subscription) = await PaidAsync(daysToRenewal: 2);
-
-        // Act
-        var output = await CreateHandler().HandleAsync(Command(account, "Sync"), Token);
-
-        // Assert
-        Assert.True(output.Success, string.Join("; ", output.Errors));
-        _notice.Verify(notice => notice.SendAsync(subscription, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [UnitFact]
-    public async Task GivenPaddleRenewingNow_WhenADowngradeIsScheduled_ThenItIsNotScheduled()
-    {
-        // Arrange
-        var (account, subscription) = await PaidAsync(daysToRenewal: 0);
-        subscription.CurrentPeriodEndsAt = s_now.AddMinutes(10);
-        _notice.Setup(notice => notice.SendAsync(It.IsAny<Subscription>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaddleUpdate(PaddleUpdateOutcome.RenewalLocked, null));
-
-        // Act
-        var output = await CreateHandler().HandleAsync(Command(account, "Sync"), Token);
-
-        // Assert
-        Assert.False(output.Success);
-        Assert.Equal("renewal-in-progress", output.Data!.Refusal!.Code);
-        Assert.Null(subscription.ScheduledPlan);
-        _live.VerifyNoOtherCalls();
-    }
-
-    [UnitFact]
-    public async Task GivenPaddleUnreachableNearTheRenewal_WhenADowngradeIsScheduled_ThenItStaysScheduled()
-    {
-        // Arrange
-        var (account, subscription) = await PaidAsync(daysToRenewal: 1);
-        _notice.Setup(notice => notice.SendAsync(It.IsAny<Subscription>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PaddleUpdate(PaddleUpdateOutcome.Unavailable, null));
-
-        // Act
-        var output = await CreateHandler().HandleAsync(Command(account, "Sync"), Token);
-
-        // Assert
-        Assert.True(output.Success, string.Join("; ", output.Errors));
-        Assert.Equal(Plan.Sync, subscription.ScheduledPlan);
-    }
-
-    [UnitFact]
-    public async Task GivenTheScheduleCannotBeSaved_WhenADowngradeIsAsked_ThenItIsRefusedAndNoOneIsTold()
-    {
-        // Arrange
-        var (account, _) = await PaidAsync();
-
-        // Act
-        var output = await CreateHandler(subscriptions: new FailingUpdates<Subscription>(_subscriptions, "conflict"))
-            .HandleAsync(Command(account, "Sync"), Token);
-
-        // Assert
-        Assert.False(output.Success);
-        Assert.Equal("plan-change-unavailable", output.Data!.Refusal!.Code);
-        _live.VerifyNoOtherCalls();
+        _provider.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -245,6 +225,7 @@ public class ChangePlanCommandHandlerTests
         Assert.Equal(1024L * 1024 * 1024, output.Data!.Refusal!.ExcessBytes);
         Assert.Null(subscription.ScheduledPlan);
         _limiter.VerifyNoOtherCalls();
+        _provider.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -260,7 +241,7 @@ public class ChangePlanCommandHandlerTests
         // Assert
         Assert.IsAssignableFrom<IRateLimitedOutput>(output);
         Assert.Equal([IdentityMessages.TooManyAttempts], output.Errors);
-        _paddle.VerifyNoOtherCalls();
+        _provider.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -274,6 +255,7 @@ public class ChangePlanCommandHandlerTests
 
         // Assert
         Assert.Equal([SubscriptionMessages.AgentDeviceCannotChangePlan], output.Errors);
+        _provider.VerifyNoOtherCalls();
     }
 
     [UnitFact]
@@ -287,5 +269,6 @@ public class ChangePlanCommandHandlerTests
 
         // Assert
         Assert.Equal([SubscriptionMessages.PaymentsDisabled], output.Errors);
+        _provider.VerifyNoOtherCalls();
     }
 }

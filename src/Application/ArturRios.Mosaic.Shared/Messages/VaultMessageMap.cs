@@ -33,6 +33,7 @@ public static class VaultMessageMap
         [VaultMessages.VaultDeleted] = Gone,
         [VaultMessages.VaultKeyVersionInvalid] = HttpStatusCodes.BadRequest,
         [VaultMessages.SubscriptionRequiredToUpload] = ItemMessageMap.PaymentRequired,
+        [VaultMessages.PaymentOverdueToUpload] = ItemMessageMap.PaymentRequired,
         [VaultMessages.AgentDeviceCannotReadVault] = HttpStatusCodes.Forbidden,
         [VaultMessages.ContentKeysRead] = HttpStatusCodes.Ok,
         [VaultMessages.PassphraseEnvelopeReplaced] = HttpStatusCodes.Ok,

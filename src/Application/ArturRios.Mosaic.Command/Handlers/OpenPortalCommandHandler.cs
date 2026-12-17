@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mediator.Command.Interfaces;
 using ArturRios.Mosaic.Command.Input;
@@ -7,7 +8,6 @@ using ArturRios.Mosaic.Domain.Enums;
 using ArturRios.Mosaic.Shared.Accounts;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Metrics;
-using ArturRios.Mosaic.Shared.Payments;
 using ArturRios.Mosaic.Shared.RateLimiting;
 using ArturRios.Output;
 using Microsoft.EntityFrameworkCore;
@@ -16,29 +16,28 @@ using Microsoft.Extensions.Logging;
 namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
-///     Opens Paddle's customer portal for the account's paid subscription (UC-74 step 1, FR-BL-08): Paddle creates a
-///     session for the account's customer and subscription, sent nothing but Paddle's own identifiers, and the app opens
-///     its overview, or the page that cancels the subscription or updates its payment method.
+///     Opens the payment provider's customer area for the account's paid subscription (UC-74 step 1, FR-BL-08): the
+///     provider creates a session for the account's customer, sent nothing but its own identifier, and the app opens it.
+///     There the User sees the invoices, changes the card, pays a bill overdue, and cancels the subscription.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         With payments off there is nothing to manage: the endpoint does not exist. Only a full device manages billing
-///         (§7). The subscription must be Paddle's, with its customer, and live: active, past due while Paddle retries, or
-///         cancelled within the period paid, whose portal still shows its invoices. A grant has nothing in Paddle (409).
+///         (§7). The subscription must be paid, with its customer, and not ended: active, past due while the provider
+///         retries, cancelled until the provider ends it, or suspended for a payment overdue, which is paid there. A grant
+///         has nothing at the provider (409).
 ///     </para>
 ///     <para>
 ///         Each session spends one of the account's <c>MOSAIC_RATE_LIMIT_PORTAL_*</c> budget. What the User does in the
-///         portal reaches the server as Paddle's notifications (UC-75, step 3). The links carry the customer's token: they
-///         are answered and never logged or stored (BR-67).
+///         customer area comes back as the provider's events (UC-75). The link is never logged (NFR-10).
 ///     </para>
 /// </remarks>
 public class OpenPortalCommandHandler(
     AccountLimits limits,
     IAsyncReadOnlyRepository<Account, long> accounts,
     IAsyncReadOnlyRepository<Subscription, long> subscriptions,
-    IPaddleClient paddle,
+    IBillingProvider provider,
     ITargetRateLimiter limiter,
-    TimeProvider clock,
     ILogger<OpenPortalCommandHandler> logger)
     : ICommandHandlerAsync<OpenPortalCommand, OpenPortalCommandOutput>
 {
@@ -73,9 +72,11 @@ public class OpenPortalCommandHandler(
 
         if (subscription is not
             {
-                Source: SubscriptionSource.Paddle, PaddleCustomerId: { } customerId,
-                PaddleSubscriptionId: { } subscriptionId
-            } || !subscription.AcceptsUploads(clock.GetUtcNow()))
+                Source: SubscriptionSource.Paid, ProviderCustomerId: { } customerId,
+                ProviderSubscriptionId: { } subscriptionId,
+                Status: SubscriptionStatus.Active or SubscriptionStatus.PastDue or SubscriptionStatus.Cancelled
+                or SubscriptionStatus.Unpaid
+            })
         {
             MosaicMetrics.PortalSession("no-paid-subscription");
 
@@ -85,29 +86,27 @@ public class OpenPortalCommandHandler(
         if (!limiter.TryAcquire(RateLimitScopes.Portal, command.AccountId.ToString()))
         {
             MosaicMetrics.PortalSession("rate-limited");
-            logger.LogWarning("Refused a customer portal session: the account spent its budget");
+            logger.LogWarning("Refused a customer area session: the account spent its budget");
 
             return RateLimitedOutput.Refuse<OpenPortalCommandOutput?>(IdentityMessages.TooManyAttempts,
                 limiter.WindowOf(RateLimitScopes.Portal));
         }
 
-        if (await paddle.CreatePortalSessionAsync(customerId, subscriptionId, cancellationToken) is not { } session)
+        var session = await provider.CreatePortalSessionAsync(customerId, subscriptionId, cancellationToken);
+
+        if (session is not { Outcome: BillingOutcomes.Ok, Value: { } url })
         {
             MosaicMetrics.PortalSession("unavailable");
+            logger.LogWarning("Could not open a customer area session: the provider answered {Outcome}", session.Outcome);
 
-            return Failure(SubscriptionMessages.PortalUnavailable);
+            return Failure(SubscriptionMessages.BillingUnavailable);
         }
 
         MosaicMetrics.PortalSession("opened");
-        logger.LogInformation("Opened a customer portal session");
+        logger.LogInformation("Opened a customer area session");
 
         return DataOutput<OpenPortalCommandOutput?>.New
-            .WithData(new OpenPortalCommandOutput
-            {
-                Overview = session.Overview.AbsoluteUri,
-                Cancel = session.Cancel?.AbsoluteUri,
-                UpdatePaymentMethod = session.UpdatePaymentMethod?.AbsoluteUri
-            })
+            .WithData(new OpenPortalCommandOutput { Url = url.AbsoluteUri })
             .WithMessage(SubscriptionMessages.PortalOpened);
     }
 

@@ -17,7 +17,7 @@ namespace ArturRios.Mosaic.WebApi.Configuration;
 ///         <b>What is turned down, and why.</b> ASP.NET Core's hosting diagnostics log each request's full
 ///         address at Information, query string included, and the sync hub's WebSocket carries the access token
 ///         in its query string (<c>access_token=…</c>): <c>Microsoft.AspNetCore</c> logs from Warning up. The
-///         same holds for the HTTP clients' own request logging, removed from the Heimdall and Paddle clients
+///         same holds for the HTTP clients' own request logging, removed from the Heimdall and payment provider clients
 ///         and held at Warning here for any other client. EF Core's command log goes to Warning as well: it is
 ///         noise at Information, and it never logs parameter values, sensitive data logging being off.
 ///     </para>

@@ -19,8 +19,8 @@ public class AppDbContextTests
     /// </summary>
     private static readonly HashSet<Type> s_notAnAccounts =
     [
-        // Paddle's notifications: an event's type and times, no body, and no account (FR-BL-04, NFR-10).
-        typeof(PaddleNotification)
+        // Moneta's events: an event's identifier, type and times, no body, and no account (FR-BL-04, NFR-10).
+        typeof(BillingEvent)
     ];
 
     private static IModel Model()

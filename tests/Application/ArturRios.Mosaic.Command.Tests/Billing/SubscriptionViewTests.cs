@@ -17,7 +17,7 @@ public class SubscriptionViewTests
     {
         var subscription = new Subscription
         {
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.SyncPlus,
             Period = BillingPeriod.Monthly,
             Status = SubscriptionStatus.Active,
@@ -56,5 +56,34 @@ public class SubscriptionViewTests
 
         // Assert
         Assert.Null(view.ScheduledChange!.ExcessBytes);
+    }
+
+    [UnitTheory]
+    [InlineData(SubscriptionStatus.Active, "Active", true)]
+    [InlineData(SubscriptionStatus.PastDue, "PastDue", true)]
+    [InlineData(SubscriptionStatus.Cancelled, "Cancelled", true)]
+    [InlineData(SubscriptionStatus.Unpaid, "Unpaid", false)]
+    [InlineData(SubscriptionStatus.Ended, "Ended", false)]
+    public void GivenAPaidSubscription_WhenViewed_ThenItsSourceIsPaidAndItsStatusSaysWhetherItUploads(
+        SubscriptionStatus status, string shown, bool active)
+    {
+        // Arrange
+        var subscription = new Subscription
+        {
+            Source = SubscriptionSource.Paid,
+            Plan = Plan.SyncPlus,
+            Period = BillingPeriod.Monthly,
+            Status = status,
+            CurrentPeriodEndsAt = s_now.AddDays(-2),
+            UpdatedAt = s_now
+        };
+
+        // Act
+        var view = SubscriptionView.Of(subscription, s_now, 0, s_warning);
+
+        // Assert
+        Assert.Equal("Paid", view.Source);
+        Assert.Equal(shown, view.Status);
+        Assert.Equal(active, view.Active);
     }
 }

@@ -5,10 +5,10 @@ namespace ArturRios.Mosaic.Domain.Billing;
 /// <summary>When a change of plan or period applies (UC-73).</summary>
 public enum PlanChangeTiming
 {
-    /// <summary>At once: Paddle charges the difference for the rest of the period, and its notification applies it.</summary>
+    /// <summary>At once: the provider charges for it now, and its event applies it.</summary>
     Now,
 
-    /// <summary>At the next renewal: the server schedules it, and Paddle bills the new price from then.</summary>
+    /// <summary>At the next renewal: the provider schedules it, and bills the new price from then.</summary>
     Renewal
 }
 
@@ -17,29 +17,25 @@ public enum PlanChangeTiming
 ///     it.
 /// </summary>
 /// <remarks>
-///     A change that makes nothing smaller (a bigger plan, a longer period, or both) applies at once, charging the
-///     difference for the rest of the period (BR-63): Paddle allows a change of billing period only at once or without
-///     billing it. A change that makes anything smaller (a smaller plan, a shorter period, or a mix of a bigger and a smaller
-///     part) waits for the renewal, since the period is paid and a renewal is never refunded (BR-64, BR-68). A
-///     subscription paid with Pix always waits for the renewal: Paddle cannot charge Pix outside its mandate (AF-01).
+///     The provider decides when a change applies, and the server tells the User what it will do. A longer period applies
+///     at once, starting a new period with the unused time credited, whatever the plan; a shorter period waits for the
+///     renewal; within the same period, a bigger plan applies at once, charging the difference for the rest of the period,
+///     and a smaller one waits for the renewal, since the period is paid.
 /// </remarks>
 public static class PlanChanges
 {
-    /// <summary>
-    ///     How long before the renewal the server tells Paddle to bill a scheduled change from it: the daily job then has
-    ///     three runs to reach Paddle before the renewal, and Paddle refuses any change within 30 minutes of it.
-    /// </summary>
-    public static readonly TimeSpan PaddleNotice = TimeSpan.FromDays(3);
-
     /// <summary>When the change from <paramref name="from" /> to <paramref name="to" /> applies.</summary>
-    public static PlanChangeTiming TimingOf(PlanChoice from, PlanChoice to, bool paysWithPix)
+    public static PlanChangeTiming TimingOf(PlanChoice from, PlanChoice to)
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
 
-        var smaller = ShrinksStorage(from.Plan, to.Plan) || to.Period < from.Period;
+        if (to.Period != from.Period)
+        {
+            return to.Period > from.Period ? PlanChangeTiming.Now : PlanChangeTiming.Renewal;
+        }
 
-        return paysWithPix || smaller ? PlanChangeTiming.Renewal : PlanChangeTiming.Now;
+        return ShrinksStorage(from.Plan, to.Plan) ? PlanChangeTiming.Renewal : PlanChangeTiming.Now;
     }
 
     /// <summary>Whether <paramref name="to" /> stores less than <paramref name="from" />: a downgrade (FR-BL-06).</summary>

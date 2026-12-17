@@ -21,7 +21,7 @@ namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
 ///     Closes the calling device's account (UC-08 steps 3–4, FR-AC-15): verifies a fresh re-authentication through
-///     Heimdall and that it names the account's own identity, cancels the account's Paddle subscription, deletes every
+///     Heimdall and that it names the account's own identity, cancels the account's paid subscription, deletes every
 ///     record of the account in one database operation, then erases its stored contents and closes its devices' live
 ///     connections. The Heimdall identity is not deleted.
 /// </summary>

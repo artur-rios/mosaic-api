@@ -1,3 +1,4 @@
+using ArturRios.Billing;
 using ArturRios.Data.Relational.Core.Interfaces;
 using ArturRios.Mosaic.Domain.Entities;
 using ArturRios.Mosaic.Domain.Enums;
@@ -10,17 +11,18 @@ using Microsoft.Extensions.Logging;
 namespace ArturRios.Mosaic.Infrastructure.Jobs;
 
 /// <summary>
-///     Ends the subscriptions that are past their end (UC-76 step 1, FR-BL-09): cancelled past the end of their period
-///     paid, or grants past their end date (<see cref="Subscription.IsPastEnd" />), each through
-///     <see cref="ISubscriptionEnder" />, so their accounts stop syncing and their vault's retention starts from that end.
-///     Then it asks Paddle again to cancel the subscriptions the server ended whose cancellation Paddle has yet to confirm
-///     (UC-75, FR-BL-12), through <see cref="ISubscriptionCanceller" />. Each subscription is handled in a scope of its own.
+///     Ends the subscriptions that are over (UC-76 step 1, FR-BL-09), each through <see cref="ISubscriptionEnder" />, so
+///     their accounts stop syncing and their vault's retention starts from that end: the grants past their end date
+///     (<see cref="Subscription.IsPastEnd" />), by the server's clock; and the paid subscriptions cancelled for the end of
+///     their period whose end the payment provider never told of, a day after it, once the provider answers that it ended
+///     them. Each subscription is handled in a scope of its own.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         A past-due subscription is never ended here: it syncs until Paddle ends it (UC-75 AF-05), whose cancellation
-///         makes it cancelled, which a later run ends. Running twice, or on two instances, ends nothing twice: an ended
-///         subscription is no longer past its end.
+///         A paid subscription ends when the provider says so (UC-75): its event normally does, and this job only reads
+///         back one whose event never arrived. One the provider says is not cancelled is left as it is, with a warning for
+///         the operator; one the provider cannot be asked about now is asked again on the next run. A past-due or unpaid
+///         subscription is never ended here. Running twice, or on two instances, ends nothing twice.
 ///     </para>
 ///     <para>
 ///         A failure is logged and tried again on the next run; the others go on. Nothing of a subscription or an account
@@ -29,43 +31,116 @@ namespace ArturRios.Mosaic.Infrastructure.Jobs;
 /// </remarks>
 public sealed class SubscriptionEndJob(
     IServiceScopeFactory scopes,
+    IBillingProvider provider,
     TimeProvider clock,
     ILogger<SubscriptionEndJob> logger) : IDailyJob
 {
+    /// <summary>How long after its period's end a cancelled paid subscription waits for the provider's event.</summary>
+    public static readonly TimeSpan EventGrace = TimeSpan.FromDays(1);
+
     public string Name => "subscription-end";
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        await EndPastTheirEndAsync(cancellationToken);
-        await CancelPendingAsync(cancellationToken);
+        await EndGrantsAsync(cancellationToken);
+        await EndCancelledAsync(cancellationToken);
     }
 
-    private async Task EndPastTheirEndAsync(CancellationToken cancellationToken)
+    private async Task EndGrantsAsync(CancellationToken cancellationToken)
     {
         List<Guid> due;
         var now = clock.GetUtcNow();
 
         await using (var scope = scopes.CreateAsyncScope())
         {
-            // Few rows: the cancelled subscriptions and the active grants. Which are past their end is the entity's rule.
+            // Few rows: the active grants. Which are past their end is the entity's rule.
             var candidates = await scope.ServiceProvider.GetRequiredService<IAsyncReadOnlyRepository<Subscription, long>>()
                 .Query()
                 .Include(x => x.Account)
-                .Where(x => x.Status == SubscriptionStatus.Cancelled
-                            || (x.Status == SubscriptionStatus.Active && x.Source == SubscriptionSource.Grant))
+                .Where(x => x.Status == SubscriptionStatus.Active && x.Source == SubscriptionSource.Grant)
                 .ToListAsync(cancellationToken);
 
             due = [.. candidates.Where(x => x.IsPastEnd(now)).Select(x => x.Account.PublicId)];
         }
 
-        var ended = 0;
-        var failed = 0;
+        var (ended, failed) = await EndEachAsync(due, (ender, accountId) => ender.EndAsync(accountId, CancellationToken.None),
+            cancellationToken);
 
-        foreach (var accountId in due)
+        logger.Log(failed > 0 ? LogLevel.Warning : LogLevel.Information,
+            "Ended grants past their end: {Ended} ended, {Skipped} skipped, {Failed} left for the next run",
+            ended, due.Count - ended - failed, failed);
+    }
+
+    private async Task EndCancelledAsync(CancellationToken cancellationToken)
+    {
+        List<(Guid AccountId, string SubscriptionId)> overdue;
+        var cutoff = clock.GetUtcNow() - EventGrace;
+
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            overdue = [.. (await scope.ServiceProvider.GetRequiredService<IAsyncReadOnlyRepository<Subscription, long>>()
+                    .Query()
+                    .Where(x => x.Source == SubscriptionSource.Paid && x.Status == SubscriptionStatus.Cancelled
+                                && x.ProviderSubscriptionId != null
+                                && (x.CurrentPeriodEndsAt == null || x.CurrentPeriodEndsAt < cutoff))
+                    .Select(x => new { x.Account.PublicId, x.ProviderSubscriptionId })
+                    .ToListAsync(cancellationToken))
+                .Select(x => (x.PublicId, x.ProviderSubscriptionId!))];
+        }
+
+        List<Guid> confirmed = [];
+        var notCancelled = 0;
+        var unreachable = 0;
+
+        foreach (var (accountId, subscriptionId) in overdue)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            switch (await EndAsync(accountId))
+            var state = await provider.GetSubscriptionStateAsync(subscriptionId, CancellationToken.None);
+
+            switch (state)
+            {
+                case { Outcome: BillingOutcomes.Ok, Value: SubscriptionCancellationStates.Canceled }:
+                    confirmed.Add(accountId);
+
+                    break;
+                case { Outcome: BillingOutcomes.Ok }:
+                    notCancelled++;
+
+                    break;
+                default:
+                    unreachable++;
+
+                    break;
+            }
+        }
+
+        if (notCancelled > 0)
+        {
+            logger.LogWarning("{Count} subscription(s) cancelled for their period's end are still running at the "
+                              + "provider a day after it: they are left as they are", notCancelled);
+        }
+
+        var (ended, failed) = await EndEachAsync(confirmed,
+            (ender, accountId) => ender.EndCancelledAsync(accountId, CancellationToken.None), cancellationToken);
+
+        logger.Log(failed + unreachable > 0 ? LogLevel.Warning : LogLevel.Information,
+            "Ended cancelled subscriptions the provider ended: {Ended} ended, {Skipped} skipped, {Failed} left for the "
+            + "next run", ended, overdue.Count - ended - failed - unreachable, failed + unreachable);
+    }
+
+    /// <summary>Ends each account's subscription by <paramref name="end" />, each in a scope of its own.</summary>
+    private async Task<(int Ended, int Failed)> EndEachAsync(IEnumerable<Guid> accountIds,
+        Func<ISubscriptionEnder, Guid, Task<SubscriptionEndOutcome>> end, CancellationToken cancellationToken)
+    {
+        var ended = 0;
+        var failed = 0;
+
+        foreach (var accountId in accountIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            switch (await EndAsync(accountId, end))
             {
                 case SubscriptionEndOutcome.Ended:
                     ended++;
@@ -78,74 +153,24 @@ public sealed class SubscriptionEndJob(
             }
         }
 
-        logger.Log(failed > 0 ? LogLevel.Warning : LogLevel.Information,
-            "Ended subscriptions past their end: {Ended} ended, {Skipped} skipped, {Failed} left for the next run",
-            ended, due.Count - ended - failed, failed);
+        return (ended, failed);
     }
 
-    private async Task<SubscriptionEndOutcome> EndAsync(Guid accountId)
+    private async Task<SubscriptionEndOutcome> EndAsync(Guid accountId,
+        Func<ISubscriptionEnder, Guid, Task<SubscriptionEndOutcome>> end)
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
 
-            return await scope.ServiceProvider.GetRequiredService<ISubscriptionEnder>()
-                .EndAsync(accountId, CancellationToken.None);
+            return await end(scope.ServiceProvider.GetRequiredService<ISubscriptionEnder>(), accountId);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // The type alone: a message may quote what the database was given.
-            logger.LogWarning("Could not end a subscription past its end ({Failure})", exception.GetType().Name);
+            logger.LogWarning("Could not end a subscription ({Failure})", exception.GetType().Name);
 
             return SubscriptionEndOutcome.Unavailable;
-        }
-    }
-
-    private async Task CancelPendingAsync(CancellationToken cancellationToken)
-    {
-        List<Guid> pending;
-
-        await using (var scope = scopes.CreateAsyncScope())
-        {
-            pending = await scope.ServiceProvider.GetRequiredService<IAsyncReadOnlyRepository<Subscription, long>>()
-                .Query()
-                .Where(x => x.PaddleCancelPending)
-                .Select(x => x.Account.PublicId)
-                .ToListAsync(cancellationToken);
-        }
-
-        var cancelled = 0;
-
-        foreach (var accountId in pending)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (await CancelAsync(accountId))
-            {
-                cancelled++;
-            }
-        }
-
-        logger.Log(cancelled < pending.Count ? LogLevel.Warning : LogLevel.Information,
-            "Asked Paddle again to cancel ended subscriptions: {Cancelled} cancelled, {Failed} left for the next run",
-            cancelled, pending.Count - cancelled);
-    }
-
-    private async Task<bool> CancelAsync(Guid accountId)
-    {
-        try
-        {
-            await using var scope = scopes.CreateAsyncScope();
-
-            return await scope.ServiceProvider.GetRequiredService<ISubscriptionCanceller>()
-                .CancelAsync(accountId, CancellationToken.None);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            // The type alone: a message may quote what the database or Paddle was given.
-            logger.LogWarning("Could not ask Paddle to cancel an ended subscription ({Failure})", exception.GetType().Name);
-
-            return false;
         }
     }
 }

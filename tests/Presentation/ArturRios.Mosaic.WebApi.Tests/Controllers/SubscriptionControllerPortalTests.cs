@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Mosaic.Command.Sessions;
 using ArturRios.Mosaic.Data.Configuration;
 using ArturRios.Mosaic.Domain.Enums;
-using ArturRios.Mosaic.Infrastructure.Registration;
 using ArturRios.Mosaic.Shared.Messages;
 using ArturRios.Mosaic.Shared.Security;
 using ArturRios.Mosaic.WebApi.Tests.Support;
@@ -13,42 +13,22 @@ using ArturRios.Util.Test.Functional;
 using ArturRios.Util.Test.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static ArturRios.Mosaic.WebApi.Tests.Support.PaddleNotifications;
+using static ArturRios.Mosaic.WebApi.Tests.Support.MonetaEvents;
 
 namespace ArturRios.Mosaic.WebApi.Tests.Controllers;
 
 /// <summary>
-///     <c>POST /api/subscription/portal</c> (UC-74) end to end: the server asks Paddle (a stub) for a customer portal
-///     session with Paddle's own identifiers alone, answers its links without logging them, and refuses what has nothing in
-///     Paddle to manage; a cancellation made in the portal arrives as Paddle's notification, and the subscription shows as
-///     cancelled and live until the end of the period paid (AF-01).
+///     <c>POST /api/subscription/portal</c> (UC-74) end to end: the server asks Moneta (a fake) for a session link to its
+///     customer area with Moneta's customer identifier alone, answers the link without logging it, and refuses what has
+///     nothing in Moneta to manage; a cancellation made there arrives as Moneta's event, and the subscription shows as
+///     cancelled and live until Moneta ends it (AF-01).
 /// </summary>
 public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
     private const string Route = "/api/subscription/portal";
-    private const string CustomerId = "ctm_01hv6y1jedq4p1n0yqn5ba3ky4";
-    private const string PortalToken = "pga_eyJhbGciOiJFZERTQSIsImtpZCI6Imp3a18wMWhkazBuOHE";
-    private const string Portal = "https://sandbox-customer-portal.paddle.com/cpl_01j7zbyqs3vah3aafp4jf62qaw";
 
     private readonly RecordingLoggerProvider _logs = new();
-    private readonly StubHandler _paddle = new(HttpStatusCode.Created);
-
-    private static string Overview => $"{Portal}?action=overview&token={PortalToken}";
-
-    private static string CancelLink(string subscriptionId) =>
-        $"{Portal}?action=cancel_subscription&subscription_id={subscriptionId}&token={PortalToken}";
-
-    private static string PaymentMethodLink(string subscriptionId) =>
-        $"{Portal}?action=update_subscription_payment_method&subscription_id={subscriptionId}&token={PortalToken}";
-
-    private static string SessionOf(string subscriptionId, string overview) =>
-        $$$"""
-           {"data":{"id":"cpls_01h4ge9r64c22exjsx0fy8b48b","customer_id":"{{{CustomerId}}}",
-           "urls":{"general":{"overview":"{{{overview}}}"},"subscriptions":[{"id":"{{{subscriptionId}}}",
-           "cancel_subscription":"{{{CancelLink(subscriptionId)}}}",
-           "update_subscription_payment_method":"{{{PaymentMethodLink(subscriptionId)}}}"}]},
-           "created_at":"2026-12-15T12:00:00.000000Z"},"meta":{"request_id":"r"}}
-           """;
+    private readonly FakeMoneta _moneta = new();
 
     private WebApiHost<Program> Start(bool payments = true)
     {
@@ -64,8 +44,8 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         {
             options.LoggerProviders.Add(_logs);
             options.ConfigureServices = services =>
-                services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                    .ConfigurePrimaryHttpMessageHandler(() => _paddle);
+                services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => _moneta);
         });
     }
 
@@ -89,10 +69,10 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         string? token) =>
         SendAsync(server, token, HttpMethod.Post, Route);
 
-    private static async Task NotifyAsync(WebApiHost<Program> server, string eventType, object data,
-        DateTimeOffset occurredAt)
+    private static async Task NotifyAsync(WebApiHost<Program> server, object data, DateTimeOffset occurredAt)
     {
-        var response = await PostAsync(server, Envelope(eventType, data, occurredAt), DateTimeOffset.UtcNow, Token);
+        var response = await PostAsync(server, Envelope("subscription.updated", data, occurredAt),
+            DateTimeOffset.UtcNow, Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -103,12 +83,7 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         var paidAt = DateTimeOffset.UtcNow.AddSeconds(-30);
         var periodEnd = paidAt.AddMonths(1);
         var subscriptionId = NewId("sub");
-        var transactionId = NewId("txn");
-        await NotifyAsync(server, "transaction.completed", Transaction(transactionId, subscriptionId, accountId, paidAt),
-            paidAt.AddSeconds(1));
-        await NotifyAsync(server, "subscription.created",
-            Subscription(subscriptionId, accountId, periodEndsAt: periodEnd, firstBilledAt: paidAt,
-                transactionId: transactionId), paidAt.AddSeconds(2));
+        await NotifyAsync(server, Subscription(subscriptionId, accountId, periodEndsAt: periodEnd), paidAt.AddSeconds(2));
 
         return (subscriptionId, periodEnd);
     }
@@ -128,21 +103,19 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
     private void NoLinkWasLogged() =>
         Assert.All(_logs.Entries, entry =>
         {
-            Assert.DoesNotContain(PortalToken, entry.ToString(), StringComparison.Ordinal);
-            Assert.DoesNotContain("cpl_", entry.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("sl_functional_tests_secret", entry.ToString(), StringComparison.Ordinal);
         });
 
     private static string[] Errors(JsonElement body) =>
         [.. body.GetProperty("errors").EnumerateArray().Select(error => error.GetString()!)];
 
     [FunctionalFact]
-    public async Task GivenAPaidSubscription_WhenThePortalIsOpenedAndTheUserCancelsThere_ThenPaddleGotOnlyItsIdsAndTheSubscriptionStaysUntilThePeriodsEnd()
+    public async Task GivenAPaidSubscription_WhenThePortalIsOpenedAndTheUserCancelsThere_ThenMonetaGotOnlyItsCustomerAndTheSubscriptionStaysUntilItEnds()
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server);
         var (subscriptionId, periodEnd) = await SubscribeAsync(server, device.AccountId);
-        _paddle.Body = SessionOf(subscriptionId, Overview);
 
         // Act
         var (response, body) = await OpenPortalAsync(server, device.Access.Token);
@@ -151,18 +124,16 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var data = body.GetProperty("data");
-        Assert.Equal(Overview, data.GetProperty("overview").GetString());
-        Assert.Equal(CancelLink(subscriptionId), data.GetProperty("cancel").GetString());
-        Assert.Equal(PaymentMethodLink(subscriptionId), data.GetProperty("updatePaymentMethod").GetString());
-        Assert.Equal([$"POST /customers/{CustomerId}/portal-sessions"], _paddle.Calls);
-        Assert.Equal($"Bearer {FunctionalFixture.PaddleApiKey}", _paddle.LastAuthorization);
-        Assert.Equal($$$"""{"subscription_ids":["{{{subscriptionId}}}"]}""", _paddle.LastBody);
+        Assert.Equal(FakeMoneta.SessionUrl, data.GetProperty("url").GetString());
+        Assert.False(data.TryGetProperty("overview", out _));
+        Assert.Equal([$"POST /customers/{CustomerId}/session-links"], _moneta.Calls);
+        Assert.Equal($"Bearer {FunctionalFixture.MonetaApiKey}", _moneta.LastAuthorization);
+        Assert.DoesNotContain(subscriptionId, Assert.Single(_moneta.Sent).Body ?? string.Empty, StringComparison.Ordinal);
         NoLinkWasLogged();
 
-        // The User cancels in the portal: Paddle schedules the cancellation for the period's end and says so (AF-01).
-        await NotifyAsync(server, "subscription.updated",
-            Subscription(subscriptionId, device.AccountId, periodEndsAt: periodEnd, scheduledAction: "cancel"),
-            DateTimeOffset.UtcNow.AddSeconds(-1));
+        // The User cancels in the customer area: Moneta cancels at the period's end and says so (AF-01).
+        await NotifyAsync(server, Subscription(subscriptionId, device.AccountId, periodEndsAt: periodEnd,
+            cancelAtPeriodEnd: true), DateTimeOffset.UtcNow.AddSeconds(-1));
         var (_, read) = await SendAsync(server, device.Access.Token, HttpMethod.Get, "/api/subscription");
         var subscription = read.GetProperty("data").GetProperty("subscription");
         Assert.Equal("Cancelled", subscription.GetProperty("status").GetString());
@@ -173,6 +144,24 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         // Cancelled within the period paid, its invoices are still in the portal.
         var (again, _) = await OpenPortalAsync(server, device.Access.Token);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    [FunctionalFact]
+    public async Task GivenASubscriptionSuspendedForAPaymentOverdue_WhenThePortalIsOpened_ThenItOpensToPayIt()
+    {
+        // Arrange
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        var (subscriptionId, _) = await SubscribeAsync(server, device.AccountId);
+        await NotifyAsync(server, Subscription(subscriptionId, device.AccountId, "Suspended",
+            periodEndsAt: DateTimeOffset.UtcNow.AddDays(-3)), DateTimeOffset.UtcNow.AddSeconds(-1));
+
+        // Act
+        var (response, body) = await OpenPortalAsync(server, device.Access.Token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(FakeMoneta.SessionUrl, body.GetProperty("data").GetProperty("url").GetString());
     }
 
     [FunctionalFact]
@@ -187,7 +176,7 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
@@ -201,7 +190,7 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
@@ -219,7 +208,7 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal([SubscriptionMessages.AgentDeviceCannotManageBilling], Errors(body));
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
@@ -235,47 +224,24 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal([SubscriptionMessages.NoPaidSubscriptionToManage], Errors(body));
-        Assert.Equal(0, _paddle.Requests);
+        Assert.Empty(_moneta.Calls);
     }
 
     [FunctionalFact]
-    public async Task GivenPaddleFailing_WhenThePortalIsOpened_ThenItIsUnavailable()
+    public async Task GivenMonetaFailing_WhenThePortalIsOpened_ThenItIsUnavailable()
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server);
         await SubscribeAsync(server, device.AccountId);
-        _paddle.Status = HttpStatusCode.InternalServerError;
-        _paddle.Body = """{"error":{"type":"api_error","code":"internal_error"}}""";
+        _moneta.Unavailable(FakeMoneta.SessionLinks);
 
         // Act
         var (response, body) = await OpenPortalAsync(server, device.Access.Token);
 
         // Assert
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal([SubscriptionMessages.PortalUnavailable], Errors(body));
-    }
-
-    [FunctionalFact]
-    public async Task GivenPaddleAnswersAnOverviewOnAnUnexpectedHost_WhenThePortalIsOpened_ThenItIsUnavailableAndOnlyTheHostIsLogged()
-    {
-        // Arrange
-        var server = Start();
-        var device = await SignInDeviceAsync(server);
-        var (subscriptionId, _) = await SubscribeAsync(server, device.AccountId);
-        _paddle.Body = SessionOf(subscriptionId,
-            $"https://portal.paddle.example/cpl_01j7zbyqs3vah3aafp4jf62qaw?action=overview&token={PortalToken}");
-
-        // Act
-        var (response, _) = await OpenPortalAsync(server, device.Access.Token);
-
-        // Assert
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        // Serilog quotes the host as it renders the entry.
-        Assert.Contains(_logs.Entries, entry =>
-            entry.ToString().Contains("Paddle answered a customer portal link on an unexpected host", StringComparison.Ordinal)
-            && entry.ToString().Contains("portal.paddle.example", StringComparison.Ordinal));
-        NoLinkWasLogged();
+        Assert.Equal([SubscriptionMessages.BillingUnavailable], Errors(body));
     }
 
     [FunctionalFact]
@@ -285,8 +251,7 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         Env.Set("MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT", "1");
         var server = Start();
         var device = await SignInDeviceAsync(server);
-        var (subscriptionId, _) = await SubscribeAsync(server, device.AccountId);
-        _paddle.Body = SessionOf(subscriptionId, Overview);
+        await SubscribeAsync(server, device.AccountId);
         Assert.Equal(HttpStatusCode.OK, (await OpenPortalAsync(server, device.Access.Token)).Response.StatusCode);
 
         // Act
@@ -295,6 +260,6 @@ public class SubscriptionControllerPortalTests(FunctionalFixture fixture) : Func
         // Assert
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         Assert.Equal(TimeSpan.FromHours(1), response.Headers.RetryAfter?.Delta);
-        Assert.Equal(1, _paddle.Requests);
+        Assert.Single(_moneta.Calls);
     }
 }

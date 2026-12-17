@@ -1,4 +1,5 @@
 using ArturRios.Mediator.Query;
+using ArturRios.Mosaic.Shared.Billing;
 
 namespace ArturRios.Mosaic.Query.Output;
 
@@ -11,9 +12,6 @@ public class ServerQueryOutput : QueryOutput
     /// <summary>Whether the server takes payments: the hosted service. A self-hosted server does not (BR-69).</summary>
     public bool PaymentsEnabled { get; init; }
 
-    /// <summary>The prices in US dollars are before tax, which Paddle adds where it is due (BR-62, §4.9.1).</summary>
-    public bool UsdBeforeTax { get; init; } = true;
-
     /// <summary>The plans, smallest first, with payments; empty without, since a server without payments has none.</summary>
     public IReadOnlyList<ServerPlanOutput> Plans { get; init; } = [];
 
@@ -23,21 +21,6 @@ public class ServerQueryOutput : QueryOutput
     /// </summary>
     public ServerLimitsOutput? Limits { get; init; }
 
-    /// <summary>
-    ///     With payments, what the web host's checkout page opens Paddle's checkout with (UC-72 step 2): Paddle's
-    ///     environment and its client-side token, both public; <see langword="null" /> without.
-    /// </summary>
-    public ServerCheckoutOutput? Checkout { get; init; }
-}
-
-/// <summary>Paddle's environment and client-side token, which Paddle limits to opening checkouts and previewing prices.</summary>
-public class ServerCheckoutOutput
-{
-    /// <summary><c>sandbox</c> or <c>production</c>.</summary>
-    public string Environment { get; init; } = string.Empty;
-
-    /// <summary>Paddle's client-side token (<c>test_…</c> or <c>live_…</c>).</summary>
-    public string ClientToken { get; init; } = string.Empty;
 }
 
 /// <summary>A plan as the app shows it before checkout (System Requirements Document §4.9.1).</summary>
@@ -52,21 +35,45 @@ public class ServerPlanOutput
     /// <summary>The largest item an account on the plan may upload, in bytes (powers of 1024).</summary>
     public long ItemBytes { get; init; }
 
-    /// <summary>The monthly price, then the yearly one.</summary>
-    public IReadOnlyList<ServerPlanPriceOutput> Prices { get; init; } = [];
+    /// <summary>
+    ///     The monthly price, then the yearly one, as the payment provider's catalogue lists them (BR-62); empty while the
+    ///     provider's prices could not be read yet.
+    /// </summary>
+    public IReadOnlyList<PlanPriceOutput> Prices { get; init; } = [];
 }
 
-/// <summary>A plan's price for one period.</summary>
-public class ServerPlanPriceOutput
+/// <summary>A plan's price for one period, in every currency the provider sells it in.</summary>
+public class PlanPriceOutput
 {
     /// <summary><c>Monthly</c> or <c>Yearly</c>: the period a checkout (UC-72) names.</summary>
     public string Period { get; init; } = string.Empty;
 
-    /// <summary>In US cents, before tax.</summary>
-    public long UsdCents { get; init; }
+    /// <summary>Its amounts, one per currency, such as <c>BRL</c> and <c>USD</c>.</summary>
+    public IReadOnlyList<PriceAmountOutput> Amounts { get; init; } = [];
 
-    /// <summary>In Brazilian centavos.</summary>
-    public long BrlCents { get; init; }
+    /// <summary>The output of <paramref name="price" />.</summary>
+    public static PlanPriceOutput Of(PlanPrice price) => new()
+    {
+        Period = price.Choice.Period.ToString(),
+        Amounts =
+        [
+            .. price.Amounts.Select(amount => new PriceAmountOutput
+            {
+                Currency = amount.Currency,
+                Amount = amount.Amount
+            })
+        ]
+    };
+}
+
+/// <summary>An amount of a price: what the provider charges, its taxes as it applies them.</summary>
+public class PriceAmountOutput
+{
+    /// <summary>The ISO 4217 code, such as <c>BRL</c> or <c>USD</c>.</summary>
+    public string Currency { get; init; } = string.Empty;
+
+    /// <summary>The amount in the currency's minor unit: cents, centavos.</summary>
+    public long Amount { get; init; }
 }
 
 /// <summary>A server without payments' limits; <see langword="null" /> for no limit.</summary>

@@ -18,8 +18,8 @@ namespace ArturRios.Mosaic.WebApi.Controllers;
 /// <summary>
 ///     The account's subscription (System Requirements Document §5.7): reading it, as the app does after a checkout and
 ///     whenever <c>SubscriptionChanged</c> arrives (UC-72 AF-03), starting a checkout for a plan (UC-72 step 2), and
-///     changing the plan, previewing the change first and keeping the plan instead (UC-73), and opening Paddle's customer
-///     portal (UC-74).
+///     changing the plan, previewing the change first and keeping the plan instead (UC-73), and opening the payment
+///     provider's customer area (UC-74).
 /// </summary>
 /// <remarks>The account is the one the device's access token names; the answers are never stored by a cache.</remarks>
 [Route("api/subscription")]
@@ -30,9 +30,9 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
 
     /// <summary>
     ///     <c>GET /api/subscription</c>: whether the server takes payments, the account's subscription (plan, period,
-    ///     status, whether uploads are accepted, the end of the period paid, a scheduled change, Pix), the first payment's
-    ///     time, the vault's deletion date, and the stored bytes against the quota and item limit; 401 without a valid
-    ///     access token, 403 for an agent device.
+    ///     status, whether uploads are accepted, the end of the period paid, a scheduled change), the vault's deletion
+    ///     date, and the stored bytes against the quota and item limit; 401 without a valid access token, 403 for an agent
+    ///     device.
     /// </summary>
     [HttpGet]
     [Route("")]
@@ -53,11 +53,12 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
     }
 
     /// <summary>
-    ///     <c>POST /api/subscription/checkout</c> with <c>{ plan, period }</c> (UC-72 step 2, FR-BL-03): Paddle's
-    ///     transaction for the plan's price, carrying the account's public identifier alone, and <c>checkoutUrl</c>, the
-    ///     address of Paddle's checkout the app opens. 400 for a plan or period the server does not sell; 401 without a
-    ///     valid access token; 403 for an agent device; 404 with payments off; 409 while the account's subscription is live
-    ///     (AF-04); 429 with <c>Retry-After</c> past the account's budget; 503 when Paddle cannot be reached; 413 for a body
+    ///     <c>POST /api/subscription/checkout</c> with <c>{ plan, period }</c> (UC-72 step 2, FR-BL-03): the payment
+    ///     provider's checkout for the plan's price (<c>checkoutId</c>), carrying the account's public identifier alone, and
+    ///     <c>checkoutUrl</c>, the address of its page the app opens. 400 for a plan or period the server does not sell;
+    ///     401 without a valid access token; 403 for an agent device; 404 with payments off; 409 while the account's
+    ///     subscription is live (AF-04), or suspended for a payment overdue, which is paid in the customer area; 429 with
+    ///     <c>Retry-After</c> past the account's budget; 503 when the provider cannot be reached or refuses; 413 for a body
     ///     over its limit.
     /// </summary>
     [HttpPost]
@@ -100,9 +101,9 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
 
     /// <summary>
     ///     <c>POST /api/subscription/change/preview</c> with <c>{ plan, period }</c> (UC-73 step 1): when the change applies
-    ///     (<c>Now</c>, or <c>Renewal</c> with <c>effectiveAt</c>) and what Paddle charges now and from the renewal, tax
-    ///     included, in the subscription's currency. Refused as the change is, with <c>refusal</c> naming why; 429 with
-    ///     <c>Retry-After</c> past the account's budget; 503 when Paddle cannot be reached.
+    ///     (<c>Now</c>, or <c>Renewal</c> with <c>effectiveAt</c>) and the new plan's <c>price</c> for its period, in every
+    ///     currency the payment provider sells it in (null while its prices could not be read). Refused as the change is,
+    ///     with <c>refusal</c> naming why. It asks the provider nothing and spends no budget.
     /// </summary>
     [HttpPost]
     [Route("change/preview")]
@@ -137,14 +138,15 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
     }
 
     /// <summary>
-    ///     <c>POST /api/subscription/change</c> with <c>{ plan, period }</c> (UC-73, FR-BL-05, FR-BL-06): a change that makes
-    ///     nothing smaller is asked of Paddle at once (<c>when</c> <c>Now</c>; Paddle's notification applies the plan), and
-    ///     one that makes anything smaller, or any change paid with Pix, is scheduled for the renewal (<c>Renewal</c>, with
-    ///     the subscription). 400 for a plan or period the server does not sell; 401 without a valid access token; 402 when
-    ///     Paddle declined the payment; 403 for an agent device; 404 with payments off; 409 with <c>refusal</c> naming why
-    ///     (no paid subscription, a grant, past due, cancelled, a change already scheduled, the current plan, data that does
-    ///     not fit the smaller plan with how much to delete, or Paddle's renewal under way); 429 with <c>Retry-After</c>; 503
-    ///     when Paddle cannot be reached; 413 for a body over its limit.
+    ///     <c>POST /api/subscription/change</c> with <c>{ plan, period }</c> (UC-73, FR-BL-05, FR-BL-06): the payment
+    ///     provider applies a longer period, or a bigger plan within the period, at once (<c>when</c> <c>Now</c>; its event
+    ///     applies the plan), and schedules a shorter period, or a smaller plan within the period, for the renewal
+    ///     (<c>Renewal</c>, with the subscription). 400 for a plan or period the server does not sell; 401 without a valid
+    ///     access token; 403 for an agent device; 404 with payments off; 409 with <c>refusal</c> naming why (no paid
+    ///     subscription, a grant, past due, unpaid, cancelled, a change already scheduled, the current plan, data that does
+    ///     not fit the smaller plan with how much to delete, or <c>change-refused</c> when the provider refused it, as for
+    ///     a declined card); 429 with <c>Retry-After</c>; 503 (<c>billing-unavailable</c>) when the provider cannot be
+    ///     reached; 413 for a body over its limit.
     /// </summary>
     [HttpPost]
     [Route("change")]
@@ -180,10 +182,11 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
     }
 
     /// <summary>
-    ///     <c>DELETE /api/subscription/change</c> (UC-73 AF-04): keeps the plan, clearing a scheduled change, and undoing it
-    ///     in Paddle when Paddle was told of it; the same answer when nothing is scheduled. 401, 403 and 404 as the change;
-    ///     409 with <c>refusal</c> when Paddle cannot undo it now (past due, cancelled, its renewal under way); 429; 503 when
-    ///     Paddle cannot be reached, the change staying scheduled.
+    ///     <c>DELETE /api/subscription/change</c> (UC-73 AF-04): keeps the plan, asking the payment provider to keep the
+    ///     current plan and period, which drops the change it scheduled, then clearing the server's record of it; the same
+    ///     answer, asking nothing, when nothing is scheduled. 401, 403 and 404 as the change; 409 with <c>refusal</c>
+    ///     (<c>change-refused</c>) when the provider refuses; 429; 503 (<c>billing-unavailable</c>) when the provider cannot
+    ///     be reached, the change staying scheduled.
     /// </summary>
     [HttpDelete]
     [Route("change")]
@@ -206,13 +209,12 @@ public class SubscriptionController(QueryMediator queries, CommandMediator comma
     }
 
     /// <summary>
-    ///     <c>POST /api/subscription/portal</c> (UC-74 step 1, FR-BL-08): a session of Paddle's customer portal for the
-    ///     account's paid subscription, created with Paddle's identifiers of its customer and subscription alone: its
-    ///     <c>overview</c>, and <c>cancel</c> and <c>updatePaymentMethod</c> when Paddle answered them (null otherwise). Each
-    ///     link lets its holder into the portal for a while: it is never logged or stored. 401 without a valid access token;
-    ///     403 for an agent device; 404 with payments off; 409 without a paid subscription to manage (none, a grant, or one
-    ///     that ended); 429 with <c>Retry-After</c> past the account's budget; 503 when Paddle cannot be reached or answers
-    ///     no usable link.
+    ///     <c>POST /api/subscription/portal</c> (UC-74 step 1, FR-BL-08): a session of the payment provider's customer area
+    ///     for the account's paid subscription, created with the provider's identifier of its customer alone: its
+    ///     <c>url</c>, where the User sees the invoices, changes the card, pays a bill overdue and cancels. The link lets its
+    ///     holder in for a while: it is never logged or stored. 401 without a valid access token; 403 for an agent device;
+    ///     404 with payments off; 409 without a paid subscription to manage (none, a grant, or one that ended); 429 with
+    ///     <c>Retry-After</c> past the account's budget; 503 when the provider cannot be reached or answers no usable link.
     /// </summary>
     [HttpPost]
     [Route("portal")]

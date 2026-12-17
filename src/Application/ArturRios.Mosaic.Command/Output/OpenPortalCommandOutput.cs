@@ -3,18 +3,12 @@ using ArturRios.Mediator.Command;
 namespace ArturRios.Mosaic.Command.Output;
 
 /// <summary>
-///     The links of a session of Paddle's customer portal (UC-74 step 1), which the app opens: the overview, and the pages
-///     that cancel the subscription and update its payment method when Paddle answered them. Each lets its holder into the
-///     customer's portal for a while: the server never logs or stores them.
+///     A session of the payment provider's customer area (UC-74 step 1), which the app opens: there the User sees the
+///     invoices, changes the card, and cancels the subscription. The link lets its holder into the customer's area for a
+///     while: the server never logs or stores it.
 /// </summary>
 public class OpenPortalCommandOutput : CommandOutput
 {
-    /// <summary>The portal's overview: invoices, payment methods, the subscription.</summary>
-    public string Overview { get; init; } = string.Empty;
-
-    /// <summary>The page that cancels the subscription; <see langword="null" /> when Paddle answered none.</summary>
-    public string? Cancel { get; init; }
-
-    /// <summary>The page that updates the payment method; <see langword="null" /> when Paddle answered none.</summary>
-    public string? UpdatePaymentMethod { get; init; }
+    /// <summary>The customer area's address.</summary>
+    public string Url { get; init; } = string.Empty;
 }

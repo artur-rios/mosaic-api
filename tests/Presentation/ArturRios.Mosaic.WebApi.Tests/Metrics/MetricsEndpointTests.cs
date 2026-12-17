@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using ArturRios.Mosaic.Infrastructure.Registration;
+using ArturRios.Billing.Moneta.Registration;
 using ArturRios.Mosaic.WebApi.Tests.Support;
 using ArturRios.Util.Test.Attributes;
 using ArturRios.Util.Test.Functional;
@@ -107,10 +107,10 @@ public class MetricsEndpointTests(FunctionalFixture fixture) : FunctionalTest(fi
     }
 
     [FunctionalTheory]
-    [InlineData(HttpStatusCode.OK, "Healthy", "Healthy")]
-    [InlineData(HttpStatusCode.Unauthorized, "Unhealthy", "Degraded")]
-    public async Task GivenPaymentsOn_WhenTheInternalHealthIsAsked_ThenPaddlesReachabilityIsIncluded(
-        HttpStatusCode paddleAnswers, string paddle, string server)
+    [InlineData(false, "Healthy", "Healthy")]
+    [InlineData(true, "Unhealthy", "Degraded")]
+    public async Task GivenPaymentsOn_WhenTheInternalHealthIsAsked_ThenMonetasReachabilityIsIncluded(
+        bool monetaDown, string billing, string server)
     {
         // Arrange
         foreach (var (name, value) in FunctionalFixture.PaymentsOn())
@@ -118,18 +118,24 @@ public class MetricsEndpointTests(FunctionalFixture fixture) : FunctionalTest(fi
             Env.Set(name, value);
         }
 
-        var paddleApi = new StubHandler(paddleAnswers);
+        var moneta = new FakeMoneta();
+
+        if (monetaDown)
+        {
+            moneta.Unavailable(FakeMoneta.Products);
+        }
+
         var host = StartWithMetrics(onMetricsPort: true, options => options.ConfigureServices = services =>
-            services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => paddleApi));
+            services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => moneta));
 
         // Act
         var report = await InternalHealthAsync(host, HttpStatusCode.OK);
 
         // Assert
-        Assert.Equal(paddle, report.GetProperty("checks").GetProperty("paddle").GetString());
+        Assert.Equal(billing, report.GetProperty("checks").GetProperty("billing").GetString());
         Assert.Equal(server, report.GetProperty("status").GetString());
-        Assert.Equal($"Bearer {FunctionalFixture.PaddleApiKey}", paddleApi.LastAuthorization);
+        Assert.Equal($"Bearer {FunctionalFixture.MonetaApiKey}", moneta.LastAuthorization);
     }
 
     [FunctionalFact]
@@ -141,17 +147,17 @@ public class MetricsEndpointTests(FunctionalFixture fixture) : FunctionalTest(fi
             Env.Set(name, value);
         }
 
-        var paddleApi = new StubHandler(HttpStatusCode.OK);
+        var moneta = new FakeMoneta();
         var server = StartWithMetrics(onMetricsPort: true, options => options.ConfigureServices = services =>
-            services.AddHttpClient(InfrastructureServiceCollectionExtensions.PaddleClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => paddleApi));
+            services.AddHttpClient(MonetaBillingRegistration.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => moneta));
         await InternalHealthAsync(server, HttpStatusCode.OK);
 
         // Act
         await InternalHealthAsync(server, HttpStatusCode.OK);
 
         // Assert
-        Assert.Equal(1, paddleApi.Requests);
+        Assert.Single(moneta.Calls);
     }
 
     [FunctionalTheory]

@@ -85,6 +85,14 @@ public class UploadItemCommandHandler(
         var allowance = await allowances.ForAccountAsync(command.AccountId, CancellationToken.None);
         var limits = new StorageLimits(allowance.ItemBytes, allowance.QuotaBytes);
 
+        if (allowance.PaymentOverdue)
+        {
+            logger.LogInformation("Refused an upload: a payment of the account's subscription is overdue");
+            MosaicMetrics.Upload("payment-overdue");
+
+            return Failure(Answer(command, allowance), ItemMessages.PaymentOverdue);
+        }
+
         if (!allowance.SubscriptionActive)
         {
             logger.LogInformation("Refused an upload: the account has no active subscription");

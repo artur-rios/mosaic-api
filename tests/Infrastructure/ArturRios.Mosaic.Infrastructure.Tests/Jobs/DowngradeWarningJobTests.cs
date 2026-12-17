@@ -35,7 +35,7 @@ public class DowngradeWarningJobTests
         var subscription = new Subscription
         {
             Account = account,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = Plan.SyncPlus,
             Period = BillingPeriod.Monthly,
             Status = status,

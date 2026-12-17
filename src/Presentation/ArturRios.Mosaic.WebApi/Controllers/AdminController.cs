@@ -44,9 +44,9 @@ public class AdminController(CommandMediator commands) : Controller
     ///     and what the grant replaced, or with a two-factor challenge to send back with its code; 400 for a plan, an end or
     ///     a re-authentication that cannot be; 401 without a valid access token; 403 for an agent device or a caller who is
     ///     not the Owner (<c>not-owner</c>, <c>credentials-wrong</c>, <c>code-wrong</c>, <c>challenge-expired</c>); 404 with
-    ///     payments off or for an email no account has; 409 while the account pays through Paddle
-    ///     (<c>paid-subscription-live</c>) or when two accounts keep the email; 429 with <c>Retry-After</c>; 503 when
-    ///     Heimdall or Paddle cannot be reached.
+    ///     payments off or for an email no account has; 409 while the account pays for a plan the payment provider may
+    ///     still bill (<c>paid-subscription-live</c>) or when two accounts keep the email; 429 with <c>Retry-After</c>; 503
+    ///     when Heimdall cannot be reached.
     /// </summary>
     [HttpPost]
     [Route("")]

@@ -12,26 +12,21 @@ public class SubscriptionGrantsTests
 
     private static Account NewAccount() => new() { Id = 7, PublicId = Guid.NewGuid(), CreatedAt = s_now.AddDays(-90) };
 
-    private static Subscription Paddle(SubscriptionStatus status, DateTimeOffset? periodEndsAt) => new()
+    private static Subscription Paid(SubscriptionStatus status, DateTimeOffset? periodEndsAt) => new()
     {
         Id = 3,
         AccountId = 7,
-        Source = SubscriptionSource.Paddle,
+        Source = SubscriptionSource.Paid,
         Plan = Plan.SyncPro,
         Period = BillingPeriod.Yearly,
         Status = status,
-        PaysWithPix = true,
-        PaddleSubscriptionId = "sub_01hv8x29kz0t586xy6zn1a62ny",
-        PaddleCustomerId = "ctm_01hv8x29kz0t586xy6zn1a62ny",
+        ProviderSubscriptionId = "c4a1d2e3-0000-4000-8000-0000000000b1",
+        ProviderCustomerId = "c4a1d2e3-0000-4000-8000-0000000000a1",
         CurrentPeriodEndsAt = periodEndsAt,
         ScheduledPlan = Plan.Sync,
         ScheduledPeriod = BillingPeriod.Monthly,
         ScheduledAt = periodEndsAt,
-        ScheduledSentAt = s_now.AddDays(-1),
-        FirstPaidAt = s_now.AddDays(-100),
-        FirstTransactionId = "txn_01hv8x29kz0t586xy6zn1a62ny",
         LastEventAt = s_now.AddDays(-2),
-        LastPaymentAt = s_now.AddDays(-100),
         UpdatedAt = s_now.AddDays(-2)
     };
 
@@ -53,18 +48,12 @@ public class SubscriptionGrantsTests
         Assert.Null(subscription.Period);
         Assert.Equal(SubscriptionStatus.Active, subscription.Status);
         Assert.Equal(endsAt, subscription.CurrentPeriodEndsAt);
-        Assert.False(subscription.PaysWithPix);
-        Assert.Null(subscription.PaddleSubscriptionId);
-        Assert.Null(subscription.PaddleCustomerId);
+        Assert.Null(subscription.ProviderSubscriptionId);
+        Assert.Null(subscription.ProviderCustomerId);
         Assert.Null(subscription.ScheduledPlan);
         Assert.Null(subscription.ScheduledPeriod);
         Assert.Null(subscription.ScheduledAt);
-        Assert.Null(subscription.ScheduledSentAt);
-        Assert.Null(subscription.FirstPaidAt);
-        Assert.Null(subscription.FirstTransactionId);
         Assert.Null(subscription.LastEventAt);
-        Assert.Null(subscription.LastPaymentAt);
-        Assert.False(subscription.PaddleCancelPending);
         Assert.Equal(s_now, subscription.UpdatedAt);
         Assert.True(subscription.AcceptsUploads(s_now));
     }
@@ -114,14 +103,13 @@ public class SubscriptionGrantsTests
 
     [UnitTheory]
     [InlineData(SubscriptionStatus.Ended, -5)]
-    [InlineData(SubscriptionStatus.Cancelled, -5)]
-    public void GivenAPaidSubscriptionThatNoLongerAcceptsUploads_WhenGranted_ThenTheGrantReplacesIt(
+    public void GivenAPaidSubscriptionThatEnded_WhenGranted_ThenTheGrantReplacesIt(
         SubscriptionStatus status, int daysToEnd)
     {
         // Arrange
         var account = NewAccount();
         account.VaultDeletesAt = s_now.AddDays(25);
-        var current = Paddle(status, s_now.AddDays(daysToEnd));
+        var current = Paid(status, s_now.AddDays(daysToEnd));
 
         // Act
         var result = SubscriptionGrants.Grant(account, current, Plan.Sync, s_now.AddDays(10), s_now);
@@ -154,39 +142,24 @@ public class SubscriptionGrantsTests
     [InlineData(SubscriptionStatus.Active, -20)]
     [InlineData(SubscriptionStatus.PastDue, -20)]
     [InlineData(SubscriptionStatus.Cancelled, 5)]
-    public void GivenAPaidSubscriptionThatAcceptsUploads_WhenGranted_ThenItIsRefusedAndNothingChanges(
+    [InlineData(SubscriptionStatus.Cancelled, -5)]
+    [InlineData(SubscriptionStatus.Unpaid, 5)]
+    public void GivenALivePaidSubscription_WhenGranted_ThenItIsRefusedAndNothingChanges(
         SubscriptionStatus status, int daysToEnd)
     {
         // Arrange
         var account = NewAccount();
-        var current = Paddle(status, s_now.AddDays(daysToEnd));
+        var current = Paid(status, s_now.AddDays(daysToEnd));
 
         // Act
         var result = SubscriptionGrants.Grant(account, current, Plan.Sync, null, s_now);
 
         // Assert
         Assert.Equal(GrantOutcome.PaidSubscriptionLive, result.Outcome);
-        Assert.Equal(SubscriptionSource.Paddle, current.Source);
+        Assert.Equal(SubscriptionSource.Paid, current.Source);
         Assert.Equal(status, current.Status);
         Assert.Equal(Plan.SyncPro, current.Plan);
         Assert.Equal(s_now.AddDays(-2), current.UpdatedAt);
-    }
-
-    [UnitFact]
-    public void GivenAnEndedPaidSubscriptionPaddleIsStillToCancel_WhenGranted_ThenItWaitsForPaddleAndNothingChanges()
-    {
-        // Arrange
-        var account = NewAccount();
-        var current = Paddle(SubscriptionStatus.Ended, s_now.AddDays(-1));
-        current.PaddleCancelPending = true;
-
-        // Act
-        var result = SubscriptionGrants.Grant(account, current, Plan.Sync, null, s_now);
-
-        // Assert
-        Assert.Equal(GrantOutcome.PaddleCancelPending, result.Outcome);
-        Assert.Equal(SubscriptionSource.Paddle, current.Source);
-        Assert.True(current.PaddleCancelPending);
     }
 
     [UnitTheory]
@@ -205,7 +178,6 @@ public class SubscriptionGrantsTests
         Assert.Equal(GrantRemovalOutcome.Removed, outcome);
         Assert.Equal(SubscriptionStatus.Ended, current.Status);
         Assert.Equal(s_now, current.CurrentPeriodEndsAt);
-        Assert.False(current.PaddleCancelPending);
         Assert.Equal(s_now, current.UpdatedAt);
         Assert.Equal(s_now + s_retention, account.VaultDeletesAt);
         Assert.False(current.AcceptsUploads(s_now));
@@ -226,7 +198,7 @@ public class SubscriptionGrantsTests
     }
 
     [UnitTheory]
-    [InlineData(SubscriptionSource.Paddle, SubscriptionStatus.Active, 20)]
+    [InlineData(SubscriptionSource.Paid, SubscriptionStatus.Active, 20)]
     [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Ended, -2)]
     [InlineData(SubscriptionSource.Grant, SubscriptionStatus.Active, -2)]
     public void GivenNoGrantThatAcceptsUploads_WhenTheGrantIsRemoved_ThenThereIsNoGrantAndNothingChanges(
@@ -234,8 +206,8 @@ public class SubscriptionGrantsTests
     {
         // Arrange
         var account = NewAccount();
-        var current = source == SubscriptionSource.Paddle
-            ? Paddle(status, s_now.AddDays(daysToEnd))
+        var current = source == SubscriptionSource.Paid
+            ? Paid(status, s_now.AddDays(daysToEnd))
             : Granted(status, s_now.AddDays(daysToEnd));
 
         // Act

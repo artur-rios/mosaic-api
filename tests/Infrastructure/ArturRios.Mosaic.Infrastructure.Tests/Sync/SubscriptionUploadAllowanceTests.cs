@@ -26,7 +26,7 @@ public class SubscriptionUploadAllowanceTests
         _subscriptions.CreateAsync(new Subscription
         {
             Account = _account,
-            Source = SubscriptionSource.Paddle,
+            Source = SubscriptionSource.Paid,
             Plan = plan,
             Period = BillingPeriod.Monthly,
             Status = status,
@@ -48,6 +48,7 @@ public class SubscriptionUploadAllowanceTests
     [InlineData(SubscriptionStatus.Active, -1)]
     [InlineData(SubscriptionStatus.PastDue, -10)]
     [InlineData(SubscriptionStatus.Cancelled, 5)]
+    [InlineData(SubscriptionStatus.Cancelled, -1)]
     public async Task GivenASubscriptionThatAcceptsUploads_WhenItsAllowanceIsAsked_ThenItUploadsWithinThePlansLimits(
         SubscriptionStatus status, int daysToPeriodEnd)
     {
@@ -62,20 +63,33 @@ public class SubscriptionUploadAllowanceTests
             s_now.AddDays(daysToPeriodEnd)), allowance);
     }
 
-    [UnitTheory]
-    [InlineData(SubscriptionStatus.Cancelled, -1)]
-    [InlineData(SubscriptionStatus.Ended, 10)]
-    public async Task GivenASubscriptionThatNoLongerAcceptsUploads_WhenItsAllowanceIsAsked_ThenItUploadsNothing(
-        SubscriptionStatus status, int daysToPeriodEnd)
+    [UnitFact]
+    public async Task GivenAnEndedSubscription_WhenItsAllowanceIsAsked_ThenItUploadsNothing()
     {
         // Arrange
-        await SubscribeAsync(status, s_now.AddDays(daysToPeriodEnd));
+        await SubscribeAsync(SubscriptionStatus.Ended, s_now.AddDays(10));
 
         // Act
         var allowance = await Allowance().ForAccountAsync(_account.PublicId, Token);
 
         // Assert
         Assert.Equal(new UploadAllowance(false, true, null, null), allowance);
+    }
+
+    [UnitTheory]
+    [InlineData(-10)]
+    [InlineData(10)]
+    public async Task GivenASubscriptionSuspendedForAPaymentOverdue_WhenItsAllowanceIsAsked_ThenItUploadsNothingAndSaysWhy(
+        int daysToPeriodEnd)
+    {
+        // Arrange
+        await SubscribeAsync(SubscriptionStatus.Unpaid, s_now.AddDays(daysToPeriodEnd));
+
+        // Act
+        var allowance = await Allowance().ForAccountAsync(_account.PublicId, Token);
+
+        // Assert
+        Assert.Equal(new UploadAllowance(false, true, null, null, PaymentOverdue: true), allowance);
     }
 
     [UnitTheory]

@@ -335,6 +335,22 @@ public class UploadItemCommandHandlerTests
     }
 
     [UnitFact]
+    public async Task GivenASubscriptionSuspendedForAPaymentOverdue_WhenUploading_ThenItIsRefusedAsPaymentOverdue()
+    {
+        // Arrange
+        Allow(new UploadAllowance(false, true, null, null, PaymentOverdue: true));
+
+        // Act
+        var output = await Handler().HandleAsync(Command(), Token);
+
+        // Assert
+        Refused(output, ItemMessages.PaymentOverdue);
+        Assert.True(output.Data!.PaymentsEnabled);
+        Assert.Empty(_storage.Contents);
+        NothingWasAnnounced();
+    }
+
+    [UnitFact]
     public async Task GivenAContentKeyTheVaultDoesNotHaveOrRetired_WhenUploading_ThenItIsRefused()
     {
         // Arrange

@@ -32,12 +32,9 @@ public static class AdminMessages
         "More than one account has this email: the account must sign in again to bring it up to date.";
 
     public const string PaidSubscriptionLive =
-        "The account pays for a plan through Paddle: it must be cancelled, and its period paid end, before a plan can be granted.";
+        "The account pays for a plan: it must be cancelled, and the subscription ended, before a plan can be granted.";
 
     public const string NoGrant = "The account has no grant to remove.";
-
-    public const string PaddleUnavailable =
-        "Paddle cannot be reached to stop billing the account's ended subscription. Nothing was granted. Try again later.";
 
     public const string GrantUnavailable = "Plans cannot be granted right now. Nothing changed. Try again later.";
 }

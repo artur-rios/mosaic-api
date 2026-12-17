@@ -19,7 +19,7 @@ public class RateLimitOptionsTests
         // Assert
         Assert.Equal(new RateLimitBudget(20, TimeSpan.FromSeconds(60)), options.Address);
         Assert.Equal(new RateLimitBudget(5, TimeSpan.FromSeconds(300)), options.Target);
-        Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Paddle);
+        Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.BillingEvents);
         Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Renewal);
         Assert.Equal(new RateLimitBudget(10, TimeSpan.FromSeconds(60)), options.Session);
         Assert.Equal(new RateLimitBudget(120, TimeSpan.FromSeconds(60)), options.Pairing);
@@ -41,8 +41,8 @@ public class RateLimitOptionsTests
             ["MOSAIC_RATE_LIMIT_ADDRESS_WINDOW_SECONDS"] = "2",
             ["MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT"] = "3",
             ["MOSAIC_RATE_LIMIT_TARGET_WINDOW_SECONDS"] = "4",
-            ["MOSAIC_RATE_LIMIT_PADDLE_PERMIT_LIMIT"] = "5",
-            ["MOSAIC_RATE_LIMIT_PADDLE_WINDOW_SECONDS"] = "6",
+            ["MOSAIC_RATE_LIMIT_BILLING_EVENTS_PERMIT_LIMIT"] = "5",
+            ["MOSAIC_RATE_LIMIT_BILLING_EVENTS_WINDOW_SECONDS"] = "6",
             ["MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT"] = "7",
             ["MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS"] = "8",
             ["MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT"] = "9",
@@ -67,7 +67,7 @@ public class RateLimitOptionsTests
         // Assert
         Assert.Equal(new RateLimitBudget(1, TimeSpan.FromSeconds(2)), options.Address);
         Assert.Equal(new RateLimitBudget(3, TimeSpan.FromSeconds(4)), options.Target);
-        Assert.Equal(new RateLimitBudget(5, TimeSpan.FromSeconds(6)), options.Paddle);
+        Assert.Equal(new RateLimitBudget(5, TimeSpan.FromSeconds(6)), options.BillingEvents);
         Assert.Equal(new RateLimitBudget(7, TimeSpan.FromSeconds(8)), options.Renewal);
         Assert.Equal(new RateLimitBudget(9, TimeSpan.FromSeconds(10)), options.Session);
         Assert.Equal(new RateLimitBudget(11, TimeSpan.FromSeconds(12)), options.Pairing);
