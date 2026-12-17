@@ -276,7 +276,9 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
         Assert.Equal(HttpStatusCode.OK, uploadWaiting);
         Assert.Empty(callsWaiting);
 
-        Assert.Equal([$"GET /subscriptions/{subscriptionId}"], CallsFor(subscriptionId!));
+        // The scheduler may run the job too as the clock passes its hour: each run only reads Moneta's state.
+        Assert.NotEmpty(CallsFor(subscriptionId!));
+        Assert.All(CallsFor(subscriptionId!), call => Assert.Equal($"GET /subscriptions/{subscriptionId}", call));
         Assert.Equal("Ended", StatusOf(ended));
         Assert.Equal(periodEnd + s_retention, DeletesAt(ended));
         Assert.Equal(HttpStatusCode.PaymentRequired, uploadEnded);
