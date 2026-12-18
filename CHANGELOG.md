@@ -330,8 +330,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The migration `VaultDeletedAt` adds when the server deleted an account's vault.
 - Granting a plan (UC-77): the server's owner signs a device in as the owner with `owner: true` on
   `POST /api/auth/login` and `POST /api/auth/2fa/verify`, relayed to Heimdall without a scope and accepted only for a
-  Scope Admin owning Mosaic's scope, and asks for a password reset the same way on
-  `POST /api/auth/password-recovery`, which Heimdall answers with a link to its own page. `POST /api/admin/grants`
+  Scope Admin owning Mosaic's scope, and asks for a password reset with `owner: true` on
+  `POST /api/auth/password-recovery`. `POST /api/admin/grants`
   grants the account an email names a plan until a date or with no end, replacing a grant or a paid subscription that
   ended, clearing the vault deletion date and telling its devices; `POST /api/admin/grants/removal` ends a grant now,
   as any subscription ends. Each request re-authenticates the owner with Heimdall under the calling account's email
@@ -342,6 +342,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The server's owner's password recovery (`owner: true` on `POST /api/auth/password-recovery`) now names Mosaic's
+  scope with `scopeAdmin: true` (Heimdall FR-PR-09) instead of no scope, so Heimdall's email comes from Mosaic's
+  sender and links to the web version's reset page, as a User's does, and the answer is a User's. It needs a Heimdall
+  that knows `scopeAdmin`.
 - With payments on, uploads are accepted while the account's subscription is active, past due, or cancelled until
   Moneta ends it, within its plan's storage and item limits (FR-BL-02), instead of never;
   `GET /api/accounts/me` names the plan and when it renews.

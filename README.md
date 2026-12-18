@@ -325,8 +325,11 @@ then relays the sign-in to Heimdall without a scope, as Heimdall signs administr
 a Scope Admin owning Mosaic's scope; a Scope Admin of another scope, a System Admin, or a User's token on that path is
 answered `401` as wrong credentials, and logged by its kind alone. A User's sign-in that fails is never retried as the
 owner's. There is no Google path for the owner: `owner: true` on `POST /api/auth/google` is `400`. With `owner: true`,
-`POST /api/auth/password-recovery` asks Heimdall without a scope too; Heimdall emails an administrator a link to its
-own reset page, not the web version's, and the answer says so.
+`POST /api/auth/password-recovery` asks Heimdall with Mosaic's scope and `scopeAdmin: true` (Heimdall FR-PR-09), so
+Heimdall seeks only the Scope Admin owning the scope, never a User with the same email, and its email comes from the
+scope's sender and links to the web version's reset page (`PasswordResetUrl`), as a User's does; the answer is a
+User's too, and `POST /api/auth/password-reset` sets the new password with the link's token. Were the scope to have
+a second owner, Heimdall would link to its own page instead. This needs a Heimdall that knows `scopeAdmin`.
 
 **Granting.** `POST /api/admin/grants` takes `{ email, plan, endsAt?, password }`: `plan` is `Sync`, `SyncPlus` or
 `SyncPro`, and `endsAt` a future instant, or none for a grant with no end. The account is the one that keeps the email
