@@ -45,6 +45,8 @@ public class PasswordRecoveryCommandHandlerTests
         Assert.Equal([IdentityMessages.PasswordResetRequested], output.Messages);
         Assert.Empty(output.Errors);
         _bed.Heimdall.Verify(x => x.RequestPasswordResetAsync(SignInCommands.Email, It.IsAny<CancellationToken>()));
+        _bed.Heimdall.Verify(x => x.RequestOwnerPasswordResetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
         _bed.Limiter.Verify(x => x.TryAcquire(PasswordRecoveryCommandHandler.RateLimitScope, SignInCommands.Email));
         _bed.NothingSecretWasLogged();
     }

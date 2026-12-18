@@ -26,8 +26,9 @@ namespace ArturRios.Mosaic.Command.Handlers;
 ///         outside its contract is AF-03's 503. The address is never logged (NFR-10).
 ///     </para>
 ///     <para>
-///         The server's owner asks by choosing to (<see cref="PasswordRecoveryCommand.Owner" />): the request names no
-///         scope, and Heimdall emails an administrator a link to its own reset page, which the answer says (UC-77).
+///         The server's owner asks by choosing to (<see cref="PasswordRecoveryCommand.Owner" />): the request names
+///         Mosaic's scope as its Scope Admin's (Heimdall FR-PR-09), and Heimdall emails the Owner a link to the same
+///         reset page, so the answer is a User's (UC-77).
 ///     </para>
 /// </remarks>
 public class PasswordRecoveryCommandHandler(
@@ -61,7 +62,7 @@ public class PasswordRecoveryCommandHandler(
         }
 
         var result = command.Owner
-            ? await heimdall.RequestAdminPasswordResetAsync(email, cancellationToken)
+            ? await heimdall.RequestOwnerPasswordResetAsync(email, cancellationToken)
             : await heimdall.RequestPasswordResetAsync(email, cancellationToken);
 
         switch (result)
@@ -69,9 +70,7 @@ public class PasswordRecoveryCommandHandler(
             case { Answered: true, StatusCode: 200 }:
                 return DataOutput<PasswordRecoveryCommandOutput?>.New
                     .WithData(new PasswordRecoveryCommandOutput())
-                    .WithMessage(command.Owner
-                        ? IdentityMessages.OwnerPasswordResetRequested
-                        : IdentityMessages.PasswordResetRequested);
+                    .WithMessage(IdentityMessages.PasswordResetRequested);
             case { Answered: true, StatusCode: 429 }:
                 return RateLimitedOutput.Refuse<PasswordRecoveryCommandOutput?>(IdentityMessages.TooManyAttempts,
                     result.RetryAfter);

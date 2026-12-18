@@ -1148,6 +1148,7 @@ public class AuthControllerTests(FunctionalFixture fixture) : FunctionalTest(fix
         var sent = Heimdall.Requests.Single(x => x.Path == RecoveryRoute);
         Assert.Equal(email, sent.Body.GetProperty("email").GetString());
         Assert.Equal(FakeHeimdall.ScopeId.ToString(), sent.Body.GetProperty("scopeId").GetString());
+        Assert.Equal(2, sent.Body.EnumerateObject().Count());
         Assert.NotNull(Heimdall.MailedResetToken(email));
         Assert.Equal(accounts, await AccountsAsync(server));
         NothingSecretWasLogged(email);

@@ -22,9 +22,10 @@ namespace ArturRios.Mosaic.WebApi.Tests.Support;
 ///     <see cref="Reset" /> puts everything back. An identity added with a two-factor code is answered with a
 ///     challenge, which <see cref="TwoFactorCode" />, or <see cref="RecoveryCode" /> once, completes. Google plays no
 ///     part: <see cref="GoogleIdToken" /> makes the ID tokens Google would issue, which the Google sign-in accepts
-///     once each, as Heimdall's does (FR-GO-21 there). A password recovery for an identity of the scope "mails" a
-///     reset token, which <see cref="MailedResetToken" /> reads as the email's link would carry it; one for any other
-///     address mails nothing, and is answered the same (UC-12 there). An identity reads its own record, with its name and
+///     once each, as Heimdall's does (FR-GO-21 there). A password recovery for an identity of the scope, or with
+///     <c>scopeAdmin</c> for the administrator owning it (FR-PR-09 there), "mails" a reset token, which
+///     <see cref="MailedResetToken" /> reads as the email's link would carry it; one for any other address mails
+///     nothing, and is answered the same (UC-12 there). An identity reads its own record, with its name and
 ///     email, with the token its sign-in returned (UC-07 and UC-27 there); <see cref="ProfileAnswer" /> replaces that
 ///     answer.
 /// </remarks>
@@ -101,7 +102,8 @@ public sealed class FakeHeimdall : IAsyncDisposable
     private readonly ConcurrentDictionary<string, bool> _spentGoogleTokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Guid> _googleUsers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _mailedResetTokens = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, (string Email, bool Used)> _resetTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string Email, bool Admin, bool Used)> _resetTokens =
+        new(StringComparer.Ordinal);
     private volatile bool _resetTokensExpired;
     private WebApplication? _app;
 
@@ -606,8 +608,10 @@ public sealed class FakeHeimdall : IAsyncDisposable
     }
 
     /// <summary>
-    ///     UC-12 there: the same answer for every well-formed address; a link only to a User of the scope, or, asked
-    ///     without a scope, to an administrator, whose link opens Heimdall's own page (FR-SR-10 there).
+    ///     UC-12 there: the same answer for every well-formed address; a link only to a User of the scope, or, with
+    ///     <c>scopeAdmin</c>, only to the Scope Admin owning it, never a User of the same address, with the scope's link
+    ///     (FR-PR-09 there); asked without a scope, to an administrator, whose link opens Heimdall's own page (FR-SR-10
+    ///     there).
     /// </summary>
     private IResult RequestPasswordReset(JsonElement body)
     {
@@ -630,14 +634,27 @@ public sealed class FakeHeimdall : IAsyncDisposable
                 _mailedAdminResets[email] = true;
             }
         }
+        else if (InScope(body) && body.TryGetProperty("scopeAdmin", out var scopeAdmin)
+                 && scopeAdmin.ValueKind == JsonValueKind.True)
+        {
+            if (_admins.TryGetValue(email, out var admin) && _adminKinds[admin.PersonId] == AdminKind.Owner)
+            {
+                MailResetToken(email, admin: true);
+            }
+        }
         else if (InScope(body) && _people.ContainsKey(email))
         {
-            var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(36)).Replace('+', '-').Replace('/', '_');
-            _resetTokens[token] = (email, false);
-            _mailedResetTokens[email] = token;
+            MailResetToken(email, admin: false);
         }
 
         return Data(new { }, StatusCodes.Status200OK, PasswordRecoveryRequestedMessage);
+    }
+
+    private void MailResetToken(string email, bool admin)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(36)).Replace('+', '-').Replace('/', '_');
+        _resetTokens[token] = (email, admin, false);
+        _mailedResetTokens[email] = token;
     }
 
     /// <summary>UC-13 there: the token's own refusals named, then the new password set and the token spent.</summary>
@@ -666,7 +683,8 @@ public sealed class FakeHeimdall : IAsyncDisposable
             return Errors(StatusCodes.Status400BadRequest, [.. errors]);
         }
 
-        if (!_resetTokens.TryGetValue(token, out var issued) || !_people.TryGetValue(issued.Email, out var person))
+        if (!_resetTokens.TryGetValue(token, out var issued)
+            || !(issued.Admin ? _admins : _people).TryGetValue(issued.Email, out var person))
         {
             return Errors(StatusCodes.Status400BadRequest, TokenInvalidMessage);
         }
@@ -676,12 +694,12 @@ public sealed class FakeHeimdall : IAsyncDisposable
             return Errors(StatusCodes.Status400BadRequest, TokenExpiredMessage);
         }
 
-        if (issued.Used || !_resetTokens.TryUpdate(token, (issued.Email, true), issued))
+        if (issued.Used || !_resetTokens.TryUpdate(token, issued with { Used = true }, issued))
         {
             return Errors(StatusCodes.Status400BadRequest, TokenAlreadyUsedMessage);
         }
 
-        _people[issued.Email] = person with { Password = password };
+        (issued.Admin ? _admins : _people)[issued.Email] = person with { Password = password };
 
         return Data(new { }, StatusCodes.Status200OK, PasswordResetSuccessfulMessage);
     }
