@@ -30,8 +30,8 @@ public class SubscriptionEndJobTests
         _ender.Setup(ender => ender.EndAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("grant"))
             .ReturnsAsync(SubscriptionEndOutcome.Ended);
-        _ender.Setup(ender => ender.EndCancelledAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _calls.Add("cancelled"))
+        _ender.Setup(ender => ender.EndAsProviderEndedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("paid"))
             .ReturnsAsync(SubscriptionEndOutcome.Ended);
         _provider.Setup(provider => provider.GetSubscriptionStateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.Canceled));
@@ -98,44 +98,56 @@ public class SubscriptionEndJobTests
     }
 
     [UnitFact]
-    public async Task GivenCancelledSubscriptionsADayPastTheirPeriod_WhenTheProviderEndedThem_ThenTheyAreEnded()
+    public async Task GivenPaidSubscriptionsCancelledPastDueOrUnpaidADayPastTheirPeriod_WhenTheProviderEndedThem_ThenTheyAreEnded()
     {
         // Arrange
         var (overdue, overdueId) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(-2));
         var (undated, _) = await SubscriptionAsync(SubscriptionStatus.Cancelled, null);
+        var (unpaid, unpaidId) = await SubscriptionAsync(SubscriptionStatus.Unpaid, s_now.AddDays(-20));
+        var (pastDue, pastDueId) = await SubscriptionAsync(SubscriptionStatus.PastDue, s_now.AddDays(-20));
         var (withinGrace, _) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddHours(-23));
+        var (unpaidWithinGrace, _) = await SubscriptionAsync(SubscriptionStatus.Unpaid, s_now.AddHours(-23));
         var (stillPaid, _) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(3));
-        var (unpaid, _) = await SubscriptionAsync(SubscriptionStatus.Unpaid, s_now.AddDays(-20));
-        var (pastDue, _) = await SubscriptionAsync(SubscriptionStatus.PastDue, s_now.AddDays(-20));
+        var (active, _) = await SubscriptionAsync(SubscriptionStatus.Active, s_now.AddDays(-20));
+        var (ended, _) = await SubscriptionAsync(SubscriptionStatus.Ended, s_now.AddDays(-20));
 
         // Act
         await Job().RunAsync(Token);
 
         // Assert
-        foreach (var due in new[] { overdue, undated })
+        foreach (var due in new[] { overdue, undated, unpaid, pastDue })
         {
-            _ender.Verify(ender => ender.EndCancelledAsync(due.PublicId, It.IsAny<CancellationToken>()), Times.Once);
+            _ender.Verify(ender => ender.EndAsProviderEndedAsync(due.PublicId, It.IsAny<CancellationToken>()),
+                Times.Once);
         }
 
-        foreach (var kept in new[] { withinGrace, stillPaid, unpaid, pastDue })
+        foreach (var kept in new[] { withinGrace, unpaidWithinGrace, stillPaid, active, ended })
         {
-            _ender.Verify(ender => ender.EndCancelledAsync(kept.PublicId, It.IsAny<CancellationToken>()), Times.Never);
+            _ender.Verify(ender => ender.EndAsProviderEndedAsync(kept.PublicId, It.IsAny<CancellationToken>()),
+                Times.Never);
         }
 
-        _provider.Verify(provider => provider.GetSubscriptionStateAsync(overdueId!, It.IsAny<CancellationToken>()),
-            Times.Once);
+        foreach (var asked in new[] { overdueId, unpaidId, pastDueId })
+        {
+            _provider.Verify(provider => provider.GetSubscriptionStateAsync(asked!, It.IsAny<CancellationToken>()),
+                Times.Once);
+        }
+
         _provider.Verify(provider => provider.GetSubscriptionStateAsync(It.IsAny<string>(),
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
+            It.IsAny<CancellationToken>()), Times.Exactly(4));
     }
 
     [UnitTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GivenACancelledSubscriptionTheProviderStillRunsOrCannotSay_WhenTheJobRuns_ThenItIsLeftAsItIs(
-        bool reachable)
+    [InlineData(SubscriptionStatus.Cancelled, true)]
+    [InlineData(SubscriptionStatus.Cancelled, false)]
+    [InlineData(SubscriptionStatus.PastDue, true)]
+    [InlineData(SubscriptionStatus.Unpaid, true)]
+    [InlineData(SubscriptionStatus.Unpaid, false)]
+    public async Task GivenAPaidSubscriptionTheProviderStillRunsOrCannotSay_WhenTheJobRuns_ThenItIsLeftAsItIs(
+        SubscriptionStatus status, bool reachable)
     {
         // Arrange
-        var (account, subscriptionId) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(-2));
+        var (account, subscriptionId) = await SubscriptionAsync(status, s_now.AddDays(-2));
         StateOf(subscriptionId!, reachable
             ? BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.NotCanceled)
             : BillingResult<SubscriptionCancellationStates>.Unavailable());
@@ -144,7 +156,8 @@ public class SubscriptionEndJobTests
         await Job().RunAsync(Token);
 
         // Assert
-        _ender.Verify(ender => ender.EndCancelledAsync(account.PublicId, It.IsAny<CancellationToken>()), Times.Never);
+        _ender.Verify(ender => ender.EndAsProviderEndedAsync(account.PublicId, It.IsAny<CancellationToken>()),
+            Times.Never);
         Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning);
         Assert.All(_logs.Entries, entry =>
         {
@@ -154,13 +167,36 @@ public class SubscriptionEndJobTests
     }
 
     [UnitFact]
+    public async Task GivenSubscriptionsOfEachStatusTheProviderStillRuns_WhenTheJobRuns_ThenOneWarningCountsThemPerStatus()
+    {
+        // Arrange
+        await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(-2));
+        await SubscriptionAsync(SubscriptionStatus.PastDue, s_now.AddDays(-3));
+        await SubscriptionAsync(SubscriptionStatus.PastDue, s_now.AddDays(-4));
+        await SubscriptionAsync(SubscriptionStatus.Unpaid, s_now.AddDays(-30));
+        _provider.Setup(provider => provider.GetSubscriptionStateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BillingResult<SubscriptionCancellationStates>.Ok(SubscriptionCancellationStates.NotCanceled));
+
+        // Act
+        await Job().RunAsync(Token);
+
+        // Assert
+        var warning = LogAssert.Single(_logs.Entries, LogLevel.Warning);
+        Assert.Equal(1, warning.GetProperty("Cancelled"));
+        Assert.Equal(2, warning.GetProperty("PastDue"));
+        Assert.Equal(1, warning.GetProperty("Unpaid"));
+        _ender.Verify(ender => ender.EndAsProviderEndedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [UnitFact]
     public async Task GivenAnEndThatThrows_WhenTheJobRuns_ThenTheOthersAreStillEnded()
     {
         // Arrange
         var (first, _) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(-3));
         var (second, _) = await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(-2));
         var (grant, _) = await SubscriptionAsync(SubscriptionStatus.Active, s_now.AddDays(-1), SubscriptionSource.Grant);
-        _ender.Setup(ender => ender.EndCancelledAsync(first.PublicId, It.IsAny<CancellationToken>()))
+        _ender.Setup(ender => ender.EndAsProviderEndedAsync(first.PublicId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database"));
         _ender.Setup(ender => ender.EndAsync(grant.PublicId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database"));
@@ -169,12 +205,12 @@ public class SubscriptionEndJobTests
         await Job().RunAsync(Token);
 
         // Assert
-        _ender.Verify(ender => ender.EndCancelledAsync(second.PublicId, It.IsAny<CancellationToken>()), Times.Once);
+        _ender.Verify(ender => ender.EndAsProviderEndedAsync(second.PublicId, It.IsAny<CancellationToken>()), Times.Once);
         Assert.DoesNotContain(_logs.Entries, entry => entry.ToString().Contains("database", StringComparison.Ordinal));
     }
 
     [UnitFact]
-    public async Task GivenAGrantAndACancellationToEnd_WhenTheJobRuns_ThenTheGrantEndsFirst()
+    public async Task GivenAGrantAndAPaidSubscriptionToEnd_WhenTheJobRuns_ThenTheGrantEndsFirst()
     {
         // Arrange
         await SubscriptionAsync(SubscriptionStatus.Cancelled, s_now.AddDays(-2));
@@ -184,6 +220,6 @@ public class SubscriptionEndJobTests
         await Job().RunAsync(Token);
 
         // Assert
-        Assert.Equal(["grant", "cancelled"], _calls);
+        Assert.Equal(["grant", "paid"], _calls);
     }
 }

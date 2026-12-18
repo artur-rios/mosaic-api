@@ -315,9 +315,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   method and the scheduled change's notice.
 - Ending a subscription (UC-76): a paid subscription ends when Moneta's event says so, and a grant past its end date
   shows `Ended` and refuses uploads from that instant; the daily `subscription-end` job marks grants ended and sets the
-  vault deletion date, the date `GET /api/subscription` already showed, and ends a paid subscription cancelled for its
-  period's end whose event has not arrived a day after it, once Moneta answers that it ended it; a renewal saved at
-  the same moment wins. A past-due or unpaid subscription is never ended by the server. After the retention the daily `ended-vault-deletion` job
+  vault deletion date, the date `GET /api/subscription` already showed, and ends a paid subscription cancelled, past
+  due or unpaid whose event has not arrived a day after its period's end, once Moneta answers that it ended it: a
+  cancelled one at its period's end, a past-due or unpaid one at the run, so its vault gets the full retention
+  (FR-BL-16); a renewal saved at the same moment wins. An active paid subscription is never read back. After the
+  retention the daily `ended-vault-deletion` job
   deletes the account's items, content keys, envelopes, sealed keys, pairings and stored contents, keeping the
   account, its devices and its revision counter, unless a subscription saved one instant earlier accepts uploads.
   Both jobs log counts only.

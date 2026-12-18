@@ -187,15 +187,17 @@ cancelled already counts); Moneta unreachable makes the closure `503` with nothi
 ## Ending a subscription
 
 A paid subscription ends (UC-76) when Moneta says so: its `Canceled` event ends it, at the end of the period for a
-cancellation made for it. A past-due or unpaid subscription is not ended by the server: it stays as it is until
+cancellation made for it. A past-due or unpaid subscription is not ended by the server's clock: it stays as it is until
 Moneta cancels it. A grant ends when its end date passes, by one rule that decides "past its end", at the same instant,
 for what `GET /api/subscription` shows, for whether uploads are accepted, and for the daily job.
 
-- **The daily `subscription-end` job** marks each grant past its end `Ended`, and each paid subscription cancelled
-  for its period's end whose `Canceled` event has not arrived a day after that end, once Moneta answers that it ended
-  it (`GET subscriptions/{id}`; one Moneta says is still running is left, with a warning, and one Moneta cannot be
-  asked about now is asked on the next run). It sets the account's vault deletion date: the end plus
-  `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`. A renewal or a new subscription saved at the same moment wins, and the
+- **The daily `subscription-end` job** marks each grant past its end `Ended`, and reads back from Moneta each paid
+  subscription cancelled, past due or unpaid whose `Canceled` event has not arrived a day after its period's end
+  (FR-BL-16): once Moneta answers that it ended it (`GET subscriptions/{id}`), a cancelled one ends at its period's
+  end, and a past-due or unpaid one at the run, so its vault still gets the full retention however long it was
+  suspended. One Moneta has not ended is left, with one warning counting them per status, and one Moneta cannot be
+  asked about now is asked on the next run; an active one is never read back. It sets the account's vault deletion
+  date: the end plus `MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS`. A renewal or a new subscription saved at the same moment wins, and the
   job leaves it. Every device is told `SubscriptionChanged`. From then on uploads are refused `402`; the feed, the downloads and `GET /api/vault` stay
   served, so a device can move the vault elsewhere (UC-55), and subscribing again clears the date (AF-01).
 - **The daily `ended-vault-deletion` job** deletes, once the date has passed, the account's items with their

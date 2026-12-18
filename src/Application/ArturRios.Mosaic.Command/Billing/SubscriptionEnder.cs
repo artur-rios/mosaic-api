@@ -27,9 +27,9 @@ public class SubscriptionEnder(
         EndAsync(accountId, (subscription, account, now) =>
             subscription.EndPastItsEnd(account, now, settings.VaultRetention));
 
-    public Task<SubscriptionEndOutcome> EndCancelledAsync(Guid accountId, CancellationToken cancellationToken) =>
+    public Task<SubscriptionEndOutcome> EndAsProviderEndedAsync(Guid accountId, CancellationToken cancellationToken) =>
         EndAsync(accountId, (subscription, account, now) =>
-            subscription.EndCancelled(account, now, settings.VaultRetention));
+            subscription.EndAsProviderEnded(account, now, settings.VaultRetention));
 
     /// <summary>Ends the account's subscription when <paramref name="end" /> ends it, read afresh on each attempt.</summary>
     private async Task<SubscriptionEndOutcome> EndAsync(Guid accountId,

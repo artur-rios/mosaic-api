@@ -2,8 +2,8 @@ namespace ArturRios.Mosaic.Shared.Billing;
 
 /// <summary>
 ///     Marks ended an account's subscription that is over (UC-76 step 1, FR-BL-09): a grant past its end date
-///     (<c>Subscription.IsPastEnd</c>), or a paid subscription cancelled for the end of its period that the payment
-///     provider answers it ended, when its event of that never arrived. The daily <c>SubscriptionEndJob</c> calls it for
+///     (<c>Subscription.IsPastEnd</c>), or a paid subscription cancelled, past due or unpaid that the payment provider
+///     answers it ended, when its event of that never arrived. The daily <c>SubscriptionEndJob</c> calls it for
 ///     each; the provider's own event ends a paid subscription through the same domain operation (UC-75).
 /// </summary>
 /// <remarks>
@@ -21,10 +21,11 @@ public interface ISubscriptionEnder
     Task<SubscriptionEndOutcome> EndAsync(Guid accountId, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Ends the paid subscription of the account <paramref name="accountId" /> at the end of its period, if it is still
-    ///     cancelled for then: the provider answered that it ended it. Never throws for that.
+    ///     Ends the paid subscription of the account <paramref name="accountId" />, if it is still cancelled, past due or
+    ///     unpaid: the provider answered that it ended it. A cancelled one ends at the end of its period, a past-due or
+    ///     unpaid one now (<c>Subscription.EndAsProviderEnded</c>). Never throws for that.
     /// </summary>
-    Task<SubscriptionEndOutcome> EndCancelledAsync(Guid accountId, CancellationToken cancellationToken);
+    Task<SubscriptionEndOutcome> EndAsProviderEndedAsync(Guid accountId, CancellationToken cancellationToken);
 }
 
 /// <summary>What became of a subscription the daily job looked at.</summary>
