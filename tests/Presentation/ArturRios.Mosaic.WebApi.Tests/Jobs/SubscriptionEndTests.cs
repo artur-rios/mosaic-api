@@ -25,9 +25,9 @@ namespace ArturRios.Mosaic.WebApi.Tests.Jobs;
 /// <summary>
 ///     UC-76 end to end on the server: a grant past its end is shown ended, refuses uploads and is marked ended by the
 ///     daily job, all three at the same instant and with the same deletion date; a paid subscription ends when Moneta
-///     says so, the job reading back one whose event never arrived; 30 days later the deletion job deletes the vault and
-///     keeps the account, and a device that holds the vault uploads it again once subscribed. The jobs run as the
-///     scheduler runs them, on a clock the test holds still; Moneta is a fake.
+///     says so, the job reading back a cancelled, past-due or unpaid one whose event never arrived; 30 days later the
+///     deletion job deletes the vault and keeps the account, and a device that holds the vault uploads it again once
+///     subscribed. The jobs run as the scheduler runs them, on a clock the test holds still; Moneta is a fake.
 /// </summary>
 public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fixture)
 {
@@ -349,29 +349,81 @@ public class SubscriptionEndTests(FunctionalFixture fixture) : FunctionalTest(fi
     }
 
     [FunctionalTheory]
-    [InlineData(SubscriptionStatus.PastDue, HttpStatusCode.OK)]
-    [InlineData(SubscriptionStatus.Unpaid, HttpStatusCode.PaymentRequired)]
-    public async Task GivenAnOverduePaymentPastItsPeriod_WhenTheJobRuns_ThenItIsLeftAloneWithNoDeletionDate(
-        SubscriptionStatus status, HttpStatusCode upload)
+    [InlineData(SubscriptionStatus.PastDue)]
+    [InlineData(SubscriptionStatus.Unpaid)]
+    public async Task GivenAPastDueOrUnpaidSubscriptionWhoseEndNeverArrived_WhenTheJobRuns_ThenItEndsThenWithTheFull30Days(
+        SubscriptionStatus status)
+    {
+        // Arrange: suspended for weeks, its period long over, and Moneta's event of its end lost.
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        var key = await ContentKeyAsync(server, device.DeviceId);
+        var subscriptionId = await SubscriptionAsync(server, device.AccountId, status, Now.AddDays(-20));
+
+        // Act
+        await RunAsync(server, "subscription-end");
+
+        // Assert: it ended at the run, not at its period's end, so the vault's 30 days start now.
+        var (stored, account) = await StoredAsync(server, device.AccountId);
+        Assert.Equal([$"GET /subscriptions/{subscriptionId}"], CallsFor(subscriptionId!));
+        Assert.Equal(SubscriptionStatus.Ended, stored!.Status);
+        Assert.Equal(Now, stored.CurrentPeriodEndsAt);
+        Assert.Equal(Now + s_retention, account.VaultDeletesAt);
+        var read = await ReadSubscriptionAsync(server, device.Access.Token);
+        Assert.Equal("Ended", StatusOf(read));
+        Assert.Equal(Now + s_retention, DeletesAt(read));
+        Assert.Equal(HttpStatusCode.PaymentRequired,
+            (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [1], key)).Status);
+    }
+
+    [FunctionalTheory]
+    [InlineData(SubscriptionStatus.PastDue, "PastDue", HttpStatusCode.OK)]
+    [InlineData(SubscriptionStatus.PastDue, "Suspended", HttpStatusCode.OK)]
+    [InlineData(SubscriptionStatus.Unpaid, "Suspended", HttpStatusCode.PaymentRequired)]
+    public async Task GivenAnOverduePaymentMonetaStillHolds_WhenTheJobAsksIt_ThenItIsLeftAloneWithNoDeletionDate(
+        SubscriptionStatus status, string monetaState, HttpStatusCode upload)
     {
         // Arrange
         var server = Start();
         var device = await SignInDeviceAsync(server);
         var key = await ContentKeyAsync(server, device.DeviceId);
-        await SubscriptionAsync(server, device.AccountId, status, Now.AddDays(-5));
+        var subscriptionId = await SubscriptionAsync(server, device.AccountId, status, Now.AddDays(-5));
+        _moneta.SubscriptionIs(monetaState);
 
         // Act
         await RunAsync(server, "subscription-end");
 
         // Assert
         var (stored, account) = await StoredAsync(server, device.AccountId);
+        Assert.Equal([$"GET /subscriptions/{subscriptionId}"], CallsFor(subscriptionId!));
         Assert.Equal(status, stored!.Status);
         Assert.Null(account.VaultDeletesAt);
         var read = await ReadSubscriptionAsync(server, device.Access.Token);
         Assert.Equal(status.ToString(), StatusOf(read));
         Assert.Null(DeletesAt(read));
         Assert.Equal(upload, (await UploadAsync(server, device.Access.Token, Guid.NewGuid(), [1], key)).Status);
-        Assert.Empty(CallsFor(stored.ProviderSubscriptionId!));
+        Assert.Contains(_logs.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.DoesNotContain(_logs.Entries, entry => entry.ToString().Contains(subscriptionId!));
+        Assert.DoesNotContain(_logs.Entries, entry => entry.ToString().Contains(device.AccountId.ToString()));
+    }
+
+    [FunctionalFact]
+    public async Task GivenAnActivePaidSubscriptionADayPastItsPeriod_WhenTheJobRuns_ThenMonetaIsNotAsked()
+    {
+        // Arrange: a renewal whose event is late is Moneta's to tell, never the job's to read back.
+        var server = Start();
+        var device = await SignInDeviceAsync(server);
+        var subscriptionId = await SubscriptionAsync(server, device.AccountId, SubscriptionStatus.Active,
+            Now.AddDays(-2));
+
+        // Act
+        await RunAsync(server, "subscription-end");
+
+        // Assert
+        var (stored, account) = await StoredAsync(server, device.AccountId);
+        Assert.Empty(CallsFor(subscriptionId!));
+        Assert.Equal(SubscriptionStatus.Active, stored!.Status);
+        Assert.Null(account.VaultDeletesAt);
     }
 
     [FunctionalFact]

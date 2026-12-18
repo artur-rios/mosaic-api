@@ -201,7 +201,7 @@ public class SubscriptionTests
         var subscription = Of(SubscriptionStatus.Cancelled, s_now.AddDays(-2));
 
         // Act
-        var ended = subscription.EndCancelled(account, s_now, TimeSpan.FromDays(30));
+        var ended = subscription.EndAsProviderEnded(account, s_now, TimeSpan.FromDays(30));
 
         // Assert
         Assert.True(ended);
@@ -211,11 +211,32 @@ public class SubscriptionTests
     }
 
     [UnitTheory]
+    [InlineData(SubscriptionStatus.PastDue)]
+    [InlineData(SubscriptionStatus.Unpaid)]
+    public void GivenAPastDueOrUnpaidPaidSubscription_WhenTheProviderEndedIt_ThenItEndsNowWithTheFullRetention(
+        SubscriptionStatus status)
+    {
+        // Arrange: suspended for weeks, its period long over.
+        var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-90));
+        var subscription = Of(status, s_now.AddDays(-40));
+
+        // Act
+        var ended = subscription.EndAsProviderEnded(account, s_now, TimeSpan.FromDays(30));
+
+        // Assert
+        Assert.True(ended);
+        Assert.Equal(SubscriptionStatus.Ended, subscription.Status);
+        Assert.Equal(s_now, subscription.CurrentPeriodEndsAt);
+        Assert.Equal(s_now.AddDays(30), account.VaultDeletesAt);
+    }
+
+    [UnitTheory]
     [InlineData(SubscriptionStatus.Active, SubscriptionSource.Paid)]
-    [InlineData(SubscriptionStatus.Unpaid, SubscriptionSource.Paid)]
     [InlineData(SubscriptionStatus.Ended, SubscriptionSource.Paid)]
     [InlineData(SubscriptionStatus.Active, SubscriptionSource.Grant)]
-    public void GivenASubscriptionThatIsNotCancelledAndPaid_WhenEndedAsCancelled_ThenNothingChanges(
+    [InlineData(SubscriptionStatus.Cancelled, SubscriptionSource.Grant)]
+    [InlineData(SubscriptionStatus.Unpaid, SubscriptionSource.Grant)]
+    public void GivenASubscriptionThatIsActiveEndedOrAGrant_WhenEndedAsTheProviderEndedIt_ThenNothingChanges(
         SubscriptionStatus status, SubscriptionSource source)
     {
         // Arrange
@@ -223,7 +244,7 @@ public class SubscriptionTests
         var subscription = Of(status, s_now.AddDays(-2), source);
 
         // Act
-        var ended = subscription.EndCancelled(account, s_now, TimeSpan.FromDays(30));
+        var ended = subscription.EndAsProviderEnded(account, s_now, TimeSpan.FromDays(30));
 
         // Assert
         Assert.False(ended);

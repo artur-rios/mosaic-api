@@ -84,7 +84,8 @@ public class Subscription : Entity<long>
     /// </summary>
     /// <remarks>
     ///     A paid subscription is never past its end by the server's clock: it ends when the provider says so (UC-75), a
-    ///     cancelled one at the end of its period, and the daily job reads one the provider has not told of back from it.
+    ///     cancelled one at the end of its period, and the daily job reads back from it a cancelled, past-due or unpaid one
+    ///     the provider has not told of.
     /// </remarks>
     public bool IsPastEnd(DateTimeOffset now) =>
         Source == SubscriptionSource.Grant && Status == SubscriptionStatus.Active && CurrentPeriodEndsAt is { } end &&
@@ -151,20 +152,31 @@ public class Subscription : Entity<long>
     }
 
     /// <summary>
-    ///     Marks ended a paid subscription cancelled for the end of its period, once the provider answers that it ended it
-    ///     (UC-76 step 1): it ended at the end of its period, and the vault is kept for <paramref name="vaultRetention" />
-    ///     from then. Answers whether it was such a subscription; nothing changes when it was not.
+    ///     Marks ended a paid subscription cancelled, past due or unpaid, once the provider answers that it ended it (UC-76
+    ///     step 1, FR-BL-16): a cancelled one ended at the end of its period; a past-due or unpaid one at
+    ///     <paramref name="now" />, so its vault gets the whole of <paramref name="vaultRetention" /> however long it was
+    ///     suspended (FR-BL-09, BR-70). Answers whether it was such a subscription; nothing changes when it was not.
     /// </summary>
-    public bool EndCancelled(Account account, DateTimeOffset now, TimeSpan vaultRetention)
+    public bool EndAsProviderEnded(Account account, DateTimeOffset now, TimeSpan vaultRetention)
     {
-        if (Source != SubscriptionSource.Paid || Status != SubscriptionStatus.Cancelled)
+        if (Source != SubscriptionSource.Paid)
         {
             return false;
         }
 
-        End(account, CurrentPeriodEndsAt ?? now, now, vaultRetention);
+        switch (Status)
+        {
+            case SubscriptionStatus.Cancelled:
+                End(account, CurrentPeriodEndsAt ?? now, now, vaultRetention);
 
-        return true;
+                return true;
+            case SubscriptionStatus.PastDue or SubscriptionStatus.Unpaid:
+                End(account, now, vaultRetention);
+
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>Records <paramref name="choice" />, which the provider applies at the renewal at <paramref name="renewal" /> (UC-73).</summary>
