@@ -52,8 +52,6 @@ public static class IdentityMessages
     // field errors, and Heimdall unavailable AF-03's 503.
     public const string PasswordResetRequested =
         "If this email has a Mosaic account, a link to reset its password is on its way.";
-    public const string OwnerPasswordResetRequested =
-        "If this is the owner's email, Heimdall is emailing a link to its own page: set the new password there. The vault passphrase does not change.";
     public const string PasswordChanged =
         "Your password has changed. Your vault passphrase has not: unlock your vault with it as before.";
     public const string ResetLinkUnusable = "This link no longer works. Ask for a new one.";

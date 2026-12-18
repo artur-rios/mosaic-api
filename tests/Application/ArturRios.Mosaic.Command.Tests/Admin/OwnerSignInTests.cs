@@ -9,9 +9,10 @@ using Moq;
 namespace ArturRios.Mosaic.Command.Tests.Admin;
 
 /// <summary>
-///     The Owner's sign-in (UC-02 and UC-04 preconditions of UC-77): an explicit choice on the sign-in, its challenge's
-///     answer and the password recovery, relayed to Heimdall without a scope, and accepted only for a Scope Admin of
-///     Mosaic's scope; never a fallback of a User's sign-in.
+///     The Owner's sign-in (UC-02 and UC-04 preconditions of UC-77): an explicit choice on the sign-in and its
+///     challenge's answer, relayed to Heimdall without a scope, and accepted only for a Scope Admin of Mosaic's scope;
+///     never a fallback of a User's sign-in. The Owner's password recovery names Mosaic's scope as its Scope Admin's
+///     (Heimdall FR-PR-09), so its link opens the app's reset page, as a User's does.
 /// </summary>
 public class OwnerSignInTests
 {
@@ -173,10 +174,10 @@ public class OwnerSignInTests
     }
 
     [UnitFact]
-    public async Task GivenTheOwnersEmail_WhenARecoveryIsAskedForAsTheOwner_ThenHeimdallIsAskedWithoutAScopeAndSaysItMailsItsOwnLink()
+    public async Task GivenTheOwnersEmail_WhenARecoveryIsAskedForAsTheOwner_ThenHeimdallIsAskedForTheScopeAdminAndTheAnswerIsAUsers()
     {
         // Arrange
-        _bed.Heimdall.Setup(x => x.RequestAdminPasswordResetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _bed.Heimdall.Setup(x => x.RequestOwnerPasswordResetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ResetRequested());
 
         // Act
@@ -188,8 +189,8 @@ public class OwnerSignInTests
 
         // Assert
         Assert.True(output.Success);
-        Assert.Equal([IdentityMessages.OwnerPasswordResetRequested], output.Messages);
-        _bed.Heimdall.Verify(x => x.RequestAdminPasswordResetAsync(SignInCommands.Email, It.IsAny<CancellationToken>()),
+        Assert.Equal([IdentityMessages.PasswordResetRequested], output.Messages);
+        _bed.Heimdall.Verify(x => x.RequestOwnerPasswordResetAsync(SignInCommands.Email, It.IsAny<CancellationToken>()),
             Times.Once);
         _bed.Heimdall.Verify(x => x.RequestPasswordResetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);

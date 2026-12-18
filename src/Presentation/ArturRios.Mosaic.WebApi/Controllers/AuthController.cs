@@ -158,7 +158,8 @@ public class AuthController(QueryMediator queries, CommandMediator commands) : C
     /// <summary>
     ///     <c>POST /api/auth/password-recovery</c> (UC-04 steps 1–3, FR-AC-06): asks Heimdall to email a link to reset
     ///     the password; 200 alike whether or not the address belongs to anyone. With <c>owner: true</c> the request
-    ///     names no scope, and Heimdall emails the server's owner a link to its own reset page (UC-77).
+    ///     names Mosaic's scope with <c>scopeAdmin: true</c> (Heimdall FR-PR-09), and Heimdall emails the server's owner
+    ///     a link to the same reset page as a User's (UC-77).
     /// </summary>
     [HttpPost]
     [Route("password-recovery")]

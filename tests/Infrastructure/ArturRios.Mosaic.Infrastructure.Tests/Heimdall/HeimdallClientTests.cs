@@ -451,21 +451,23 @@ public class HeimdallClientTests
     }
 
     [UnitFact]
-    public async Task GivenAnAdministratorsPasswordRecovery_WhenRelayed_ThenOnlyTheEmailIsSentWithoutAScope()
+    public async Task GivenTheOwnersPasswordRecovery_WhenRelayed_ThenItIsSentForTheScopeAdminOfMosaicsScope()
     {
         // Arrange
         var handler = new StubHandler(HttpStatusCode.OK,
             """{"data":{},"messages":["If the email exists, a reset link has been sent."]}""");
 
         // Act
-        var result = await Client(handler).RequestAdminPasswordResetAsync("owner@example.com", Token);
+        var result = await Client(handler).RequestOwnerPasswordResetAsync("owner@example.com", Token);
 
         // Assert
         Assert.Equal(200, result.StatusCode);
         Assert.Equal(new Uri("http://heimdall.test/api/auth/password-recovery"), handler.Requests[0].RequestUri);
         var body = BodyOf(handler);
         Assert.Equal("owner@example.com", body.GetProperty("email").GetString());
-        Assert.Single(body.EnumerateObject());
+        Assert.Equal(s_scope, body.GetProperty("scopeId").GetGuid());
+        Assert.True(body.GetProperty("scopeAdmin").GetBoolean());
+        Assert.Equal(3, body.EnumerateObject().Count());
     }
 
     [UnitFact]

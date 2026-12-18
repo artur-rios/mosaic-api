@@ -68,11 +68,13 @@ public interface IHeimdallClient
         CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Asks Heimdall to email a password-reset link to an administrator, the Owner among them (UC-04, UC-77):
-    ///     <c>POST api/auth/password-recovery</c> with no <c>scopeId</c>. Heimdall answers alike whether or not the address
-    ///     belongs to anyone; an administrator's link opens Heimdall's own page, never Mosaic's.
+    ///     Asks Heimdall to email a password-reset link to the Owner, the Scope Admin who owns Mosaic's scope (UC-04,
+    ///     UC-77): <c>POST api/auth/password-recovery</c> with Mosaic's <c>scopeId</c> and <c>scopeAdmin: true</c>
+    ///     (Heimdall FR-PR-09), so Heimdall seeks only that scope's owner, never a User of the same address. Heimdall
+    ///     answers alike whether or not the address belongs to anyone; the email comes from the scope's sender and,
+    ///     while the Owner is the scope's only owner, its link opens the scope's reset page, as a User's does (IR-19).
     /// </summary>
-    Task<HeimdallResult<HeimdallAnswer<object>>> RequestAdminPasswordResetAsync(string email,
+    Task<HeimdallResult<HeimdallAnswer<object>>> RequestOwnerPasswordResetAsync(string email,
         CancellationToken cancellationToken);
 
     /// <summary>

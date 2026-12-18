@@ -34,6 +34,7 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
     private const string GrantRoute = "/api/admin/grants";
     private const string RemovalRoute = "/api/admin/grants/removal";
     private const string SignInRoute = "/api/auth/login";
+    private const string RecoveryRoute = "/api/auth/password-recovery";
     private const string Password = "correct horse battery staple";
 
     private static readonly string s_key = Convert.ToBase64String(Enumerable.Repeat((byte)5, 32).ToArray());
@@ -690,7 +691,7 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
     }
 
     [FunctionalFact]
-    public async Task GivenTheOwnersEmail_WhenARecoveryIsAskedForAsTheOwner_ThenHeimdallMailsItsOwnLinkWithoutAScope()
+    public async Task GivenTheOwnersEmail_WhenARecoveryIsAskedForAsTheOwner_ThenHeimdallIsAskedForMosaicsScopeAdminAndMailsTheAppsLink()
     {
         // Arrange
         var server = Start();
@@ -698,16 +699,41 @@ public class AdminControllerTests(FunctionalFixture fixture) : FunctionalTest(fi
         Heimdall.AddAdmin(email, Password);
 
         // Act
-        var (status, body) = await PostAsync(server, "/api/auth/password-recovery", null,
+        var (status, body) = await PostAsync(server, RecoveryRoute, null,
             new Dictionary<string, object?> { ["email"] = email, ["owner"] = true });
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal([IdentityMessages.OwnerPasswordResetRequested],
+        Assert.Equal([IdentityMessages.PasswordResetRequested],
             body.GetProperty("messages").EnumerateArray().Select(message => message.GetString()));
-        Assert.True(Heimdall.MailedAdminReset(email));
-        Assert.Null(Heimdall.MailedResetToken(email));
+        var sent = Heimdall.Requests.Single(x => x.Path == RecoveryRoute).Body;
+        Assert.Equal(email, sent.GetProperty("email").GetString());
+        Assert.Equal(FakeHeimdall.ScopeId, sent.GetProperty("scopeId").GetGuid());
+        Assert.True(sent.GetProperty("scopeAdmin").GetBoolean());
+        Assert.Equal(3, sent.EnumerateObject().Count());
+        Assert.NotNull(Heimdall.MailedResetToken(email));
+        Assert.False(Heimdall.MailedAdminReset(email));
         NothingIdentifyingWasLogged(email);
+    }
+
+    [FunctionalFact]
+    public async Task GivenTheOwnersMailedLink_WhenTheNewPasswordIsSetThroughMosaic_ThenTheOwnerSignsInWithIt()
+    {
+        // Arrange
+        var server = Start();
+        var email = NewEmail("owner");
+        Heimdall.AddAdmin(email, "the forgotten password");
+        await PostAsync(server, RecoveryRoute, null,
+            new Dictionary<string, object?> { ["email"] = email, ["owner"] = true });
+        var token = Heimdall.MailedResetToken(email);
+
+        // Act
+        var (status, _) = await PostAsync(server, "/api/auth/password-reset", null,
+            new Dictionary<string, object?> { ["token"] = token, ["newPassword"] = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, status);
+        await SignInAsync(server, email, owner: true);
     }
 
     [FunctionalFact]

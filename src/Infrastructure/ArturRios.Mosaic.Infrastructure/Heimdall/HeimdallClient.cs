@@ -136,10 +136,10 @@ public sealed class HeimdallClient(HttpClient http, HeimdallOptions options, ILo
         SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordRecoveryPath, new { email, scopeId = options.ScopeId },
             "password recovery", cancellationToken);
 
-    public Task<HeimdallResult<HeimdallAnswer<object>>> RequestAdminPasswordResetAsync(string email,
+    public Task<HeimdallResult<HeimdallAnswer<object>>> RequestOwnerPasswordResetAsync(string email,
         CancellationToken cancellationToken) =>
-        SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordRecoveryPath, new { email },
-            "administrator password recovery", cancellationToken);
+        SendAsync<HeimdallAnswer<object>>(HttpMethod.Post, PasswordRecoveryPath,
+            new { email, scopeId = options.ScopeId, scopeAdmin = true }, "owner password recovery", cancellationToken);
 
     public Task<HeimdallResult<HeimdallAnswer<object>>> ResetPasswordAsync(string token, string newPassword,
         CancellationToken cancellationToken) =>
