@@ -1,0 +1,3 @@
+# Scripts read by /bin/sh or bash inside Linux images and containers. Checked out with CRLF on Windows they fail at
+# the shebang ("no such file or directory"), so they are pinned to LF regardless of core.autocrlf.
+*.sh text eol=lf

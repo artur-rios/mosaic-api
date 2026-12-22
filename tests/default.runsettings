@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Applied to every test project through tests/Directory.Build.props, so an ordinary `dotnet test`
+  writes a .trx alongside the console output: an intermittent failure then names itself instead of
+  being lost with the console summary.
+
+  ResultsDirectory is left at its default (each project's own TestResults/, already git-ignored) so
+  projects running concurrently cannot overwrite each other's results.
+-->
+<RunSettings>
+  <LoggerRunSettings>
+    <Loggers>
+      <Logger friendlyName="trx" enabled="True" />
+    </Loggers>
+  </LoggerRunSettings>
+</RunSettings>

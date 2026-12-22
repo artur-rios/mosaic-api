@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="ArturRios.Billing" />
+    <PackageReference Include="ArturRios.Util" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Domain\ArturRios.Mosaic.Domain\ArturRios.Mosaic.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

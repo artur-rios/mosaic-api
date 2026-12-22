@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <ItemGroup>
+        <PackageReference Include="ArturRios.Util.Test" />
+        <PackageReference Include="Bogus" />
+        <PackageReference Include="Moq" />
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+        <PackageReference Include="Testcontainers.PostgreSql" />
+        <PackageReference Include="coverlet.collector">
+          <PrivateAssets>all</PrivateAssets>
+          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" />
+        <PackageReference Include="xunit.v3.mtp-off" />
+        <PackageReference Include="xunit.runner.visualstudio">
+          <PrivateAssets>all</PrivateAssets>
+          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Xunit"/>
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\..\..\src\Presentation\ArturRios.Mosaic.WebApi\ArturRios.Mosaic.WebApi.csproj" />
+    </ItemGroup>
+
+    <!--
+      The Web API copies Environments\.env* to its output, and content items with CopyToOutputDirectory
+      flow transitively into ours, where the configuration loader would fill in every variable the
+      fixture leaves unset from a developer's own .env.local. Functional tests are configured by the
+      fixture alone, so drop the inherited files.
+    -->
+    <Target Name="RemoveInheritedEnvironmentFiles" AfterTargets="Build">
+        <ItemGroup>
+            <InheritedEnvironmentFiles Include="$(OutDir)Environments\.env*"/>
+        </ItemGroup>
+        <Delete Files="@(InheritedEnvironmentFiles)"/>
+    </Target>
+
+</Project>

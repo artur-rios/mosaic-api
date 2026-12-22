@@ -1,0 +1,27 @@
+# Keeping the build context to the sources the image is built from: everything else only slows the
+# build and, for bin/obj, risks host artifacts leaking into it.
+**/bin/
+**/obj/
+.git/
+# The pipeline: its scripts and files.
+ci/
+scripts/
+yggdrasil.yml
+renovate.json
+.idea/
+.vs/
+.vscode/
+.worktrees/
+deploy/
+docs/
+tests/
+logs/
+storage/
+**/*.user
+**/*.DotSettings.user
+# Every environment file: the Web API's own Environments folder (the container is configured from its environment,
+# and a file copied into the image would be loaded ahead of nothing useful) and the self-hosting .env, which holds a
+# deployment's real secrets and has no business inside a built image.
+**/.env
+**/.env.*
+!.config/dotnet-tools.json

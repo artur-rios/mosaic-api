@@ -1,0 +1,115 @@
+# The hosted service: one Compose file for the four environments, differing only in the env file supplied
+# (docker/<environment>.env.example). Self-hosters use deploy/self-host/ instead, which also runs Heimdall.
+#
+#   local         a developer's machine, by hand:
+#                 docker compose --env-file docker/local.env up -d --build
+#   development   the Application Server, on demand  } deployed by yggdrasil, which adds its overlay
+#   homologation  the Application Server, on demand  } (stacks/mosaic-api.proxy.yml: Traefik, no host port, and the
+#   production    the Application Server, always on  } database container), names the project
+#                                                      mosaic-api-<environment> and supplies the settings from its
+#                                                      variables store
+#
+# PostgreSQL is not a service here: yggdrasil's overlay adds it as `db`, and a local run reaches its own at
+# host.docker.internal.
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${API_IMAGE:-mosaic-api}:${API_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # Docker Desktop defines host.docker.internal; the Docker engine on Linux needs it mapped.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Every MOSAIC_* setting the server reads is forwarded (DockerComposeSettingsTests checks it). An empty one is
+    # unset to the server, which then uses its default (README, "Configuration"); the ones marked :? are required.
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      # Prefer a complete MOSAIC_DATA_CONNECTIONSTRING. When it is not set, it is assembled from the DB_* variables
+      # (DB_USER and DB_PASSWORD are then required).
+      MOSAIC_DATA_CONNECTIONSTRING: "${MOSAIC_DATA_CONNECTIONSTRING:-Host=${DB_HOST:-host.docker.internal};Port=${DB_PORT:-5432};Database=${DB_NAME:-mosaic};Username=${DB_USER:?set MOSAIC_DATA_CONNECTIONSTRING or DB_USER};Password=${DB_PASSWORD:?set MOSAIC_DATA_CONNECTIONSTRING or DB_PASSWORD};${DB_CONNECTION_EXTRA:-}}"
+      MOSAIC_DATA_DATABASETYPE: PostgreSql
+      MOSAIC_RUN_MIGRATIONS: ${MOSAIC_RUN_MIGRATIONS:-true}
+      # The storage volume below: the encrypted contents, backed up with the database (docs/operations).
+      MOSAIC_STORAGE_PATH: /data/storage
+      # Heimdall at its private address; inside yggdrasil http://heimdall-api.<environment>:8080/.
+      MOSAIC_HEIMDALL_BASE_URL: ${MOSAIC_HEIMDALL_BASE_URL:?set MOSAIC_HEIMDALL_BASE_URL}
+      MOSAIC_HEIMDALL_SCOPE_ID: ${MOSAIC_HEIMDALL_SCOPE_ID:?set MOSAIC_HEIMDALL_SCOPE_ID to the Mosaic scope's id in Heimdall}
+      MOSAIC_HEIMDALL_JWKS_URL: ${MOSAIC_HEIMDALL_JWKS_URL:?set MOSAIC_HEIMDALL_JWKS_URL}
+      MOSAIC_HEIMDALL_TOKEN_ISSUER: ${MOSAIC_HEIMDALL_TOKEN_ISSUER:?set MOSAIC_HEIMDALL_TOKEN_ISSUER}
+      MOSAIC_HEIMDALL_TOKEN_AUDIENCE: ${MOSAIC_HEIMDALL_TOKEN_AUDIENCE:?set MOSAIC_HEIMDALL_TOKEN_AUDIENCE}
+      MOSAIC_HEIMDALL_CALLER_KEY: ${MOSAIC_HEIMDALL_CALLER_KEY:-}
+      # The server's own device sessions.
+      MOSAIC_AUTH_SIGNING_KEY: ${MOSAIC_AUTH_SIGNING_KEY:?set MOSAIC_AUTH_SIGNING_KEY}
+      MOSAIC_AUTH_SIGNING_KEY_PREVIOUS: ${MOSAIC_AUTH_SIGNING_KEY_PREVIOUS:-}
+      MOSAIC_AUTH_ISSUER: ${MOSAIC_AUTH_ISSUER:-mosaic}
+      MOSAIC_AUTH_AUDIENCE: ${MOSAIC_AUTH_AUDIENCE:-mosaic}
+      MOSAIC_AUTH_ACCESS_TOKEN_SECONDS: ${MOSAIC_AUTH_ACCESS_TOKEN_SECONDS:-}
+      MOSAIC_AUTH_RENEWAL_TOKEN_DAYS: ${MOSAIC_AUTH_RENEWAL_TOKEN_DAYS:-}
+      # Limits without payments; with payments, the plan's apply.
+      MOSAIC_QUOTA_ACCOUNT_BYTES: ${MOSAIC_QUOTA_ACCOUNT_BYTES:-}
+      MOSAIC_QUOTA_ITEM_BYTES: ${MOSAIC_QUOTA_ITEM_BYTES:-}
+      # Payments through Moneta, off by default; the Moneta settings are required with payments on.
+      MOSAIC_PAYMENTS_ENABLED: ${MOSAIC_PAYMENTS_ENABLED:-false}
+      MOSAIC_MONETA_BASE_URL: ${MOSAIC_MONETA_BASE_URL:-}
+      MOSAIC_MONETA_API_KEY: ${MOSAIC_MONETA_API_KEY:-}
+      MOSAIC_MONETA_WEBHOOK_SECRET: ${MOSAIC_MONETA_WEBHOOK_SECRET:-}
+      MOSAIC_MONETA_PRICE_IDS: ${MOSAIC_MONETA_PRICE_IDS:-}
+      MOSAIC_MONETA_SUCCESS_URL: ${MOSAIC_MONETA_SUCCESS_URL:-}
+      MOSAIC_MONETA_CANCEL_URL: ${MOSAIC_MONETA_CANCEL_URL:-}
+      MOSAIC_MONETA_RETURN_URL: ${MOSAIC_MONETA_RETURN_URL:-}
+      MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS: ${MOSAIC_SUBSCRIPTION_VAULT_RETENTION_DAYS:-}
+      MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS: ${MOSAIC_SUBSCRIPTION_DOWNGRADE_WARNING_DAYS:-}
+      MOSAIC_PAIRING_LIFETIME_SECONDS: ${MOSAIC_PAIRING_LIFETIME_SECONDS:-}
+      MOSAIC_TRASH_RETENTION_DAYS: ${MOSAIC_TRASH_RETENTION_DAYS:-}
+      MOSAIC_CALENDAR_FEED_MAX_BYTES: ${MOSAIC_CALENDAR_FEED_MAX_BYTES:-}
+      MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS: ${MOSAIC_CALENDAR_FEED_TIMEOUT_SECONDS:-}
+      MOSAIC_CALENDAR_FEED_TEST_HOSTS: ${MOSAIC_CALENDAR_FEED_TEST_HOSTS:-}
+      # Rate limits of the anonymous and costly endpoints (IR-06); each empty one keeps its default.
+      MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_ADDRESS_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_ADDRESS_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_ADDRESS_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_TARGET_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_TARGET_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_TARGET_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_BILLING_EVENTS_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_BILLING_EVENTS_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_BILLING_EVENTS_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_BILLING_EVENTS_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_RENEWAL_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_RENEWAL_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_SESSION_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_SESSION_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_SESSION_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_PAIRING_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_PAIRING_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_PAIRING_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_CLAIM_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_CLAIM_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_CALENDAR_FEED_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_CALENDAR_FEED_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_CALENDAR_FEED_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_CHECKOUT_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_CHECKOUT_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_CHECKOUT_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_PLAN_CHANGE_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_PLAN_CHANGE_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_PLAN_CHANGE_WINDOW_SECONDS:-}
+      MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT: ${MOSAIC_RATE_LIMIT_PORTAL_PERMIT_LIMIT:-}
+      MOSAIC_RATE_LIMIT_PORTAL_WINDOW_SECONDS: ${MOSAIC_RATE_LIMIT_PORTAL_WINDOW_SECONDS:-}
+      # The web version's origins, and the reverse proxy whose X-Forwarded-* headers are believed (Traefik's network
+      # on the Application Server).
+      MOSAIC_CORS_ORIGINS: ${MOSAIC_CORS_ORIGINS:-}
+      MOSAIC_TRUSTED_PROXIES: ${MOSAIC_TRUSTED_PROXIES:-}
+      MOSAIC_LOG_PATH: /app/logs
+      MOSAIC_LOG_RETENTION_DAYS: ${MOSAIC_LOG_RETENTION_DAYS:-}
+      # The private metrics port (9464 by default), never published: Prometheus reaches it over a Docker network.
+      MOSAIC_METRICS_PORT: ${MOSAIC_METRICS_PORT:-}
+    volumes:
+      - storage:/data/storage
+      - logs:/app/logs
+    # Only the API's port, and yggdrasil's overlay removes even that.
+    ports:
+      - "${API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8080/healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  storage:
+  logs:
