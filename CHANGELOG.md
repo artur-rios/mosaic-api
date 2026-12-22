@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   private metrics port with `/metrics` and `/internal/health`, and the payment provider's events endpoint.
 - The Docker image and the self-hosting Compose file (`deploy/self-host/`), with Heimdall and PostgreSQL.
 - The backup and restore procedure (`docs/operations/backup-and-restore.md`).
+- The hosted service's Compose file (`docker-compose.yml`), which yggdrasil deploys to development, homologation
+  and production, forwarding every `MOSAIC_*` setting, with an example of each environment's settings (`docker/`).
 - Registering with an invitation (UC-01): `POST /api/auth/invitations/check` says whether an invitation
   code can be used, and `POST /api/auth/register` registers through Heimdall, creates the account and
   signs the device in with its public keys, answering with a device session.
