@@ -598,7 +598,7 @@ every `MOSAIC_*` setting the server reads, which a test checks, so a new setting
 yggdrasil's overlay (its `stacks/mosaic-api.proxy.yml`) puts Traefik in front of the API at `PUBLIC_HOST`, removes the
 host port, joins the server to Heimdall's network (`MOSAIC_HEIMDALL_BASE_URL=http://heimdall-api.<environment>:8080/`)
 and adds the database, PostgreSQL in its own container `db`. On its first start, with an empty volume, that container
-creates the role `DB_USER` with `DB_PASSWORD` and the database `DB_NAME` it owns; the server then applies its
+creates the role and the database `MOSAIC_DATA_CONNECTIONSTRING` names (`Host=db`); the server then applies its
 migrations. yggdrasil's nightly backup takes the database (`postgres mosaic-api-<environment>-db-1 postgres`) and the
 storage volume (`volume mosaic-api-<environment>_storage`) in the Application Server's `backup.conf`; the restore is
 [docs/operations/backup-and-restore.md](docs/operations/backup-and-restore.md)'s.
