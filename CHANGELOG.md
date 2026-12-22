@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-22
+
 ### Added
 
 - The server's foundation: the ASP.NET Core solution, its configuration with `--validate-configuration`
