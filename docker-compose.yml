@@ -26,9 +26,10 @@ services:
     # unset to the server, which then uses its default (README, "Configuration"); the ones marked :? are required.
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
-      # Prefer a complete MOSAIC_DATA_CONNECTIONSTRING. When it is not set, it is assembled from the DB_* variables
-      # (DB_USER and DB_PASSWORD are then required).
-      MOSAIC_DATA_CONNECTIONSTRING: "${MOSAIC_DATA_CONNECTIONSTRING:-Host=${DB_HOST:-host.docker.internal};Port=${DB_PORT:-5432};Database=${DB_NAME:-mosaic};Username=${DB_USER:?set MOSAIC_DATA_CONNECTIONSTRING or DB_USER};Password=${DB_PASSWORD:?set MOSAIC_DATA_CONNECTIONSTRING or DB_PASSWORD};${DB_CONNECTION_EXTRA:-}}"
+      # Prefer a complete MOSAIC_DATA_CONNECTIONSTRING. When it is not set, it is assembled from the DB_* variables:
+      # set DB_USER and DB_PASSWORD then. Not marked required (:?), which would make ygg setup ask for them where the
+      # connection string is set; without them PostgreSQL refuses the connection the server opens.
+      MOSAIC_DATA_CONNECTIONSTRING: "${MOSAIC_DATA_CONNECTIONSTRING:-Host=${DB_HOST:-host.docker.internal};Port=${DB_PORT:-5432};Database=${DB_NAME:-mosaic};Username=${DB_USER:-};Password=${DB_PASSWORD:-};${DB_CONNECTION_EXTRA:-}}"
       MOSAIC_DATA_DATABASETYPE: PostgreSql
       MOSAIC_RUN_MIGRATIONS: ${MOSAIC_RUN_MIGRATIONS:-true}
       # The storage volume below: the encrypted contents, backed up with the database (docs/operations).
