@@ -93,6 +93,7 @@ dotnet ArturRios.Mosaic.WebApi.dll --migrate                  # apply the migrat
 | `MOSAIC_TRASH_RETENTION_DAYS` | No | `30` | How long the Trash keeps an item before the daily purge deletes it, 1 to 3650 days. The apps count 30 days down in their Trash, so another value makes their days left wrong |
 | `MOSAIC_CORS_ORIGINS` | No | | The web version's origins, comma-separated: its own, and those of other servers' web versions that move a vault here or follow one moved here (UC-55) |
 | `MOSAIC_TRUSTED_PROXIES` | No | | Reverse proxies (addresses or CIDR networks) whose `X-Forwarded-For` is believed |
+| `MOSAIC_CLOUDFLARE_PROXIED` | No | `false` | `true` when Cloudflare's proxy stands in front of the trusted proxy: the caller is then the entry of `X-Forwarded-For` before the last, which is a Cloudflare address unrelated visitors share. It is the address the rate limits count and the one named to Heimdall with `MOSAIC_HEIMDALL_CALLER_KEY` |
 | `MOSAIC_LOG_PATH` | No | `logs` | Rolling JSON log files, one per day |
 | `MOSAIC_LOG_RETENTION_DAYS` | No | `30` | |
 | `MOSAIC_METRICS_PORT` | No | `9464` | `0` turns metrics off; never published |

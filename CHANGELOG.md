@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
+### Added
+
+- `MOSAIC_CLOUDFLARE_PROXIED`: behind Cloudflare, the caller is the visitor Cloudflare reports, the entry of
+  `X-Forwarded-For` before Cloudflare's own address, as heimdall-api and moneta-api read it. Before, every visitor was
+  counted as the Cloudflare address that served them, which unrelated visitors share, by the rate limits and in the
+  address named to Heimdall with the caller key.
+
+### Security
+
+- With no `MOSAIC_TRUSTED_PROXIES`, `X-Forwarded-For` is no longer read at all. Before, empty lists made ASP.NET
+  Core believe it from any caller, who could then choose the address its rate limits counted.
+
+### Changed
+
+- The hosted service's Compose file no longer marks `DB_USER` and `DB_PASSWORD` as required in the fallback it
+  assembles when `MOSAIC_DATA_CONNECTIONSTRING` is not set, so yggdrasil's `ygg setup` stops listing them as missing
+  where the connection string is set. Set them when the connection string is not.
+
 ## [1.0.0] - 2026-12-22
 
 ### Added
