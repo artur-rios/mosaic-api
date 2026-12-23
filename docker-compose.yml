@@ -94,6 +94,8 @@ services:
       # on the Application Server).
       MOSAIC_CORS_ORIGINS: ${MOSAIC_CORS_ORIGINS:-}
       MOSAIC_TRUSTED_PROXIES: ${MOSAIC_TRUSTED_PROXIES:-}
+      # true when Cloudflare's proxy is in front of Traefik: the caller is then the entry before Cloudflare's.
+      MOSAIC_CLOUDFLARE_PROXIED: ${MOSAIC_CLOUDFLARE_PROXIED:-}
       MOSAIC_LOG_PATH: /app/logs
       MOSAIC_LOG_RETENTION_DAYS: ${MOSAIC_LOG_RETENTION_DAYS:-}
       # The private metrics port (9464 by default), never published: Prometheus reaches it over a Docker network.

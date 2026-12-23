@@ -34,6 +34,12 @@ public sealed class ServerSettings
     public const string TrustedProxiesVariable = "MOSAIC_TRUSTED_PROXIES";
 
     /// <summary>
+    ///     <c>true</c> when Cloudflare's proxy stands in front of the trusted proxy: the visitor is then the entry of
+    ///     <c>X-Forwarded-For</c> just before the last, which is a Cloudflare address shared by unrelated visitors.
+    /// </summary>
+    public const string CloudflareProxiedVariable = "MOSAIC_CLOUDFLARE_PROXIED";
+
+    /// <summary>
     ///     Every account's storage quota on a server without payments, in bytes; unset for no limit. Ignored with
     ///     payments, where the plan's quota applies (Operations &amp; Infrastructure Document §3).
     /// </summary>
@@ -87,6 +93,9 @@ public sealed class ServerSettings
     public IReadOnlyList<IPAddress> TrustedProxies { get; init; } = [];
     public IReadOnlyList<System.Net.IPNetwork> TrustedNetworks { get; init; } = [];
 
+    /// <summary>Whether <see cref="CloudflareProxiedVariable" /> says Cloudflare's proxy is in front.</summary>
+    public bool BehindCloudflare { get; init; }
+
     /// <summary>What is wrong with the settings; empty when the server may start.</summary>
     public IReadOnlyList<string> Problems { get; init; } = [];
 
@@ -112,6 +121,7 @@ public sealed class ServerSettings
         var metricsPort = (int)settings.Number(MetricsPortVariable, DefaultMetricsPort, 0, 65535);
         var origins = ReadOrigins(settings);
         var (proxies, networks) = ReadProxies(settings);
+        var behindCloudflare = settings.Flag(CloudflareProxiedVariable, false);
         var environment = EnvironmentVariables.Select(settings.Optional).FirstOrDefault(value => value is not null)
                           ?? "Production";
         var calendarFeed = CalendarFeedOptions.Read(settings, environment);
@@ -148,6 +158,7 @@ public sealed class ServerSettings
             CorsOrigins = origins,
             TrustedProxies = proxies,
             TrustedNetworks = networks,
+            BehindCloudflare = behindCloudflare,
             Problems = [.. settings.Problems]
         };
     }
