@@ -523,6 +523,38 @@ public class ServerSettingsTests
         Assert.False(settings.Payments.Enabled);
     }
 
+    [UnitTheory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData(null, false)]
+    public void GivenTheCloudflareSetting_WhenRead_ThenItSaysWhetherCloudflareIsInFront(string? value, bool expected)
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_CLOUDFLARE_PROXIED"] = value;
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.True(settings.IsValid, string.Join("; ", settings.Problems));
+        Assert.Equal(expected, settings.BehindCloudflare);
+    }
+
+    [UnitFact]
+    public void GivenACloudflareSettingThatIsNotABoolean_WhenRead_ThenItIsAProblem()
+    {
+        // Arrange
+        var values = TestSettings.Valid();
+        values["MOSAIC_CLOUDFLARE_PROXIED"] = "yes";
+
+        // Act
+        var settings = TestSettings.Read(values);
+
+        // Assert
+        Assert.Equal("MOSAIC_CLOUDFLARE_PROXIED is neither true nor false", Assert.Single(settings.Problems));
+    }
+
     [UnitFact]
     public void GivenOriginsAndProxies_WhenRead_ThenTheyAreParsed()
     {
