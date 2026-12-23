@@ -60,6 +60,20 @@ public sealed partial class DockerComposeSettingsTests
         Assert.DoesNotContain(PaymentsOptions.TestApiUrlVariable, Forwarded());
     }
 
+    /// <summary>
+    ///     yggdrasil sets <c>MOSAIC_DATA_CONNECTIONSTRING</c> whole. A <c>${NAME:?}</c> anywhere in the file makes
+    ///     <c>ygg setup</c> ask for NAME, so the fallback assembled from the <c>DB_*</c> variables must require none.
+    /// </summary>
+    [UnitFact]
+    public void GivenTheComposeFile_WhenItsConnectionStringFallbackIsRead_ThenItRequiresNoDbVariable()
+    {
+        var compose = File.ReadAllText(Path.Combine(Repository.Root, "docker-compose.yml"));
+
+        var required = RequiredDbVariable().Matches(compose).Select(match => match.Groups[1].Value).ToList();
+
+        Assert.True(required.Count == 0, "docker-compose.yml requires: " + string.Join(", ", required));
+    }
+
     private static HashSet<string> Forwarded()
     {
         var compose = File.ReadAllText(Path.Combine(Repository.Root, "docker-compose.yml"));
@@ -76,4 +90,7 @@ public sealed partial class DockerComposeSettingsTests
 
     [GeneratedRegex(@"^\s*#?\s*(MOSAIC_[A-Z0-9_]+)=")]
     private static partial Regex ExampleSetting();
+
+    [GeneratedRegex(@"\$\{(DB_[A-Z0-9_]+):\?")]
+    private static partial Regex RequiredDbVariable();
 }
