@@ -10,7 +10,11 @@ cannot be read without the accounts' keys. It still holds account metadata, so i
 > **Owner's task.** Test the restore once, end to end, before the first release, and record the date here. Until
 > then this procedure is written but unproven.
 >
-> Restore last tested: *not yet*.
+> Restore last tested: 2026-12-23, data-level. The night's dumps of production and homologation (yggdrasil's
+> backup: `postgres mosaic-api-<environment>-db-1` and `volume mosaic-api-<environment>_storage`) were restored
+> into throwaway PostgreSQL 19 containers and volumes on the Application Server, with no network. Every table's
+> row count, and every file's checksum and owner, matched the live ones (homologation: 1 account, 5 revisions,
+> 5 files; production had no account yet). Step 4, starting the server and signing a device in, was not part of it.
 
 ## What belongs together
 
