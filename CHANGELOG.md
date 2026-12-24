@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
 ### Changed
 
 - A checkout carries the account's email when Heimdall verified it, as heimdall-api's does. Moneta's checkout then
