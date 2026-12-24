@@ -51,10 +51,10 @@ public sealed record HeimdallGoogleSignInRequest(string IdToken, string? Nonce, 
 public sealed record HeimdallRegistrationRequest(string Name, string Email, string Password, string InvitationCode);
 
 /// <summary>
-///     The name and email Heimdall holds for an identity, from its own record read with its own token (UC-07). Personal
-///     data: never logged.
+///     The name and email Heimdall holds for an identity, from its own record read with its own token (UC-07), and
+///     whether Heimdall verified that email: an answer without it counts as unverified. Personal data: never logged.
 /// </summary>
-public sealed record HeimdallProfile(string? Name, string? Email);
+public sealed record HeimdallProfile(string? Name, string? Email, bool EmailVerified = false);
 
 /// <summary>Which of Heimdall's two kinds of identity signed in, which decides where its own record is read.</summary>
 public enum HeimdallIdentityKind

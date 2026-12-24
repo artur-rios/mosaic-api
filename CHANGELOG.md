@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A checkout carries the account's email when Heimdall verified it, as heimdall-api's does. Moneta's checkout then
+  shows it and it cannot be changed, and a customer Moneta already knows by it pays without being sent a code. Before,
+  the checkout had no email: the customer typed any address, and one that was already a Moneta customer's was sent a
+  code first. Mosaic now keeps whether Heimdall verified the account's email, read at each sign-in (migration
+  `AccountEmailVerified`); an account that has not signed in since keeps the old checkout until it does.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

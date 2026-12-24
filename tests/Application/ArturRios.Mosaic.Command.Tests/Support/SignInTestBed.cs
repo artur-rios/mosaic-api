@@ -26,7 +26,7 @@ public sealed class SignInTestBed
     public static readonly AccessToken Access = new("access-token-value", Now.AddMinutes(15));
 
     /// <summary>The name and email Heimdall holds for Ada: personal data, which no log may hold.</summary>
-    public static readonly HeimdallProfile Profile = new("Ada Lovelace", "ada.lovelace@example.org");
+    public static readonly HeimdallProfile Profile = new("Ada Lovelace", "ada.lovelace@example.org", true);
 
     public SignInTestBed()
     {

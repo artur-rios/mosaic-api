@@ -41,6 +41,12 @@ namespace ArturRios.Mosaic.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
 
+                    b.Property<bool>("EmailVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("email_verified");
+
                     b.Property<Guid>("HeimdallIdentityId")
                         .HasColumnType("uuid")
                         .HasColumnName("heimdall_identity_id");

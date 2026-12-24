@@ -22,6 +22,7 @@ internal static class AccountDbMap
         // A copy of the identity's name and email (UC-07), refreshed at each sign-in; none until the first one reads it.
         account.Property(x => x.Name).HasMaxLength(Account.MaximumNameLength);
         account.Property(x => x.Email).HasMaxLength(Account.MaximumEmailLength);
+        account.Property(x => x.EmailVerified).IsRequired().HasDefaultValue(false);
 
         // Every upload takes the next number and changes it (UC-15): as a concurrency token it makes two uploads of one
         // account save one after the other, so revisions are saved in their numbers' order and the change feed, read

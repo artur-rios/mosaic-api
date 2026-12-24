@@ -19,8 +19,8 @@ namespace ArturRios.Mosaic.Command.Handlers;
 
 /// <summary>
 ///     Starts a checkout for a plan and a period (UC-72 step 2, FR-BL-03): the payment provider creates a checkout of the
-///     plan's price, carrying the account's public identifier as its signed reference and nothing else of the account,
-///     and the app opens its page.
+///     plan's price, carrying the account's public identifier as its signed reference and, when Heimdall verified it, the
+///     account's email, and the app opens its page.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -69,15 +69,17 @@ public class StartCheckoutCommandHandler(
             return Failure(SubscriptionMessages.PlanInvalid);
         }
 
-        var accountId = await accounts.Query()
+        var account = await accounts.Query()
             .Where(x => x.PublicId == command.AccountId)
-            .Select(x => (long?)x.Id)
+            .Select(x => new { x.Id, x.Email, x.EmailVerified })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (accountId is not { } id)
+        if (account is null)
         {
             return Failure(AccountMessages.AccountNotFound);
         }
+
+        var id = account.Id;
 
         var subscription = await subscriptions.Query().FirstOrDefaultAsync(x => x.AccountId == id, cancellationToken);
 
@@ -104,8 +106,12 @@ public class StartCheckoutCommandHandler(
                 limiter.WindowOf(RateLimitScopes.Checkout));
         }
 
+        // The provider joins a customer it already knows by this email without asking them to prove it, so only an email
+        // Heimdall verified is given; the checkout then shows it and cannot change it. Without one, the customer types
+        // theirs, and an email that is already a customer's is sent a code first.
         var request = CheckoutRequest.ForSubscription(BillingPlans.CodeOf(choice.Plan),
-            BillingPlans.CycleOf(choice.Period), command.AccountId.ToString("D"), CheckoutStyles.Hosted);
+            BillingPlans.CycleOf(choice.Period), command.AccountId.ToString("D"), CheckoutStyles.Hosted,
+            customerEmail: account.EmailVerified ? account.Email : null);
         var checkout = await provider.CreateCheckoutAsync(request, Guid.NewGuid().ToString("N"), cancellationToken);
 
         if (checkout is not { Outcome: BillingOutcomes.Ok, Value: { Url: { } url } session })

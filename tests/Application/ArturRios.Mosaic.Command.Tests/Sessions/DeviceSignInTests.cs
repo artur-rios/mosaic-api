@@ -136,6 +136,7 @@ public class DeviceSignInTests
         var account = Assert.Single(_bed.Accounts.Query());
         Assert.Equal(SignInTestBed.Profile.Name, account.Name);
         Assert.Equal(SignInTestBed.Profile.Email, account.Email);
+        Assert.True(account.EmailVerified);
         _bed.Heimdall.Verify(x => x.ReadOwnProfileAsync(SignInTestBed.HeimdallToken, HeimdallIdentityKind.Person,
             SignInTestBed.Person, It.IsAny<CancellationToken>()));
         _bed.NothingSecretWasLogged();
@@ -166,6 +167,7 @@ public class DeviceSignInTests
         // Assert
         Assert.Equal(SignInTestBed.Profile.Name, account.Name);
         Assert.Equal(SignInTestBed.Profile.Email, account.Email);
+        Assert.True(account.EmailVerified);
         Assert.Equal(2, account.Devices.Count);
     }
 
