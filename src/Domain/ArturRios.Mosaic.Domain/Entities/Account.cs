@@ -17,7 +17,10 @@ public class Account : Entity<long>
     /// <summary>The longest email kept: Heimdall's own limit for an address.</summary>
     public const int MaximumEmailLength = 256;
 
-    /// <summary>The account's public identifier; the only account data ever passed to the payment provider.</summary>
+    /// <summary>
+    ///     The account's public identifier, the checkout's reference. With <see cref="Email" />, when Heimdall verified it,
+    ///     the only account data passed to the payment provider (FR-BL-03).
+    /// </summary>
     public Guid PublicId { get; set; }
 
     /// <summary>Heimdall's public identifier of the identity the account belongs to. Unique.</summary>
@@ -32,6 +35,12 @@ public class Account : Entity<long>
 
     /// <summary>The identity's email, copied from Heimdall at each sign-in, as <see cref="Name" /> is.</summary>
     public string? Email { get; set; }
+
+    /// <summary>
+    ///     Whether Heimdall had verified <see cref="Email" /> when it was copied. Only a verified email is given to a
+    ///     checkout, which joins a customer the provider already knows by it without asking them to prove it (FR-BL-03).
+    /// </summary>
+    public bool EmailVerified { get; set; }
 
     /// <summary>The next revision number of the account's items.</summary>
     public long NextRevision { get; set; } = 1;
@@ -94,14 +103,14 @@ public class Account : Entity<long>
     };
 
     /// <summary>
-    ///     Replaces the copy of the identity's name and email with the ones Heimdall holds now (UC-07, FR-AC-14), trimmed;
-    ///     a blank value is kept as none.
+    ///     Replaces the copy of the identity's name and email with the ones Heimdall holds now (UC-07, FR-AC-14), trimmed,
+    ///     and whether Heimdall verified that email; a blank value is kept as none, and no email is no verified one.
     /// </summary>
     /// <exception cref="ArgumentException">
     ///     The name is longer than <see cref="MaximumNameLength" /> or the email than <see cref="MaximumEmailLength" />;
     ///     the account is left as it was.
     /// </exception>
-    public void RefreshIdentity(string? name, string? email)
+    public void RefreshIdentity(string? name, string? email, bool emailVerified)
     {
         var trimmedName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         var trimmedEmail = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
@@ -118,6 +127,7 @@ public class Account : Entity<long>
 
         Name = trimmedName;
         Email = trimmedEmail;
+        EmailVerified = emailVerified && trimmedEmail is not null;
     }
 
     /// <summary>

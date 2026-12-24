@@ -183,7 +183,7 @@ public class AccountTests
         var account = Account.Open(s_identity, s_now);
 
         // Act
-        account.RefreshIdentity("  Ada Lovelace ", " ada@example.com ");
+        account.RefreshIdentity("  Ada Lovelace ", " ada@example.com ", true);
 
         // Assert
         Assert.Equal("Ada Lovelace", account.Name);
@@ -195,10 +195,10 @@ public class AccountTests
     {
         // Arrange
         var account = Account.Open(s_identity, s_now);
-        account.RefreshIdentity("Ada", "ada@example.com");
+        account.RefreshIdentity("Ada", "ada@example.com", true);
 
         // Act
-        account.RefreshIdentity("Ada Lovelace", "ada.lovelace@example.com");
+        account.RefreshIdentity("Ada Lovelace", "ada.lovelace@example.com", true);
 
         // Assert
         Assert.Equal("Ada Lovelace", account.Name);
@@ -213,10 +213,10 @@ public class AccountTests
     {
         // Arrange
         var account = Account.Open(s_identity, s_now);
-        account.RefreshIdentity("Ada", "ada@example.com");
+        account.RefreshIdentity("Ada", "ada@example.com", true);
 
         // Act
-        account.RefreshIdentity(blank, blank);
+        account.RefreshIdentity(blank, blank, true);
 
         // Assert
         Assert.Null(account.Name);
@@ -232,7 +232,7 @@ public class AccountTests
         var email = new string('e', Account.MaximumEmailLength - "@x.io".Length) + "@x.io";
 
         // Act
-        account.RefreshIdentity(name, email);
+        account.RefreshIdentity(name, email, true);
 
         // Assert
         Assert.Equal(name, account.Name);
@@ -247,14 +247,51 @@ public class AccountTests
     {
         // Arrange
         var account = Account.Open(s_identity, s_now);
-        account.RefreshIdentity("Ada", "ada@example.com");
+        account.RefreshIdentity("Ada", "ada@example.com", true);
 
         // Act
-        var refresh = () => account.RefreshIdentity(new string('a', nameLength), new string('e', emailLength));
+        var refresh = () => account.RefreshIdentity(new string('a', nameLength), new string('e', emailLength), true);
 
         // Assert
         Assert.Throws<ArgumentException>(refresh);
         Assert.Equal("Ada", account.Name);
         Assert.Equal("ada@example.com", account.Email);
     }
+
+    [UnitTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GivenAnEmailHeimdallMarksVerifiedOrNot_WhenRefreshed_ThenTheAccountKeepsThatMark(bool verified)
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+        account.RefreshIdentity("Ada", "ada@example.com", !verified);
+
+        // Act
+        account.RefreshIdentity("Ada", "ada@example.com", verified);
+
+        // Assert
+        Assert.Equal(verified, account.EmailVerified);
+    }
+
+    [UnitTheory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public void GivenABlankEmailMarkedVerified_WhenRefreshed_ThenTheAccountHasNoVerifiedEmail(string? blank)
+    {
+        // Arrange
+        var account = Account.Open(s_identity, s_now);
+        account.RefreshIdentity("Ada", "ada@example.com", true);
+
+        // Act
+        account.RefreshIdentity("Ada", blank, true);
+
+        // Assert
+        Assert.Null(account.Email);
+        Assert.False(account.EmailVerified);
+    }
+
+    [UnitFact]
+    public void GivenANewAccount_WhenOpened_ThenItHasNoVerifiedEmail() =>
+        Assert.False(Account.Open(s_identity, s_now).EmailVerified);
 }

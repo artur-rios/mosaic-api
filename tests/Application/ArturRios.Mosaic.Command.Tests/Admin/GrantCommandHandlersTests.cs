@@ -44,7 +44,7 @@ public class GrantCommandHandlersTests
     private Account AccountOf(Guid identity, string? email)
     {
         var account = Account.Open(identity, s_now.AddDays(-30));
-        account.RefreshIdentity("Someone", email);
+        account.RefreshIdentity("Someone", email, true);
         _bed.Accounts.CreateAsync(account, Token).GetAwaiter().GetResult();
 
         return account;

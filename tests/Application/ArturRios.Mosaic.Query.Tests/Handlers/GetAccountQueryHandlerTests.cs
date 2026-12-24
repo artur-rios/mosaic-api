@@ -33,7 +33,7 @@ public class GetAccountQueryHandlerTests
         long storedBytes = 0)
     {
         var account = Account.Open(Guid.NewGuid(), s_created);
-        account.RefreshIdentity(name, email);
+        account.RefreshIdentity(name, email, true);
         account.StoredBytes = storedBytes;
         await _accounts.CreateAsync(account, Token);
 

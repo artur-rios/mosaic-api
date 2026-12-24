@@ -51,7 +51,7 @@ public class CloseAccountCommandHandlerTests
     {
         var key = Enumerable.Repeat((byte)5, DeviceRegistration.PublicKeyLength).ToArray();
         var account = Account.Open(identityId, SignInTestBed.Now.AddDays(-30));
-        account.RefreshIdentity(SignInTestBed.Profile.Name, email);
+        account.RefreshIdentity(SignInTestBed.Profile.Name, email, true);
         account.SignInDevice(new DeviceRegistration("Laptop", DevicePlatform.Linux, DeviceClient.App, DeviceKind.Full,
             key, key), new RenewalGrant([1, 2, 3], SignInTestBed.Now.AddDays(30)), SignInTestBed.Now);
         _bed.Accounts.CreateAsync(account, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
@@ -261,7 +261,7 @@ public class CloseAccountCommandHandlerTests
     public async Task GivenAnAccountWithoutAnEmailYet_WhenItsPasswordIsGiven_ThenTheUserIsAskedToSignInAgainFirst()
     {
         // Arrange
-        _account.RefreshIdentity(null, null);
+        _account.RefreshIdentity(null, null, false);
 
         // Act
         var output = await Handler().HandleAsync(WithPassword());
