@@ -20,7 +20,7 @@ public class OwnerCheckTests
     public OwnerCheckTests()
     {
         _owner = Account.Open(SignInTestBed.Person, SignInTestBed.Now.AddDays(-30));
-        _owner.RefreshIdentity("Ada Lovelace", "Ada@Example.com");
+        _owner.RefreshIdentity("Ada Lovelace", "Ada@Example.com", true);
         _bed.HeimdallSignsInAsAdmin(SignInTestBed.SignedIn(SignInTestBed.HeimdallToken));
         _bed.TokenReads(HeimdallTokenReading.Trusted(new HeimdallIdentity(SignInTestBed.Person, HeimdallRole.ScopeAdmin)));
     }

@@ -46,9 +46,10 @@ public class StartCheckoutCommandHandlerTests
         new(new AccountLimits(payments, null), _accounts, _subscriptions, _provider.Object, _limiter.Object, _clock,
             NullLogger<StartCheckoutCommandHandler>.Instance);
 
-    private async Task<Account> AccountAsync()
+    private async Task<Account> AccountAsync(string? email = null, bool emailVerified = false)
     {
         var account = Account.Open(Guid.NewGuid(), s_now.AddDays(-10));
+        account.RefreshIdentity("Ada", email, emailVerified);
         await _accounts.CreateAsync(account, Token);
 
         return account;
@@ -74,7 +75,7 @@ public class StartCheckoutCommandHandlerTests
         new() { AccountId = account.PublicId, DeviceKind = kind, Plan = plan, Period = period };
 
     [UnitFact]
-    public async Task GivenAnAccountWithoutASubscription_WhenACheckoutIsStarted_ThenTheProviderIsAskedForThePlanWithOnlyThePublicId()
+    public async Task GivenAnAccountWithoutASubscriptionOrEmail_WhenACheckoutIsStarted_ThenTheProviderIsAskedForThePlanWithOnlyThePublicId()
     {
         // Arrange
         var account = await AccountAsync();
@@ -106,6 +107,47 @@ public class StartCheckoutCommandHandlerTests
         Assert.Null(sent.CustomerId);
         Assert.False(string.IsNullOrEmpty(key));
         _limiter.Verify(limiter => limiter.TryAcquire(RateLimitScopes.Checkout, account.PublicId.ToString()), Times.Once);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccountWithAVerifiedEmail_WhenACheckoutIsStarted_ThenTheProviderIsGivenThatEmailAndNoCustomer()
+    {
+        // Arrange
+        var account = await AccountAsync("ada@example.com", emailVerified: true);
+        CheckoutRequest? sent = null;
+        _provider.Setup(provider => provider.CreateCheckoutAsync(It.IsAny<CheckoutRequest>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<CheckoutRequest, string, CancellationToken>((request, _, _) => sent = request)
+            .ReturnsAsync(BillingResult<CheckoutSession>.Ok(CheckoutSession.Hosted(CheckoutId, s_checkoutUrl, null)));
+
+        // Act
+        var output = await CreateHandler().HandleAsync(Command(account), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Equal("ada@example.com", sent!.CustomerEmail);
+        Assert.Null(sent.CustomerId);
+        Assert.Equal(account.PublicId.ToString("D"), sent.Reference);
+    }
+
+    [UnitFact]
+    public async Task GivenAnAccountWhoseEmailIsNotVerified_WhenACheckoutIsStarted_ThenTheProviderIsGivenNoEmail()
+    {
+        // Arrange
+        var account = await AccountAsync("ada@example.com", emailVerified: false);
+        CheckoutRequest? sent = null;
+        _provider.Setup(provider => provider.CreateCheckoutAsync(It.IsAny<CheckoutRequest>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<CheckoutRequest, string, CancellationToken>((request, _, _) => sent = request)
+            .ReturnsAsync(BillingResult<CheckoutSession>.Ok(CheckoutSession.Hosted(CheckoutId, s_checkoutUrl, null)));
+
+        // Act
+        var output = await CreateHandler().HandleAsync(Command(account), Token);
+
+        // Assert
+        Assert.True(output.Success, string.Join("; ", output.Errors));
+        Assert.Null(sent!.CustomerEmail);
+        Assert.Null(sent.CustomerId);
     }
 
     [UnitTheory]

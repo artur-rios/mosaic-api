@@ -175,7 +175,7 @@ public class DeviceSignIn(
 
         if (profile is not null)
         {
-            account.RefreshIdentity(profile.Name, profile.Email);
+            account.RefreshIdentity(profile.Name, profile.Email, profile.EmailVerified);
         }
 
         // A new account has no vault; an existing one has once a device stored its envelopes (UC-09), and still has one
