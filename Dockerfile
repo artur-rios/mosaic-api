@@ -3,7 +3,7 @@
 # Build stage: publishes the server. The sdk and aspnet tags are pinned to an exact patch and digest, so a rebuild
 # gets the same toolchain and runtime until someone (or Renovate) bumps them on purpose. global.json is not copied
 # in: the SDK the image carries is the one it builds with.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:e180aaae898a345ae78ff75c972c67f5ab4ea94c20587f57f0ac11aa8a04b08a AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /source
 
 # Central package management and the shared build settings: restore cannot evaluate a project without them. Copied
@@ -27,7 +27,7 @@ RUN dotnet publish src/Presentation/ArturRios.Mosaic.WebApi/ArturRios.Mosaic.Web
 
 # Runtime stage. The server applies its own migrations (`--migrate`), so the runtime image needs no SDK and no
 # migrations bundle.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:58897b6b156e7c62003bc29d3c7f6d1f203e29d018fa30dbe7f2bc9d4bf3e065 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb AS final
 WORKDIR /app
 
 # curl is for the container health check alone: the runtime image ships neither curl nor wget, and without one Compose
