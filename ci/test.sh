@@ -16,7 +16,7 @@ set -euo pipefail
 
 # Renovate follows this version (the comment below); it is a tool, so there is no checksum to update with it.
 # renovate: datasource=nuget depName=dotnet-reportgenerator-globaltool
-REPORTGENERATOR_VERSION=5.6.1
+REPORTGENERATOR_VERSION=5.6.5
 SOLUTION=src/ArturRios.Mosaic.sln
 
 # The repository's root, wherever this is run from.
